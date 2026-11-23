@@ -1,0 +1,88 @@
+{
+  "tool": "Built-in image_gen",
+  "transparent_background": true,
+  "style_prompt": "Use case: illustration-story. Asset type: ONE isolated illustration in an artist's personal cookbook. Subject: SUBJECT. Style: light, airy, expressive HAND-DRAWN PENCIL SKETCH. Thin but readable warm-dark-graphite contour lines, human imperfect linework. Add selective COLOURED PENCIL HATCHING following the food forms: clearly visible individual light directional strokes, large blank uncoloured regions, restrained natural food colours, no solid blocks of colour. Mostly empty plate surfaces. Very few graphite hatch marks only at contact shadows. Appetizing clean recognizable food shapes, not dusty or fuzzy. Composition: complete dish centered, three-quarter overhead view, square format with generous margins, genuinely transparent background. No words, lettering, recipe labels, logo, watermark, decorative background or excessive props. NO charcoal, smudges, grey mottled patches, dense grain, realistic rendering, photo, watercolor wash or vector pictogram. Keep the drawing spare and legible at thumbnail size.",
+  "subjects": [
+    [
+      "b2",
+      "three cottage-cheese syrniki pancakes, a spoonful of yogurt and a few raspberries and blueberries on a simple plate; ochre pancake edges and small berry-red pencil strokes"
+    ],
+    [
+      "b3",
+      "a folded mushroom-and-cheese omelette on a slice of toast; pale egg-yellow, mushroom taupe and toasted ochre pencil strokes"
+    ],
+    [
+      "b4",
+      "a rice bowl with egg strips, chicken pieces and cucumber slices; muted gold egg, ochre chicken and fresh cucumber-green pencil hatching"
+    ],
+    [
+      "b5",
+      "two toast slices with cottage-cheese spread and neatly folded ham; pale ochre toast, soft pink ham and a tiny sage herb accent"
+    ],
+    [
+      "b6",
+      "a small pan of potato chunks with two fried eggs and melted cheese; golden potato edges, egg-yolk yellow and ochre shadows"
+    ],
+    [
+      "l1",
+      "a bowl of chicken teriyaki with rice and cucumber; warm amber teriyaki chicken and cucumber-green hatch strokes"
+    ],
+    [
+      "l2",
+      "a bowl of clear beef soup with noodles, mushroom slices and half a boiled egg; toasted brown beef, cream noodles and golden yolk strokes"
+    ],
+    [
+      "l3",
+      "a plate of pasta with chicken and sliced mushrooms in a light cheese sauce; golden pasta, warm mushroom taupe and sparse sage herb strokes"
+    ],
+    [
+      "l4",
+      "a rice bowl with thin beef slices and crisp cucumber and carrot; warm brown beef, fresh green cucumber and carrot-orange pencil strokes"
+    ],
+    [
+      "l5",
+      "two lazy cabbage rolls with minced-meat-and-rice filling in tomato sauce; muted tomato red, pale cabbage green and warm brown hatching"
+    ],
+    [
+      "l6",
+      "a shallow pan of chicken pieces with mushrooms and rice; toasted ochre chicken, mushroom taupe and a few muted herb-green strokes"
+    ],
+    [
+      "d1",
+      "homemade shawarma, two cut halves of a lavash wrap with chicken, cabbage and tomato filling; toasted ochre wrap, muted tomato red and soft green vegetable strokes"
+    ],
+    [
+      "d2",
+      "a square serving of layered lavash lasagna with minced meat, tomato sauce and a thin cheese topping; muted brick-red sauce and golden cheese hatching"
+    ],
+    [
+      "d3",
+      "a baked split potato filled with minced meat, mushrooms and cheese; toasted ochre potato skin, warm brown filling and pale cheese yellow"
+    ],
+    [
+      "d4",
+      "a bowl of chicken and broccoli in a light garlic sauce with rice; soft broccoli green, ochre chicken edges and a mostly white rice area"
+    ],
+    [
+      "d5",
+      "a warm salad of thin beef slices, potato pieces and cucumber on a plate; warm brown beef, pale golden potato and fresh green cucumber"
+    ],
+    [
+      "d6",
+      "a small thin lavash pizza with chicken and mushroom slices cut into wedges; warm ochre crust, muted tomato-red sauce and pale cheese-yellow hatching"
+    ],
+    [
+      "coffee",
+      "one simple ceramic cup of coffee with milk, saucer and a tiny curl of steam; a few warm coffee-brown and milky-beige pencil strokes"
+    ],
+    [
+      "snack",
+      "a whole apple with one cut apple wedge and two small pieces of cheese on a simple plate; muted apple-red and soft cheese-yellow pencil hatching"
+    ],
+    [
+      "generic",
+      "a small empty ceramic plate beside a fork and a sprig of herb, drawn simply as a cookbook vignette; tiny sage-green herb and warm ochre pencil accents"
+    ]
+  ],
+  "b1_note": "Edited the light graphite lavash sketch: selective ochre, pink, egg-yellow and tomato-red coloured-pencil hatching; large uncoloured regions."
+}

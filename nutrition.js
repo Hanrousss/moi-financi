@@ -59,3 +59,90 @@ export function validateNutrition(value){
  if(Object.keys(value.weeks).length>1000)return false;
  return Object.entries(value.weeks).every(([key,w])=>date(key)&&nutritionWeekKey(key)===key&&object(w)&&Array.isArray(w.days)&&w.days.length===7&&w.days.every(d=>object(d)&&['breakfast','lunch','dinner'].every(k=>entry(d[k]))&&Array.isArray(d.extras)&&d.extras.length<=30&&d.extras.every(x=>x!==null&&entry(x)))&&object(w.pantry)&&Object.entries(w.pantry).every(([id,n])=>productIds.has(id)&&finite(n))&&Array.isArray(w.bought)&&w.bought.every(id=>productIds.has(id))&&Array.isArray(w.prepared)&&w.prepared.every(id=>recipeIds.has(id)));
 }
+
+export function nutritionDayStatus(data,day){
+ const totals=nutritionDayTotals(data,day),targets=data.profile.targets;
+ const complete=['breakfast','lunch','dinner'].every(key=>!!day[key]);
+ const calorieDelta=totals.kcal==null||!(targets.kcal>0)?null:nutritionRound(totals.kcal-targets.kcal);
+ const proteinMissing=totals.protein==null||!(targets.protein>0)?null:nutritionRound(Math.max(0,targets.protein-totals.protein));
+ const known=NUTRIENTS.every(key=>totals[key]!=null);
+ return {totals,complete,calorieDelta,proteinMissing,known,fits:complete&&known&&calorieDelta!=null&&Math.abs(calorieDelta)<=100&&proteinMissing===0};
+}
+function nutritionReplaceMeal(day,meal,extraIndex,entry){
+ const copy={...day,extras:[...day.extras]};
+ if(meal==='extra'){if(extraIndex==null)copy.extras.push(entry);else copy.extras[extraIndex]=entry;}else copy[meal]=entry;
+ return copy;
+}
+// Simulate opened packs chronologically. Future meals cannot create leftovers
+// in the past, and an earlier leftover is consumed before opening another pack.
+export function nutritionRecentLeftovers(data,week,dayIndex,meal='breakfast',extraIndex=null){
+ const products=new Map(data.products.map(p=>[p.id,p])),recipes=new Map(data.recipes.map(r=>[r.id,r]));
+ const lots=new Map(Object.entries(week.pantry).map(([id,amount])=>[id,[{amount,opened:null}]]));
+ const consume=(entry,day)=>{
+  const recipe=recipes.get(entry?.recipeId);if(!recipe)return;
+  for(const i of recipe.ingredients){
+   let need=nutritionRound(i.quantity/recipe.portions*entry.servings);const stock=lots.get(i.productId)||[];
+   for(const lot of stock){const used=Math.min(need,lot.amount);lot.amount=nutritionRound(lot.amount-used);need=nutritionRound(need-used);if(need<=0)break;}
+   if(need>0){const product=products.get(i.productId),step=product?.price?.purchaseStep||product?.price?.quantity;
+    if(step>0){const purchased=Math.ceil(need/step)*step;stock.push({amount:nutritionRound(purchased-need),opened:day});}}
+   lots.set(i.productId,stock);
+  }
+ };
+ for(let d=0;d<=dayIndex;d++){
+  const day=week.days[d];for(const key of ['breakfast','lunch','dinner']){
+   if(d===dayIndex&&key===meal)return recent();consume(day[key],d);
+  }
+  for(let j=0;j<day.extras.length;j++){if(d===dayIndex&&meal==='extra'&&j===extraIndex)return recent();consume(day.extras[j],d);}
+ }
+ return recent();
+ function recent(){
+  return [...lots].flatMap(([id,stock])=>stock.filter(l=>l.amount>0&&l.opened!=null&&dayIndex-l.opened>=1&&dayIndex-l.opened<=2).map(l=>({productId:id,quantity:l.amount,day:l.opened,product:products.get(id)})));
+ }
+}
+function nutritionGoalScore(totals,targets){
+ if(NUTRIENTS.some(key=>totals[key]==null))return 1e6;
+ let score=0;
+ if(targets.kcal>0)score+=Math.abs(totals.kcal-targets.kcal)/100;
+ if(targets.protein>0)score+=Math.max(0,targets.protein-totals.protein)*10+Math.abs(totals.protein-targets.protein)/targets.protein;
+ for(const key of ['fat','carbs'])if(targets[key]>0)score+=Math.abs(totals[key]-targets[key])/targets[key]*2;
+ return score;
+}
+export function nutritionRecommendations(data,week,dayIndex,meal,extraIndex=null){
+ const day=week.days[dayIndex],targets=data.profile.targets,base=nutritionReplaceMeal(day,meal,extraIndex,null);
+ if(meal==='extra')base.extras=base.extras.filter(Boolean);
+ const leftovers=nutritionRecentLeftovers(data,week,dayIndex,meal,extraIndex),baseRecipeTotals=new Map(data.recipes.map(r=>[r.id,nutritionRecipeTotals(data,r)]));
+ const options=data.recipes.filter(r=>meal==='extra'?['snack','drink'].includes(r.meal):r.meal===meal);
+ const empty=['breakfast','lunch','dinner'].filter(key=>key!==meal&&!base[key]);
+ const multipliers=[.5,.75,1,1.25,1.5,2];
+ const completionOptions=empty.map(key=>data.recipes.filter(r=>r.meal===key&&NUTRIENTS.every(k=>baseRecipeTotals.get(r.id)[k]!=null)).slice(0,8).flatMap(r=>multipliers.map(servings=>({recipeId:r.id,servings,meal:key}))));
+ const completions=[];
+ function combine(index,items){if(index===empty.length){completions.push(items);return;}for(const entry of completionOptions[index])combine(index+1,[...items,entry]);}
+ if(empty.length<=2)combine(0,[]);if(!completions.length)completions.push([]);
+ const baseTotal=nutritionDayTotals(data,base);
+ return options.map(recipe=>{
+  const unit=baseRecipeTotals.get(recipe.id);let best=null;
+  for(const completion of completions){
+   const other={...baseTotal};
+   for(const item of completion){const t=baseRecipeTotals.get(item.recipeId);for(const k of Object.keys(other)){if(t[k]==null||other[k]==null)other[k]=null;else other[k]+=t[k]*item.servings;}}
+   // Find a practical portion that meets both the calorie band and protein floor.
+   let lower=.5,upper=2;
+   if(targets.kcal>0&&unit.kcal>0&&other.kcal!=null){lower=Math.max(lower,(targets.kcal-100-other.kcal)/unit.kcal);upper=Math.min(upper,(targets.kcal+100-other.kcal)/unit.kcal);}
+   if(targets.protein>0&&unit.protein>0&&other.protein!=null)lower=Math.max(lower,(targets.protein-other.protein)/unit.protein);
+   const desired=targets.kcal>0&&unit.kcal>0&&other.kcal!=null?(targets.kcal-other.kcal)/unit.kcal:1;
+   const portions=new Set([1,...multipliers]);
+   if(lower<=upper){const floor=Math.ceil((lower-1e-8)*100)/100,ceiling=Math.floor((upper+1e-8)*100)/100;if(floor<=ceiling)portions.add(nutritionRound(Math.max(floor,Math.min(ceiling,desired))));}
+   for(const servings of portions){
+    const totals={};for(const k of Object.keys(other))totals[k]=other[k]==null||unit[k]==null?null:nutritionRound(other[k]+unit[k]*servings);
+    const complete=empty.length===completion.length;
+    const feasible=complete&&NUTRIENTS.every(k=>totals[k]!=null)&&targets.kcal>0&&targets.protein>0&&Math.abs(nutritionRound(totals.kcal-targets.kcal))<=100&&totals.protein>=targets.protein;
+    const score=nutritionGoalScore(totals,targets)+Math.abs(servings-1)*.15;
+    if(!best||Number(feasible)>Number(best.feasible)||feasible===best.feasible&&score<best.score)best={servings,totals,completion,feasible,score};
+   }
+  }
+  const quantities=new Map();for(const i of recipe.ingredients)quantities.set(i.productId,(quantities.get(i.productId)||0)+i.quantity/recipe.portions*best.servings);
+  const reuse=leftovers.filter(l=>quantities.has(l.productId)).map(l=>({...l,used:nutritionRound(Math.min(l.quantity,quantities.get(l.productId)))}));
+  // Prioritise useful meal ingredients over tiny spice/dry-coffee leftovers.
+  const reuseScore=reuse.reduce((n,l)=>n+(l.used>=10?Math.min(1,l.used/l.quantity)*( /фарш|мяс|куриц|говяд|индей|рыб|творог|сыр|гриб/i.test(l.product?.name||'')?3:1):0),0);
+  return {recipe,...best,reuse,reuseScore};
+ }).sort((a,b)=>Number(b.feasible)-Number(a.feasible)||(a.score-Math.min(1.5,a.reuseScore*.5))-(b.score-Math.min(1.5,b.reuseScore*.5))||a.recipe.title.localeCompare(b.recipe.title,'ru'));
+}

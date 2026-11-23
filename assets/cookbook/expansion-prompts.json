@@ -1,0 +1,307 @@
+{
+  "tool": "Built-in image_gen",
+  "transparent_background": true,
+  "style_prompt": "Use case: illustration-story. Asset type: ONE isolated illustration in an artist's personal cookbook. Subject: SUBJECT. Style: light, airy, expressive HAND-DRAWN PENCIL SKETCH. Thin but readable warm-dark-graphite contour lines, human imperfect linework. Add selective COLOURED PENCIL HATCHING following the food forms: clearly visible individual light directional strokes, large blank uncoloured regions, restrained natural food colours, no solid blocks of colour. Mostly empty plate surfaces. Very few graphite hatch marks only at contact shadows. Appetizing clean recognizable food shapes, not dusty or fuzzy. Composition: complete dish centered, three-quarter overhead view, square format with generous margins, genuinely transparent background. No words, lettering, recipe labels, logo, watermark, decorative background or excessive props. NO charcoal, smudges, grey mottled patches, dense grain, realistic rendering, photo, watercolor wash or vector pictogram. Keep the drawing spare and legible at thumbnail size.",
+  "subjects": [
+    {
+      "key": "b7",
+      "title": "Яичница-болтунья с ветчиной и сыром",
+      "subject": "Яичница-болтунья с ветчиной и сыром",
+      "asset": "b7.webp"
+    },
+    {
+      "key": "b8",
+      "title": "Творожная миска с йогуртом и ягодами",
+      "subject": "Творожная миска с йогуртом и ягодами",
+      "asset": "b8.webp"
+    },
+    {
+      "key": "b9",
+      "title": "Горячие тосты с сыром и помидором",
+      "subject": "Горячие тосты с сыром и помидором",
+      "asset": "b9.webp"
+    },
+    {
+      "key": "b10",
+      "title": "Лаваш с творогом и огурцом",
+      "subject": "Лаваш с творогом и огурцом",
+      "asset": "b10.webp"
+    },
+    {
+      "key": "b11",
+      "title": "Яичные маффины с ветчиной и грибами",
+      "subject": "Яичные маффины с ветчиной и грибами",
+      "asset": "b11.webp"
+    },
+    {
+      "key": "b12",
+      "title": "Картофельные оладьи с творогом",
+      "subject": "Картофельные оладьи с творогом",
+      "asset": "b12.webp"
+    },
+    {
+      "key": "b13",
+      "title": "Творожная запеканка с яблоком",
+      "subject": "Творожная запеканка с яблоком",
+      "asset": "b13.webp"
+    },
+    {
+      "key": "b14",
+      "title": "Овсяноблин с ветчиной и сыром",
+      "subject": "Овсяноблин с ветчиной и сыром",
+      "asset": "b14.webp"
+    },
+    {
+      "key": "b15",
+      "title": "Запечённый картофель с творожной начинкой",
+      "subject": "Запечённый картофель с творожной начинкой",
+      "asset": "b15.webp"
+    },
+    {
+      "key": "b16",
+      "title": "Рисовая каша с творогом и ягодами",
+      "subject": "Рисовая каша с творогом и ягодами",
+      "asset": "b16.webp"
+    },
+    {
+      "key": "l7",
+      "title": "Кесадилья с ветчиной и сыром",
+      "subject": "Кесадилья с ветчиной и сыром",
+      "asset": "l7.webp"
+    },
+    {
+      "key": "l8",
+      "title": "Острый суп с яйцом и лапшой",
+      "subject": "Острый суп с яйцом и лапшой",
+      "asset": "l8.webp"
+    },
+    {
+      "key": "l9",
+      "title": "Творожный боул с яйцом и овощами",
+      "subject": "Творожный боул с яйцом и овощами",
+      "asset": "l9.webp"
+    },
+    {
+      "key": "l10",
+      "title": "Сковорода из яиц, брокколи и ветчины",
+      "subject": "Сковорода из яиц, брокколи и ветчины",
+      "asset": "l10.webp"
+    },
+    {
+      "key": "l11",
+      "title": "Куриные фрикадельки с рисом",
+      "subject": "Куриные фрикадельки с рисом",
+      "asset": "l11.webp"
+    },
+    {
+      "key": "l12",
+      "title": "Куриный суп с овощами и рисом",
+      "subject": "Куриный суп с овощами и рисом",
+      "asset": "l12.webp"
+    },
+    {
+      "key": "l13",
+      "title": "Макароны по-флотски с фаршем птицы",
+      "subject": "Макароны по-флотски с фаршем птицы",
+      "asset": "l13.webp"
+    },
+    {
+      "key": "l14",
+      "title": "Куриные рулетики с сыром и салатом",
+      "subject": "Куриные рулетики с сыром и салатом",
+      "asset": "l14.webp"
+    },
+    {
+      "key": "l15",
+      "title": "Помидоры с фаршем и рисом в духовке",
+      "subject": "Помидоры с фаршем и рисом в духовке",
+      "asset": "l15.webp"
+    },
+    {
+      "key": "l16",
+      "title": "Говядина с брокколи и лапшой",
+      "subject": "Говядина с брокколи и лапшой",
+      "asset": "l16.webp"
+    },
+    {
+      "key": "d7",
+      "title": "Омлет с брокколи и творогом",
+      "subject": "Омлет с брокколи и творогом",
+      "asset": "d7.webp"
+    },
+    {
+      "key": "d8",
+      "title": "Тёплый салат с грибами и ветчиной",
+      "subject": "Тёплый салат с грибами и ветчиной",
+      "asset": "d8.webp"
+    },
+    {
+      "key": "d9",
+      "title": "Паста с творожным соусом и помидорами",
+      "subject": "Паста с творожным соусом и помидорами",
+      "asset": "d9.webp"
+    },
+    {
+      "key": "d10",
+      "title": "Лаваш с яйцом, капустой и сыром",
+      "subject": "Лаваш с яйцом, капустой и сыром",
+      "asset": "d10.webp"
+    },
+    {
+      "key": "d11",
+      "title": "Курица в йогурте с картофелем",
+      "subject": "Курица в йогурте с картофелем",
+      "asset": "d11.webp"
+    },
+    {
+      "key": "d12",
+      "title": "Капустные конвертики с фаршем",
+      "subject": "Капустные конвертики с фаршем",
+      "asset": "d12.webp"
+    },
+    {
+      "key": "d13",
+      "title": "Курица с брокколи и сыром в духовке",
+      "subject": "Курица с брокколи и сыром в духовке",
+      "asset": "d13.webp"
+    },
+    {
+      "key": "d14",
+      "title": "Картофельная запеканка с фаршем птицы",
+      "subject": "Картофельная запеканка с фаршем птицы",
+      "asset": "d14.webp"
+    },
+    {
+      "key": "d15",
+      "title": "Куриные котлеты с овсянкой и салатом",
+      "subject": "Куриные котлеты с овсянкой и салатом",
+      "asset": "d15.webp"
+    },
+    {
+      "key": "d16",
+      "title": "Рисовая запеканка с грибами и мясом",
+      "subject": "Рисовая запеканка с грибами и мясом",
+      "asset": "d16.webp"
+    },
+    {
+      "key": "s2",
+      "title": "Йогурт с творогом и ягодами",
+      "subject": "Йогурт с творогом и ягодами",
+      "asset": "s2.webp"
+    },
+    {
+      "key": "s3",
+      "title": "Яблоко с арахисовой пастой",
+      "subject": "Яблоко с арахисовой пастой",
+      "asset": "s3.webp"
+    },
+    {
+      "key": "s4",
+      "title": "Рулетики из ветчины с сыром и огурцом",
+      "subject": "Рулетики из ветчины с сыром и огурцом",
+      "asset": "s4.webp"
+    },
+    {
+      "key": "s5",
+      "title": "Шоколадный творожный крем с бананом",
+      "subject": "a little bowl of chocolate cottage-cheese cream topped with banana slices, cocoa brown and banana yellow pencil hatching",
+      "asset": "s5.webp"
+    },
+    {
+      "key": "s6",
+      "title": "Печёное яблоко с творогом",
+      "subject": "one baked apple cut open filled with white cottage cheese on a small plate, warm red apple and golden baked edges pencil strokes",
+      "asset": "s6.webp"
+    },
+    {
+      "key": "s7",
+      "title": "Банановое овсяное печенье",
+      "subject": "four small banana oatmeal cookies on a plain plate, golden oat and warm brown colored pencil hatching",
+      "asset": "s7.webp"
+    },
+    {
+      "key": "s8",
+      "title": "Несладкие творожно-сырные маффины",
+      "subject": "three small savory cottage-cheese and cheese muffins with golden tops, light yellow and toasted ochre pencil strokes",
+      "asset": "s8.webp"
+    },
+    {
+      "key": "s9",
+      "title": "Хрустящий нут с йогуртовым соусом",
+      "subject": "a small bowl of roasted chickpeas beside a tiny yogurt dip, golden chickpeas and warm brown pencil hatching",
+      "asset": "s9.webp"
+    },
+    {
+      "key": "s10",
+      "title": "Мини-запеканка с творогом и ягодами",
+      "subject": "a small cottage-cheese berry casserole square on a plate with a few berries, creamy yellow and berry red pencil strokes",
+      "asset": "s10.webp"
+    },
+    {
+      "key": "s11",
+      "title": "Картофельные дольки с йогуртовым соусом",
+      "subject": "golden baked potato wedges with a small yogurt dip, ochre skin and pale yellow colored pencil strokes",
+      "asset": "s11.webp"
+    },
+    {
+      "key": "t2",
+      "title": "Какао на молоке",
+      "subject": "a ceramic mug of warm cocoa made with milk, cocoa brown pencil hatching and a small white milk swirl",
+      "asset": "t2.webp"
+    },
+    {
+      "key": "t3",
+      "title": "Айс-кофе с молоком",
+      "subject": "a clear glass of iced coffee with milk and three ice cubes, coffee brown and cream pencil strokes",
+      "asset": "t3.webp"
+    },
+    {
+      "key": "t4",
+      "title": "Банановый смузи с йогуртом",
+      "subject": "a small clear glass of thick banana yogurt smoothie with two banana slices beside it, pale yellow pencil hatching",
+      "asset": "t4.webp"
+    },
+    {
+      "key": "t5",
+      "title": "Имбирный чёрный чай",
+      "subject": "a clear glass mug of amber black tea with a thin ginger slice, amber and ginger yellow pencil hatching",
+      "asset": "t5.webp"
+    },
+    {
+      "key": "t6",
+      "title": "Яблочный компот с корицей",
+      "subject": "a clear cup of warm apple compote with apple pieces, cinnamon sprinkled on top, pale gold and red skin pencil hatching",
+      "asset": "t6.webp"
+    },
+    {
+      "key": "t7",
+      "title": "Ягодный компот",
+      "subject": "a clear glass of berry compote with raspberries and blueberries visible inside, ruby red and violet colored pencil strokes",
+      "asset": "t7.webp"
+    },
+    {
+      "key": "t8",
+      "title": "Грушевый напиток с имбирём",
+      "subject": "a clear mug of pear and ginger drink containing pale pear slices, pale golden yellow and light green pencil hatching",
+      "asset": "t8.webp"
+    },
+    {
+      "key": "t9",
+      "title": "Молочный коктейль с печёным яблоком",
+      "subject": "a glass of creamy baked apple milkshake with one small baked apple wedge beside it, cream and golden ochre colored pencil hatching",
+      "asset": "t9.webp"
+    },
+    {
+      "key": "t10",
+      "title": "Овсяное какао",
+      "subject": "a small mug of thick warm oatmeal cocoa drink, soft cocoa brown colored pencil hatching",
+      "asset": "t10.webp"
+    },
+    {
+      "key": "t11",
+      "title": "Ягодный кисель",
+      "subject": "a clear glass of thick berry kissel with a few raspberries beside it, vivid ruby red and violet colored pencil hatching",
+      "asset": "t11.webp"
+    }
+  ]
+}

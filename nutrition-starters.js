@@ -395,6 +395,102 @@ const STARTER_FOOD_PRODUCTS=[
       "carbs": 5
     },
     "pack": 400
+  },
+  {
+    "key": "banana",
+    "name": "Банан без кожуры",
+    "unit": "g",
+    "nutrition": {
+      "kcal": 89,
+      "protein": 1.1,
+      "fat": 0.3,
+      "carbs": 22.8
+    },
+    "pack": 1000
+  },
+  {
+    "key": "peanut",
+    "name": "Арахисовая паста без сахара",
+    "unit": "g",
+    "nutrition": {
+      "kcal": 588,
+      "protein": 25,
+      "fat": 50,
+      "carbs": 20
+    },
+    "pack": 300
+  },
+  {
+    "key": "cocoa",
+    "name": "Какао-порошок без сахара",
+    "unit": "g",
+    "nutrition": {
+      "kcal": 289,
+      "protein": 24,
+      "fat": 15,
+      "carbs": 10
+    },
+    "pack": 100
+  },
+  {
+    "key": "chickpeas",
+    "name": "Нут консервированный без жидкости",
+    "unit": "g",
+    "nutrition": {
+      "kcal": 120,
+      "protein": 6.4,
+      "fat": 2.2,
+      "carbs": 18.4
+    },
+    "pack": 240
+  },
+  {
+    "key": "tea",
+    "name": "Чай чёрный, сухой для заваривания",
+    "unit": "g",
+    "nutrition": {
+      "kcal": 0,
+      "protein": 0,
+      "fat": 0,
+      "carbs": 0
+    },
+    "pack": 100
+  },
+  {
+    "key": "pear",
+    "name": "Груша",
+    "unit": "g",
+    "nutrition": {
+      "kcal": 57,
+      "protein": 0.4,
+      "fat": 0.1,
+      "carbs": 15.2
+    },
+    "pack": 1000
+  },
+  {
+    "key": "cinnamon",
+    "name": "Корица молотая",
+    "unit": "g",
+    "nutrition": {
+      "kcal": 247,
+      "protein": 4,
+      "fat": 1.2,
+      "carbs": 27.5
+    },
+    "pack": 20
+  },
+  {
+    "key": "starch",
+    "name": "Крахмал кукурузный",
+    "unit": "g",
+    "nutrition": {
+      "kcal": 381,
+      "protein": 0.3,
+      "fat": 0.1,
+      "carbs": 91
+    },
+    "pack": 200
   }
 ];
 const STARTER_FOOD_RECIPES=[
@@ -1055,21 +1151,1564 @@ const STARTER_FOOD_RECIPES=[
     "minutes": 0
   }
 ];
+// Cooking reference: https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures
+// Cooking reference: https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures
+const EXPANDED_FOOD_RECIPES=[
+  {
+    "key": "b7",
+    "title": "Яичница-болтунья с ветчиной и сыром",
+    "meal": "breakfast",
+    "minutes": 10,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "egg",
+        "quantity": 100
+      },
+      {
+        "productKey": "ham",
+        "quantity": 50
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 20
+      },
+      {
+        "productKey": "tomato",
+        "quantity": 150
+      },
+      {
+        "productKey": "bread",
+        "quantity": 40
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Нарезать ветчину и помидор. На учтённом масле прогреть ветчину, добавить взбитые яйца и помешивать до полного схватывания. Посыпать сыром. Подать с хлебом и помидором."
+  },
+  {
+    "key": "b8",
+    "title": "Творожная миска с йогуртом и ягодами",
+    "meal": "breakfast",
+    "minutes": 5,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "cottage",
+        "quantity": 180
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 80
+      },
+      {
+        "productKey": "berries",
+        "quantity": 100
+      },
+      {
+        "productKey": "apple",
+        "quantity": 100
+      }
+    ],
+    "instructions": "Смешать творог с йогуртом. Добавить размороженные ягоды и нарезанное яблоко. Это холодный завтрак, готовить на плите не нужно."
+  },
+  {
+    "key": "b9",
+    "title": "Горячие тосты с сыром и помидором",
+    "meal": "breakfast",
+    "minutes": 10,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "bread",
+        "quantity": 60
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 30
+      },
+      {
+        "productKey": "cottage",
+        "quantity": 100
+      },
+      {
+        "productKey": "tomato",
+        "quantity": 150
+      }
+    ],
+    "instructions": "Растереть творог вилкой и распределить по хлебу. Сверху положить помидор и сыр. Прогреть на сухой сковороде под крышкой, пока хлеб не станет хрустящим, а сыр не расплавится."
+  },
+  {
+    "key": "b10",
+    "title": "Лаваш с творогом и огурцом",
+    "meal": "breakfast",
+    "minutes": 8,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "lavash",
+        "quantity": 50
+      },
+      {
+        "productKey": "cottage",
+        "quantity": 150
+      },
+      {
+        "productKey": "cucumber",
+        "quantity": 150
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 40
+      },
+      {
+        "productKey": "garlic",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Смешать творог с йогуртом, чесноком и щепоткой соли. Намазать на лаваш, добавить огурец тонкой соломкой и свернуть. Разрезать пополам; жарить не нужно."
+  },
+  {
+    "key": "b11",
+    "title": "Яичные маффины с ветчиной и грибами",
+    "meal": "breakfast",
+    "minutes": 30,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "egg",
+        "quantity": 100
+      },
+      {
+        "productKey": "ham",
+        "quantity": 50
+      },
+      {
+        "productKey": "mushrooms",
+        "quantity": 100
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 20
+      },
+      {
+        "productKey": "milk",
+        "quantity": 30
+      },
+      {
+        "productKey": "bread",
+        "quantity": 40
+      },
+      {
+        "productKey": "tomato",
+        "quantity": 100
+      }
+    ],
+    "instructions": "Разогреть духовку до 180 °C. Мелко нарезать ветчину и грибы. Смешать с яйцами и молоком, разлить в силиконовые формочки и посыпать сыром. Запекать до полного схватывания середины, ориентировочно 18–22 минуты. Подать с хлебом и помидором."
+  },
+  {
+    "key": "b12",
+    "title": "Картофельные оладьи с творогом",
+    "meal": "breakfast",
+    "minutes": 25,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "potato",
+        "quantity": 180
+      },
+      {
+        "productKey": "egg",
+        "quantity": 50
+      },
+      {
+        "productKey": "flour",
+        "quantity": 15
+      },
+      {
+        "productKey": "cottage",
+        "quantity": 100
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 40
+      },
+      {
+        "productKey": "cucumber",
+        "quantity": 100
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Натереть картофель и хорошо отжать жидкость. Добавить яйцо, муку и соль. На учтённом масле приготовить небольшие тонкие оладьи до готовности с обеих сторон. Творог смешать с йогуртом и подать рядом с огурцом."
+  },
+  {
+    "key": "b13",
+    "title": "Творожная запеканка с яблоком",
+    "meal": "breakfast",
+    "minutes": 40,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "cottage",
+        "quantity": 180
+      },
+      {
+        "productKey": "egg",
+        "quantity": 50
+      },
+      {
+        "productKey": "apple",
+        "quantity": 150
+      },
+      {
+        "productKey": "flour",
+        "quantity": 15
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 50
+      },
+      {
+        "productKey": "sugar",
+        "quantity": 5
+      }
+    ],
+    "instructions": "Разогреть духовку до 180 °C. Смешать творог, яйцо, муку, сахар и йогурт. Добавить яблоко небольшими кусочками. Переложить в небольшую форму и запечь до плотной середины, ориентировочно 25–30 минут."
+  },
+  {
+    "key": "b14",
+    "title": "Овсяноблин с ветчиной и сыром",
+    "meal": "breakfast",
+    "minutes": 20,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "oats",
+        "quantity": 35
+      },
+      {
+        "productKey": "egg",
+        "quantity": 50
+      },
+      {
+        "productKey": "milk",
+        "quantity": 70
+      },
+      {
+        "productKey": "ham",
+        "quantity": 50
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 20
+      },
+      {
+        "productKey": "tomato",
+        "quantity": 150
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Измельчить хлопья, смешать с яйцом и молоком и оставить на 5 минут. Испечь тонкий блин на учтённом масле до готовности. Выложить ветчину и сыр, сложить пополам и прогреть. Подать с помидором."
+  },
+  {
+    "key": "b15",
+    "title": "Запечённый картофель с творожной начинкой",
+    "meal": "breakfast",
+    "minutes": 45,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "potato",
+        "quantity": 220
+      },
+      {
+        "productKey": "cottage",
+        "quantity": 160
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 50
+      },
+      {
+        "productKey": "cucumber",
+        "quantity": 120
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 15
+      }
+    ],
+    "instructions": "Разрезать картофель вдоль и запечь до мягкости при 200 °C. Смешать творог с йогуртом и солью. Слегка размять середину готового картофеля, наполнить творогом и посыпать сыром. Прогреть несколько минут и подать с огурцом."
+  },
+  {
+    "key": "b16",
+    "title": "Рисовая каша с творогом и ягодами",
+    "meal": "breakfast",
+    "minutes": 30,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "rice",
+        "quantity": 40
+      },
+      {
+        "productKey": "milk",
+        "quantity": 150
+      },
+      {
+        "productKey": "cottage",
+        "quantity": 150
+      },
+      {
+        "productKey": "berries",
+        "quantity": 100
+      },
+      {
+        "productKey": "sugar",
+        "quantity": 5
+      }
+    ],
+    "instructions": "Сварить рис на молоке с добавлением воды до мягкости, регулярно помешивая. Прогреть ягоды отдельно. Снять кашу с огня, вмешать творог и сахар. Выложить в миску и добавить ягоды. Вес риса указан сухим."
+  },
+  {
+    "key": "l7",
+    "title": "Кесадилья с ветчиной и сыром",
+    "meal": "lunch",
+    "minutes": 12,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "lavash",
+        "quantity": 60
+      },
+      {
+        "productKey": "ham",
+        "quantity": 80
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 25
+      },
+      {
+        "productKey": "tomato",
+        "quantity": 150
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 50
+      }
+    ],
+    "instructions": "На половину лаваша выложить ветчину и сыр, сложить пополам. Прогреть с двух сторон на сухой сковороде до расплавления сыра. Нарезать треугольниками, подать с помидором и йогуртом."
+  },
+  {
+    "key": "l8",
+    "title": "Острый суп с яйцом и лапшой",
+    "meal": "lunch",
+    "minutes": 15,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "noodles",
+        "quantity": 50
+      },
+      {
+        "productKey": "egg",
+        "quantity": 100
+      },
+      {
+        "productKey": "mushrooms",
+        "quantity": 100
+      },
+      {
+        "productKey": "carrot",
+        "quantity": 50
+      },
+      {
+        "productKey": "soy",
+        "quantity": 15
+      },
+      {
+        "productKey": "ginger",
+        "quantity": 5
+      },
+      {
+        "productKey": "garlic",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Нарезать грибы и морковь тонко. Проварить их с имбирём и чесноком в воде, добавить лапшу и соевый соус. Влить взбитые яйца, перемешать и довести до полного схватывания. По желанию добавить чили. Вес лапши указан сухим."
+  },
+  {
+    "key": "l9",
+    "title": "Творожный боул с яйцом и овощами",
+    "meal": "lunch",
+    "minutes": 12,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "cottage",
+        "quantity": 180
+      },
+      {
+        "productKey": "egg",
+        "quantity": 100
+      },
+      {
+        "productKey": "cucumber",
+        "quantity": 150
+      },
+      {
+        "productKey": "tomato",
+        "quantity": 150
+      },
+      {
+        "productKey": "bread",
+        "quantity": 40
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Приготовить яйца на учтённом масле до полной готовности. Выложить в миску творог и нарезанные овощи, посолить. Добавить яйца и подать с хлебом. Творог здесь несладкий, без масла в заправке."
+  },
+  {
+    "key": "l10",
+    "title": "Сковорода из яиц, брокколи и ветчины",
+    "meal": "lunch",
+    "minutes": 15,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "egg",
+        "quantity": 100
+      },
+      {
+        "productKey": "broccoli",
+        "quantity": 180
+      },
+      {
+        "productKey": "ham",
+        "quantity": 70
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 20
+      },
+      {
+        "productKey": "bread",
+        "quantity": 40
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Брокколи прогреть до мягкости в микроволновке с небольшим количеством воды. На учтённом масле прогреть ветчину, добавить брокколи и яйца. Готовить под крышкой до полного схватывания яиц, посыпать сыром. Подать с хлебом."
+  },
+  {
+    "key": "l11",
+    "title": "Куриные фрикадельки с рисом",
+    "meal": "lunch",
+    "minutes": 35,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "mince",
+        "quantity": 160
+      },
+      {
+        "productKey": "rice",
+        "quantity": 45
+      },
+      {
+        "productKey": "passata",
+        "quantity": 150
+      },
+      {
+        "productKey": "onion",
+        "quantity": 40
+      },
+      {
+        "productKey": "carrot",
+        "quantity": 80
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Поставить вариться рис. На учтённом масле прогреть нарезанные лук и морковь, добавить протёртые томаты и воду. Из фарша сформировать небольшие фрикадельки и потушить в соусе до готовности. Внутри фарша птицы должно быть не менее 74 °C. Подать с рисом; его вес указан сухим."
+  },
+  {
+    "key": "l12",
+    "title": "Куриный суп с овощами и рисом",
+    "meal": "lunch",
+    "minutes": 35,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "chicken",
+        "quantity": 170
+      },
+      {
+        "productKey": "rice",
+        "quantity": 35
+      },
+      {
+        "productKey": "carrot",
+        "quantity": 60
+      },
+      {
+        "productKey": "onion",
+        "quantity": 40
+      },
+      {
+        "productKey": "potato",
+        "quantity": 100
+      },
+      {
+        "productKey": "cabbage",
+        "quantity": 100
+      }
+    ],
+    "instructions": "Нарезать курицу и овощи небольшими кусочками. В кипящей воде проварить курицу, затем добавить рис и овощи и готовить до их мягкости. Курицу довести как минимум до 74 °C внутри. Посолить, по желанию добавить сухие специи. Вес мяса и овощей указан до приготовления, риса — сухим."
+  },
+  {
+    "key": "l13",
+    "title": "Макароны по-флотски с фаршем птицы",
+    "meal": "lunch",
+    "minutes": 25,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "pasta",
+        "quantity": 60
+      },
+      {
+        "productKey": "mince",
+        "quantity": 160
+      },
+      {
+        "productKey": "onion",
+        "quantity": 50
+      },
+      {
+        "productKey": "passata",
+        "quantity": 100
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Отварить макароны. На учтённом масле приготовить лук с фаршем, разбивая комочки. Добавить томаты и немного воды от макарон. Готовить фарш птицы до температуры не менее 74 °C внутри. Соединить с макаронами; их вес указан сухим."
+  },
+  {
+    "key": "l14",
+    "title": "Куриные рулетики с сыром и салатом",
+    "meal": "lunch",
+    "minutes": 35,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "chicken",
+        "quantity": 180
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 25
+      },
+      {
+        "productKey": "cabbage",
+        "quantity": 160
+      },
+      {
+        "productKey": "carrot",
+        "quantity": 60
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 60
+      },
+      {
+        "productKey": "bread",
+        "quantity": 35
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Разрезать филе на тонкие пласты, положить внутрь сыр и свернуть рулетиками. Смазать учтённым маслом и запечь при 190 °C до готовности: курица должна достигнуть 74 °C внутри. Нашинковать капусту и морковь, заправить йогуртом без масла. Подать с хлебом."
+  },
+  {
+    "key": "l15",
+    "title": "Помидоры с фаршем и рисом в духовке",
+    "meal": "lunch",
+    "minutes": 40,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "tomato",
+        "quantity": 300
+      },
+      {
+        "productKey": "mince",
+        "quantity": 160
+      },
+      {
+        "productKey": "rice",
+        "quantity": 35
+      },
+      {
+        "productKey": "onion",
+        "quantity": 40
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 20
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Рис слегка отварить. Срезать верхушки помидоров, вынуть мякоть и смешать её с луком, рисом и фаршем. Наполнить помидоры, смазать учтённым маслом и запечь при 190 °C до готовности начинки. Фарш птицы внутри должен достигнуть 74 °C. Посыпать сыром в конце; вес риса указан сухим."
+  },
+  {
+    "key": "l16",
+    "title": "Говядина с брокколи и лапшой",
+    "meal": "lunch",
+    "minutes": 30,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "beef",
+        "quantity": 160
+      },
+      {
+        "productKey": "noodles",
+        "quantity": 55
+      },
+      {
+        "productKey": "broccoli",
+        "quantity": 180
+      },
+      {
+        "productKey": "soy",
+        "quantity": 15
+      },
+      {
+        "productKey": "ginger",
+        "quantity": 5
+      },
+      {
+        "productKey": "garlic",
+        "quantity": 3
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Отварить лапшу и отдельно прогреть брокколи. Говядину нарезать тонкими полосками и приготовить на учтённом масле с имбирём и чесноком до готовности. Добавить соевый соус, брокколи и лапшу и прогреть вместе. Вес лапши указан сухим, мяса — до приготовления."
+  },
+  {
+    "key": "d7",
+    "title": "Омлет с брокколи и творогом",
+    "meal": "dinner",
+    "minutes": 15,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "egg",
+        "quantity": 100
+      },
+      {
+        "productKey": "cottage",
+        "quantity": 130
+      },
+      {
+        "productKey": "broccoli",
+        "quantity": 180
+      },
+      {
+        "productKey": "bread",
+        "quantity": 30
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Брокколи прогреть с небольшим количеством воды до мягкости. Яйца размешать с творогом. На учтённом масле соединить с брокколи и готовить под крышкой до полного схватывания. Подать с хлебом."
+  },
+  {
+    "key": "d8",
+    "title": "Тёплый салат с грибами и ветчиной",
+    "meal": "dinner",
+    "minutes": 15,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "mushrooms",
+        "quantity": 180
+      },
+      {
+        "productKey": "ham",
+        "quantity": 100
+      },
+      {
+        "productKey": "cucumber",
+        "quantity": 150
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 20
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 60
+      },
+      {
+        "productKey": "bread",
+        "quantity": 40
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "На учтённом масле быстро приготовить нарезанные шампиньоны, прогреть с ветчиной. Соединить с огурцом, добавить сыр и йогурт. Больше масла в заправку не добавлять. Подать тёплым с хлебом."
+  },
+  {
+    "key": "d9",
+    "title": "Паста с творожным соусом и помидорами",
+    "meal": "dinner",
+    "minutes": 15,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "pasta",
+        "quantity": 60
+      },
+      {
+        "productKey": "cottage",
+        "quantity": 160
+      },
+      {
+        "productKey": "tomato",
+        "quantity": 180
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 60
+      },
+      {
+        "productKey": "garlic",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Поставить вариться макароны. Растереть творог с йогуртом, чесноком и несколькими ложками горячей воды от макарон. Помидор нарезать и прогреть на сухой сковороде с каплей воды. Соединить с готовыми макаронами и творожным соусом. Вес макарон указан сухим."
+  },
+  {
+    "key": "d10",
+    "title": "Лаваш с яйцом, капустой и сыром",
+    "meal": "dinner",
+    "minutes": 15,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "lavash",
+        "quantity": 50
+      },
+      {
+        "productKey": "egg",
+        "quantity": 100
+      },
+      {
+        "productKey": "cabbage",
+        "quantity": 100
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 25
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 40
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Капусту нашинковать очень тонко. На учтённом масле прогреть её с яйцами до полного схватывания. Переложить начинку в лаваш, добавить сыр и йогурт, сложить и слегка подрумянить на сухой сковороде."
+  },
+  {
+    "key": "d11",
+    "title": "Курица в йогурте с картофелем",
+    "meal": "dinner",
+    "minutes": 45,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "chicken",
+        "quantity": 180
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 80
+      },
+      {
+        "productKey": "garlic",
+        "quantity": 5
+      },
+      {
+        "productKey": "potato",
+        "quantity": 220
+      },
+      {
+        "productKey": "cucumber",
+        "quantity": 150
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Разогреть духовку до 200 °C. Смешать курицу с йогуртом, чесноком и солью. Картофель нарезать дольками и перемешать с учтённым маслом. Запечь до мягкости картофеля и готовности курицы: не менее 74 °C внутри мяса. Подать с огурцом."
+  },
+  {
+    "key": "d12",
+    "title": "Капустные конвертики с фаршем",
+    "meal": "dinner",
+    "minutes": 45,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "cabbage",
+        "quantity": 240
+      },
+      {
+        "productKey": "mince",
+        "quantity": 170
+      },
+      {
+        "productKey": "rice",
+        "quantity": 30
+      },
+      {
+        "productKey": "passata",
+        "quantity": 150
+      },
+      {
+        "productKey": "onion",
+        "quantity": 40
+      },
+      {
+        "productKey": "carrot",
+        "quantity": 60
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Размягчить капустные листья в кипящей воде и слегка отварить рис. Соединить фарш с рисом и частью лука, завернуть в листья. Остальной лук с морковью прогреть на учтённом масле, добавить томаты и воду. Потушить конвертики под крышкой до готовности фарша птицы, не менее 74 °C внутри начинки. Рис взвешен сухим."
+  },
+  {
+    "key": "d13",
+    "title": "Курица с брокколи и сыром в духовке",
+    "meal": "dinner",
+    "minutes": 35,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "chicken",
+        "quantity": 180
+      },
+      {
+        "productKey": "broccoli",
+        "quantity": 220
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 80
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 25
+      },
+      {
+        "productKey": "bread",
+        "quantity": 40
+      }
+    ],
+    "instructions": "Разогреть духовку до 190 °C. Небольшие кусочки курицы и прогретую брокколи выложить в форму. Полить йогуртом с солью и посыпать сыром. Запечь до готовности курицы: не менее 74 °C внутри. Подать с хлебом."
+  },
+  {
+    "key": "d14",
+    "title": "Картофельная запеканка с фаршем птицы",
+    "meal": "dinner",
+    "minutes": 45,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "mince",
+        "quantity": 170
+      },
+      {
+        "productKey": "potato",
+        "quantity": 220
+      },
+      {
+        "productKey": "onion",
+        "quantity": 40
+      },
+      {
+        "productKey": "carrot",
+        "quantity": 80
+      },
+      {
+        "productKey": "milk",
+        "quantity": 70
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 20
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Отварить картофель и размять с молоком. Параллельно на учтённом масле приготовить лук, морковь и фарш птицы до температуры не менее 74 °C внутри. Выложить в форму, покрыть пюре, посыпать сыром и запечь до румяной верхушки."
+  },
+  {
+    "key": "d15",
+    "title": "Куриные котлеты с овсянкой и салатом",
+    "meal": "dinner",
+    "minutes": 30,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "mince",
+        "quantity": 170
+      },
+      {
+        "productKey": "oats",
+        "quantity": 25
+      },
+      {
+        "productKey": "egg",
+        "quantity": 30
+      },
+      {
+        "productKey": "onion",
+        "quantity": 40
+      },
+      {
+        "productKey": "cabbage",
+        "quantity": 160
+      },
+      {
+        "productKey": "carrot",
+        "quantity": 60
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 60
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Смешать фарш, хлопья, яйцо и мелко нарезанный лук, оставить на 5 минут. Сформировать небольшие плоские котлеты и приготовить на учтённом масле до температуры не менее 74 °C внутри. Капусту с морковью нашинковать и заправить йогуртом без масла."
+  },
+  {
+    "key": "d16",
+    "title": "Рисовая запеканка с грибами и мясом",
+    "meal": "dinner",
+    "minutes": 45,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "rice",
+        "quantity": 45
+      },
+      {
+        "productKey": "mince",
+        "quantity": 170
+      },
+      {
+        "productKey": "mushrooms",
+        "quantity": 150
+      },
+      {
+        "productKey": "onion",
+        "quantity": 40
+      },
+      {
+        "productKey": "egg",
+        "quantity": 50
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 20
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Рис отварить. На учтённом масле приготовить фарш птицы с луком и грибами до температуры не менее 74 °C внутри. Смешать с рисом и яйцом, переложить в форму и посыпать сыром. Запечь при 180 °C до полного схватывания яйца, ориентировочно 20 минут. Вес риса указан сухим."
+  },
+  {
+    "key": "s2",
+    "title": "Йогурт с творогом и ягодами",
+    "meal": "snack",
+    "minutes": 5,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "yogurt",
+        "quantity": 120
+      },
+      {
+        "productKey": "cottage",
+        "quantity": 100
+      },
+      {
+        "productKey": "berries",
+        "quantity": 70
+      }
+    ],
+    "instructions": "Смешать творог с йогуртом до мягкого крема. Ягоды разморозить короткими импульсами в микроволновке и остудить. Выложить крем и ягоды слоями в небольшой стакан."
+  },
+  {
+    "key": "s3",
+    "title": "Яблоко с арахисовой пастой",
+    "meal": "snack",
+    "minutes": 5,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "apple",
+        "quantity": 180
+      },
+      {
+        "productKey": "peanut",
+        "quantity": 20
+      }
+    ],
+    "instructions": "Вымыть яблоко, удалить сердцевину и нарезать дольками. Отмерить арахисовую пасту и подать рядом: обмакивать дольки в пасту. Дополнительный сахар не нужен."
+  },
+  {
+    "key": "s4",
+    "title": "Рулетики из ветчины с сыром и огурцом",
+    "meal": "snack",
+    "minutes": 8,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "ham",
+        "quantity": 70
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 25
+      },
+      {
+        "productKey": "cucumber",
+        "quantity": 120
+      }
+    ],
+    "instructions": "Нарезать огурец тонкими брусочками, а сыр — полосками. Разложить начинку на тонких ломтиках готовой ветчины и свернуть небольшими рулетиками. Остальной огурец подать рядом."
+  },
+  {
+    "key": "s5",
+    "title": "Шоколадный творожный крем с бананом",
+    "meal": "snack",
+    "minutes": 7,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "cottage",
+        "quantity": 130
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 60
+      },
+      {
+        "productKey": "banana",
+        "quantity": 90
+      },
+      {
+        "productKey": "cocoa",
+        "quantity": 5
+      }
+    ],
+    "instructions": "Отложить несколько кружочков банана. Остальной банан размять с творогом, йогуртом и какао или быстро пробить блендером. Переложить в миску и украсить отложенным бананом."
+  },
+  {
+    "key": "s6",
+    "title": "Печёное яблоко с творогом",
+    "meal": "snack",
+    "minutes": 25,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "apple",
+        "quantity": 180
+      },
+      {
+        "productKey": "cottage",
+        "quantity": 100
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 20
+      },
+      {
+        "productKey": "cinnamon",
+        "quantity": 1
+      }
+    ],
+    "instructions": "Разогреть духовку до 190 °C. У яблока удалить сердцевину, сохранив дно. Наполнить творогом с йогуртом и корицей. Запекать до мягкости яблока, ориентировочно 18–20 минут."
+  },
+  {
+    "key": "s7",
+    "title": "Банановое овсяное печенье",
+    "meal": "snack",
+    "minutes": 25,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "banana",
+        "quantity": 100
+      },
+      {
+        "productKey": "oats",
+        "quantity": 35
+      },
+      {
+        "productKey": "cottage",
+        "quantity": 60
+      },
+      {
+        "productKey": "cinnamon",
+        "quantity": 1
+      }
+    ],
+    "instructions": "Разогреть духовку до 180 °C. Размять банан, соединить с творогом, хлопьями и корицей. Сформировать четыре маленьких плоских печенья на пергаменте. Выпекать 15–18 минут и немного остудить; вся порция учтена в КБЖУ."
+  },
+  {
+    "key": "s8",
+    "title": "Несладкие творожно-сырные маффины",
+    "meal": "snack",
+    "minutes": 30,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "cottage",
+        "quantity": 100
+      },
+      {
+        "productKey": "egg",
+        "quantity": 50
+      },
+      {
+        "productKey": "cheese",
+        "quantity": 20
+      },
+      {
+        "productKey": "flour",
+        "quantity": 15
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 20
+      }
+    ],
+    "instructions": "Разогреть духовку до 180 °C. Смешать творог, яйцо, йогурт, муку и натёртый сыр. Разложить в три небольшие силиконовые формочки. Выпекать 20–22 минуты до полного схватывания середины. В расчёте учтены все три маффина."
+  },
+  {
+    "key": "s9",
+    "title": "Хрустящий нут с йогуртовым соусом",
+    "meal": "snack",
+    "minutes": 40,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "chickpeas",
+        "quantity": 150
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 60
+      },
+      {
+        "productKey": "garlic",
+        "quantity": 2
+      }
+    ],
+    "instructions": "Разогреть духовку до 200 °C. Слить жидкость из нута, взвесить и тщательно обсушить. Перемешать с учтённым маслом и солью, запекать около 30 минут, один раз перемешав. Йогурт смешать с чесноком и подать отдельно."
+  },
+  {
+    "key": "s10",
+    "title": "Мини-запеканка с творогом и ягодами",
+    "meal": "snack",
+    "minutes": 30,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "cottage",
+        "quantity": 130
+      },
+      {
+        "productKey": "egg",
+        "quantity": 40
+      },
+      {
+        "productKey": "berries",
+        "quantity": 70
+      },
+      {
+        "productKey": "flour",
+        "quantity": 10
+      },
+      {
+        "productKey": "sugar",
+        "quantity": 4
+      }
+    ],
+    "instructions": "Разогреть духовку до 180 °C. Смешать творог, взвешенное взбитое яйцо, муку и сахар. Добавить ягоды и переложить в маленькую форму. Выпекать около 22 минут до плотной, полностью схватившейся середины."
+  },
+  {
+    "key": "s11",
+    "title": "Картофельные дольки с йогуртовым соусом",
+    "meal": "snack",
+    "minutes": 35,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "potato",
+        "quantity": 180
+      },
+      {
+        "productKey": "oil",
+        "quantity": 3
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 70
+      },
+      {
+        "productKey": "garlic",
+        "quantity": 2
+      }
+    ],
+    "instructions": "Разогреть духовку до 200 °C. Нарезать картофель тонкими дольками, смешать с учтённым маслом и солью. Запекать 25–30 минут до мягкости. Для соуса смешать йогурт с чесноком. Вся порция картофеля и соус входят в расчёт."
+  },
+  {
+    "key": "t2",
+    "title": "Какао на молоке",
+    "meal": "drink",
+    "minutes": 7,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "milk",
+        "quantity": 200
+      },
+      {
+        "productKey": "cocoa",
+        "quantity": 5
+      },
+      {
+        "productKey": "sugar",
+        "quantity": 4
+      }
+    ],
+    "instructions": "Растереть какао и сахар с парой ложек молока, чтобы не было комков. Влить остальное молоко и прогреть, помешивая, до горячего состояния. Перелить в кружку; сливки и дополнительный сахар не добавлять."
+  },
+  {
+    "key": "t3",
+    "title": "Айс-кофе с молоком",
+    "meal": "drink",
+    "minutes": 5,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "coffee",
+        "quantity": 8
+      },
+      {
+        "productKey": "milk",
+        "quantity": 150
+      }
+    ],
+    "instructions": "Из 8 г молотого кофе приготовить около 60 мл крепкого кофе без сахара. В стакан положить лёд, влить холодное молоко, затем кофе и перемешать. Вес кофе в составе указан сухим для списка покупок; гущу в напиток не добавлять."
+  },
+  {
+    "key": "t4",
+    "title": "Банановый смузи с йогуртом",
+    "meal": "drink",
+    "minutes": 5,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "banana",
+        "quantity": 100
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 120
+      },
+      {
+        "productKey": "milk",
+        "quantity": 100
+      }
+    ],
+    "instructions": "Очистить и взвесить банан. Пробить блендером с натуральным йогуртом и молоком до однородности. Если хочется менее густой напиток, добавить немного воды или льда. Вся смесь — одна порция, сахар не нужен."
+  },
+  {
+    "key": "t5",
+    "title": "Имбирный чёрный чай",
+    "meal": "drink",
+    "minutes": 7,
+    "quick": true,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "tea",
+        "quantity": 2
+      },
+      {
+        "productKey": "ginger",
+        "quantity": 5
+      }
+    ],
+    "instructions": "Из 2 г сухого чёрного чая и 250 мл воды заварить чай без сахара. Чайные листья убрать. Имбирь очистить и мелко натереть, добавить в готовый чай и дать настояться пару минут. Пить с мелкой мякотью имбиря: она включена в расчёт."
+  },
+  {
+    "key": "t6",
+    "title": "Яблочный компот с корицей",
+    "meal": "drink",
+    "minutes": 25,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "apple",
+        "quantity": 120
+      },
+      {
+        "productKey": "cinnamon",
+        "quantity": 1
+      },
+      {
+        "productKey": "sugar",
+        "quantity": 4
+      }
+    ],
+    "instructions": "Нарезать яблоко мелкими кусочками, добавить 250 мл воды, сахар и корицу. Варить на слабом огне около 15 минут и дать настояться 5 минут. Не процеживать: выпить компот и съесть кусочки яблока, они включены в КБЖУ."
+  },
+  {
+    "key": "t7",
+    "title": "Ягодный компот",
+    "meal": "drink",
+    "minutes": 20,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "berries",
+        "quantity": 100
+      },
+      {
+        "productKey": "sugar",
+        "quantity": 5
+      }
+    ],
+    "instructions": "Залить ягоды 250 мл воды, добавить сахар и довести до кипения. Варить на слабом огне 10 минут, затем оставить на 5 минут. Подать вместе с ягодами и съесть их: расчёт учитывает ягоды целиком, а не только процеженную жидкость."
+  },
+  {
+    "key": "t8",
+    "title": "Грушевый напиток с имбирём",
+    "meal": "drink",
+    "minutes": 25,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "pear",
+        "quantity": 130
+      },
+      {
+        "productKey": "ginger",
+        "quantity": 4
+      }
+    ],
+    "instructions": "Грушу очистить от сердцевины и мелко нарезать. Добавить имбирь и 250 мл воды, варить до мягкости около 15 минут и настоять 5 минут. Размять кусочки вилкой и пить с мякотью; сахар не нужен."
+  },
+  {
+    "key": "t9",
+    "title": "Молочный коктейль с печёным яблоком",
+    "meal": "drink",
+    "minutes": 35,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "apple",
+        "quantity": 140
+      },
+      {
+        "productKey": "milk",
+        "quantity": 180
+      },
+      {
+        "productKey": "yogurt",
+        "quantity": 50
+      },
+      {
+        "productKey": "cinnamon",
+        "quantity": 1
+      }
+    ],
+    "instructions": "Разогреть духовку до 190 °C. Яблоко без сердцевины запечь около 20 минут и немного остудить. Пробить блендером с молоком, йогуртом и корицей. Яблоко взвешено до запекания; вся мякоть остаётся в напитке."
+  },
+  {
+    "key": "t10",
+    "title": "Овсяное какао",
+    "meal": "drink",
+    "minutes": 20,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "milk",
+        "quantity": 200
+      },
+      {
+        "productKey": "oats",
+        "quantity": 10
+      },
+      {
+        "productKey": "cocoa",
+        "quantity": 5
+      },
+      {
+        "productKey": "sugar",
+        "quantity": 3
+      }
+    ],
+    "instructions": "Хлопья залить молоком и варить на слабом огне около 10 минут. Добавить какао и сахар, тщательно размешать и прогреть ещё несколько минут. Пробить блендером и дать немного остыть. Не процеживать: хлопья включены в КБЖУ."
+  },
+  {
+    "key": "t11",
+    "title": "Ягодный кисель",
+    "meal": "drink",
+    "minutes": 20,
+    "quick": false,
+    "catalogVersion": 2,
+    "ingredients": [
+      {
+        "productKey": "berries",
+        "quantity": 100
+      },
+      {
+        "productKey": "starch",
+        "quantity": 8
+      },
+      {
+        "productKey": "sugar",
+        "quantity": 5
+      }
+    ],
+    "instructions": "Ягоды и сахар проварить в 230 мл воды около 10 минут. Крахмал развести отдельно в 20 мл холодной воды, тонкой струйкой влить при помешивании и прогреть до лёгкого загустения. Немного остудить. Не процеживать, вся ягодная мякоть входит в расчёт."
+  }
+];
 export function ensureNutritionStarters(data){
- if(Number.isInteger(data.starterLibraryVersion)&&data.starterLibraryVersion>=1)return false;
+ const installed=Number.isInteger(data.starterLibraryVersion)?data.starterLibraryVersion:0;
+ if(installed>=2)return false;
  const meals=new Set(data.recipes.map(recipe=>recipe.meal));
- const templates=STARTER_FOOD_RECIPES.filter(recipe=>!meals.has(recipe.meal));
- if(!templates.length){data.starterLibraryVersion=1;return false;}
+ const baseline=installed<1?STARTER_FOOD_RECIPES.filter(recipe=>!meals.has(recipe.meal)):[];
+ const alreadyAdded=new Set(data.recipes.map(recipe=>recipe.libraryKey).filter(Boolean));
+ const templates=[...baseline,...EXPANDED_FOOD_RECIPES.filter(recipe=>!alreadyAdded.has(recipe.key))];
+ if(!templates.length){data.starterLibraryVersion=2;return false;}
  const needed=new Set(templates.flatMap(recipe=>recipe.ingredients.map(i=>i.productKey)));
  const ids=new Set(data.products.map(p=>p.id)),productMap=new Map();
  for(const product of STARTER_FOOD_PRODUCTS.filter(product=>needed.has(product.key))){
+  const existing=data.products.find(p=>p.unit===product.unit&&p.name.trim().toLocaleLowerCase('ru')===product.name.toLocaleLowerCase('ru'));
+  if(existing){productMap.set(product.key,existing.id);continue;}
   let id='starter-product-'+product.key,index=2;while(ids.has(id))id='starter-product-'+product.key+'-'+index++;
   ids.add(id);productMap.set(product.key,id);
   data.products.push({id,name:product.name,unit:product.unit,nutrition:{...product.nutrition},price:{quantity:product.pack,purchaseStep:product.pack,byn:null,status:'estimate',date:'',source:''},note:'Справочные КБЖУ и типовая упаковка. Можно уточнить по своему продукту.'});
  }
  for(const recipe of templates){
   let recipeId='starter-recipe-'+recipe.key,index=2;while(data.recipes.some(r=>r.id===recipeId))recipeId='starter-recipe-'+recipe.key+'-'+index++;
-  data.recipes.push({id:recipeId,sketchKey:recipe.key,title:recipe.title,meal:recipe.meal,portions:1,ingredients:recipe.ingredients.map(i=>({productId:productMap.get(i.productKey),quantity:i.quantity})),instructions:recipe.instructions,minutes:recipe.minutes??null,notes:'Шаблон блюда. КБЖУ рассчитаны по справочным значениям продуктов.',draft:true});
+  data.recipes.push({id:recipeId,libraryKey:recipe.key,quick:recipe.quick===true,sketchKey:recipe.key,title:recipe.title,meal:recipe.meal,portions:1,ingredients:recipe.ingredients.map(i=>({productId:productMap.get(i.productKey),quantity:i.quantity})),instructions:recipe.instructions,minutes:recipe.minutes??null,notes:'Шаблон блюда. КБЖУ рассчитаны по справочным значениям продуктов; время приготовления ориентировочное.',draft:true});
  }
- data.starterLibraryVersion=1;return true;
+ data.starterLibraryVersion=2;return true;
 }

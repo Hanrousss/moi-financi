@@ -866,3 +866,17 @@ test('marking an empty envelope spent never applies the recommended amount',()=>
  assert.equal(a.value('freeAfterPlans(p)'),1000);
  assert.equal(a.value('p.categoryBudgets.sport.plan'),0);
 });
+
+test('nutrition is introduced immediately after Finansi while preserving the existing section order',()=>{
+ const a=app();a.run("state.settings.appSectionOrder=['portfolio','home','plans','activity'];normalizeState();");
+ assert.deepEqual(a.value('state.settings.appSectionOrder'),['portfolio','home','nutrition','plans','activity']);
+ a.run("state.settings.appSectionOrder=['home','plans','nutrition','portfolio'];normalizeState();");
+ assert.deepEqual(a.value('state.settings.appSectionOrder'),['home','plans','nutrition','portfolio']);
+});
+test('nutrition edits and full backup restoration preserve all financial data',async()=>{
+ const a=app();a.run("normalizeState();globalThis.financeBefore=JSON.stringify({periods:state.periods,categories:state.categories,payments:state.payments,account:state.account,pet:state.pet,savings:state.savings});nutritionData().profile.budget=100;selectedNutritionWeek();");
+ await a.run('commit()');
+ assert.equal(a.value('JSON.stringify({periods:state.periods,categories:state.categories,payments:state.payments,account:state.account,pet:state.pet,savings:state.savings})'),a.value('financeBefore'));
+ assert.equal(a.value('migrateBackupState(cloneState(saved.at(-1))).life.nutrition.profile.budget'),100);
+ a.run('state.life.nutrition.recipes=[{id:"bad"}]');assert.equal(a.value('validLifeData(state.life)'),false);
+});

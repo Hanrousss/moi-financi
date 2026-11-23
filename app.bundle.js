@@ -2,7 +2,7 @@
 
 // Generated fallback bundle for file:// and simple static hosting.
 
-// Source files: model.js, storage.js, app.js
+// Source files: model.js, nutrition.js, storage.js, app.js
 
 const VERSION = 5;
 const MONTHS_RU = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
@@ -443,6 +443,69 @@ function validateState(v){
 }
 
 
+// Nutrition planning is deliberately separate from financial envelopes.
+const NUTRIENTS=['kcal','protein','fat','carbs'];
+const NUTRITION_MEALS={breakfast:'Завтрак',lunch:'Обед',dinner:'Ужин',snack:'Перекус',drink:'Напитки'};
+function createNutrition(){return {version:1,profile:{targets:{kcal:null,protein:null,fat:null,carbs:null},budget:null,people:1,allergies:'',preferences:'',shop:'',prepMinutes:null},products:[],recipes:[],weeks:{}};}
+function nutritionWeekKey(date=new Date()){
+ const d=typeof date==='string'?new Date(date+'T12:00:00'):new Date(date);d.setHours(12,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));
+ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function nutritionDate(key,offset=0){const d=new Date(key+'T12:00:00');d.setDate(d.getDate()+offset);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+function createNutritionWeek(){return {days:Array.from({length:7},()=>({breakfast:null,lunch:null,dinner:null,extras:[]})),pantry:{},bought:[],prepared:[]};}
+function nutritionEntries(week){return week.days.flatMap(day=>[day.breakfast,day.lunch,day.dinner,...day.extras].filter(Boolean));}
+function nutritionRound(value){return Math.round((value+Number.EPSILON)*100)/100;}
+function nutritionRecipeTotals(data,recipe,servings=1){
+ const totals={kcal:0,protein:0,fat:0,carbs:0,cost:0};
+ for(const ingredient of recipe.ingredients){
+  const product=data.products.find(p=>p.id===ingredient.productId),quantity=ingredient.quantity*servings/recipe.portions;
+  for(const key of NUTRIENTS){const value=product?.nutrition?.[key];if(value==null)totals[key]=null;else if(totals[key]!=null)totals[key]+=quantity/100*value;}
+  if(!product?.price||product.price.byn==null)totals.cost=null;
+  else if(totals.cost!=null)totals.cost+=quantity/product.price.quantity*product.price.byn;
+ }
+ // An empty ingredient list does not imply a calorie-free meal.
+ if(!recipe.ingredients.length)for(const key of Object.keys(totals))totals[key]=null;
+ return Object.fromEntries(Object.entries(totals).map(([k,v])=>[k,v==null?null:nutritionRound(v)]));
+}
+function nutritionDayTotals(data,day){
+ const entries=[day.breakfast,day.lunch,day.dinner,...day.extras].filter(Boolean),total={kcal:0,protein:0,fat:0,carbs:0,cost:0};
+ for(const entry of entries){const recipe=data.recipes.find(r=>r.id===entry.recipeId);const part=recipe?nutritionRecipeTotals(data,recipe,entry.servings):null;for(const k of Object.keys(total)){if(!part||part[k]==null)total[k]=null;else if(total[k]!=null)total[k]+=part[k];}}
+ return Object.fromEntries(Object.entries(total).map(([k,v])=>[k,v==null?null:nutritionRound(v)]));
+}
+function nutritionBatches(data,week){
+ const grouped=new Map();for(const entry of nutritionEntries(week))grouped.set(entry.recipeId,(grouped.get(entry.recipeId)||0)+entry.servings);
+ return [...grouped].map(([id,servings])=>({recipe:data.recipes.find(r=>r.id===id),servings})).filter(b=>b.recipe);
+}
+function nutritionShopping(data,week){
+ const needed=new Map();
+ for(const {recipe,servings} of nutritionBatches(data,week))for(const ingredient of recipe.ingredients)needed.set(ingredient.productId,(needed.get(ingredient.productId)||0)+ingredient.quantity/recipe.portions*servings);
+ const rows=[...needed].map(([id,quantity])=>{
+  const product=data.products.find(p=>p.id===id);if(!product)return {id,missing:true,quantity:nutritionRound(quantity),cost:null};
+  const have=Math.max(0,Number(week.pantry[id])||0),toBuy=nutritionRound(Math.max(0,quantity-have)),pack=product.price?.quantity;
+  // Round quantities first so floating point noise cannot add a whole pack.
+  const step=product.price?.purchaseStep||pack;
+  const packs=step?Math.ceil(nutritionRound(toBuy)/step):null;
+  return {id,product,quantity:nutritionRound(quantity),have,toBuy,packs,purchased:step?nutritionRound(packs*step):toBuy,packaged:step===pack,cost:toBuy===0?0:packs!=null&&product.price.byn!=null?nutritionRound(packs*step/pack*product.price.byn):null};
+ });
+ return {rows,total:rows.some(r=>r.cost==null)?null:nutritionRound(rows.reduce((n,r)=>n+r.cost,0))};
+}
+function validateNutrition(value){
+ const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x),text=x=>typeof x==='string'&&x.length<=20000;
+ const finite=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=1e9,positive=x=>finite(x)&&x>0,nullable=x=>x===null||finite(x);
+ const id=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(x)&&!['__proto__','prototype','constructor'].includes(x);
+ const unique=rows=>Array.isArray(rows)&&rows.length<=2000&&rows.every(x=>object(x)&&id(x.id))&&new Set(rows.map(x=>x.id)).size===rows.length;
+ const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&nutritionDate(x)===x;
+ if(!object(value)||value.version!==1||!object(value.profile)||!unique(value.products)||!unique(value.recipes)||!object(value.weeks))return false;
+ const p=value.profile;if(!object(p.targets)||!NUTRIENTS.every(k=>nullable(p.targets[k]))||!nullable(p.budget)||!positive(p.people)||!nullable(p.prepMinutes)||!['allergies','preferences','shop'].every(k=>text(p[k])))return false;
+ if(!value.products.every(p=>text(p.name)&&['g','ml'].includes(p.unit)&&object(p.nutrition)&&NUTRIENTS.every(k=>nullable(p.nutrition[k]))&&(p.price===null||object(p.price)&&positive(p.price.quantity)&&(p.price.purchaseStep==null||positive(p.price.purchaseStep))&&nullable(p.price.byn)&&['estimate','reference','confirmed'].includes(p.price.status)&&text(p.price.date)&&text(p.price.source))&&(p.note==null||text(p.note))))return false;
+ const productIds=new Set(value.products.map(p=>p.id)),recipeIds=new Set(value.recipes.map(r=>r.id));
+ if(!value.recipes.every(r=>text(r.title)&&Object.hasOwn(NUTRITION_MEALS,r.meal)&&positive(r.portions)&&Array.isArray(r.ingredients)&&r.ingredients.length<=200&&r.ingredients.every(i=>object(i)&&productIds.has(i.productId)&&positive(i.quantity))&&text(r.instructions)&&text(r.notes)&&nullable(r.minutes)&&typeof r.draft==='boolean'))return false;
+ const entry=x=>x===null||object(x)&&recipeIds.has(x.recipeId)&&positive(x.servings);
+ if(Object.keys(value.weeks).length>1000)return false;
+ return Object.entries(value.weeks).every(([key,w])=>date(key)&&nutritionWeekKey(key)===key&&object(w)&&Array.isArray(w.days)&&w.days.length===7&&w.days.every(d=>object(d)&&['breakfast','lunch','dinner'].every(k=>entry(d[k]))&&Array.isArray(d.extras)&&d.extras.length<=30&&d.extras.every(x=>x!==null&&entry(x)))&&object(w.pantry)&&Object.entries(w.pantry).every(([id,n])=>productIds.has(id)&&finite(n))&&Array.isArray(w.bought)&&w.bought.every(id=>productIds.has(id))&&Array.isArray(w.prepared)&&w.prepared.every(id=>recipeIds.has(id)));
+}
+
+
 const DB_NAME='personal-budget-private-v1';
 const STORE='state';
 const KEY='app';
@@ -518,7 +581,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.64';
+const APP_BUILD='1.4.65';
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
   const canvas=document.createElement('canvas');
@@ -666,6 +729,12 @@ function standardizePetEnvelope(){
   return true;
 }
 function normalizeState(){
+  if(!state.settings.nutritionSectionIntroduced){
+    const order=(state.settings.appSectionOrder||Object.keys(LIFE_SECTIONS)).filter(id=>id!=='nutrition');
+    order.splice(Math.max(0,order.indexOf('home')+1),0,'nutrition');
+    state.settings.appSectionOrder=order;state.settings.nutritionSectionIntroduced=true;
+  }
+
   if(!state.settings.optionalEnvelopesIntroduced){
     for(const period of Object.values(state.periods)){
       const hasPayment=state.payments.some(item=>item.periodKey===period.key&&(num(item.planned)>0||num(item.paid)>0))||num(period.envelopeAllocations?.payment)>0;
@@ -1050,8 +1119,8 @@ function applyAppearance(){
   Object.entries(tokens).forEach(([key,value])=>root.style.setProperty(`--${key}`,value));
   root.dataset.theme='receipt';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content',t.bg);
-  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.4.64');
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.4.64');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.4.65');
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.4.65');
 }
 function navItemIconHtml(item,size=21){
   const custom=navIconSettings()[item.id]||{};
@@ -1593,7 +1662,7 @@ function renderPayments(){
 
 function renderSettings(){
   $('#editAppearanceBtn').hidden=true;
-  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.4.64')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
+  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.4.65')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
   $('#editProfileAvatarBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(profileAvatarSource())}" alt=""><span><b>Моя аватарка</b><small>Выбрать фото и настроить кадр</small></span></span>${icon('chevronRight',18)}`;
   $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryDay} числа</small></span>${icon('chevronRight',18)}`;
   $('#editAppearanceBtn').innerHTML=`<span><span class="theme-preview-dot" aria-hidden="true"></span><span><b>Цветовая тема</b><small>${esc(selectedTheme().label)} · ${Object.keys(THEME_PRESETS).length} готовых палитр</small></span></span>${icon('chevronRight',18)}`;
@@ -1642,6 +1711,7 @@ function moneyInputAttributes(min=0){
   return `type="text" inputmode="decimal" data-money ${min!=null?`data-money-min="${min}"`:''}`;
 }
 function validateMoneyInput(input){
+  if(input.hasAttribute('data-money-optional')&&!input.value.trim()){input.setCustomValidity('');return true;}
   const amount=parseMoney(input.value), min=input.dataset.moneyMin;
   const message=!Number.isFinite(amount)?'Введи сумму с точностью до двух знаков: 37,56 или 37.56':min!=null&&amount<Number(min)?`Минимальная сумма: ${min}`:'';
   input.setCustomValidity(message);
@@ -1650,7 +1720,7 @@ function validateMoneyInput(input){
 function fieldHtml(field){
   const id=`field-${field.name}`;const value=field.value??'';const common=`id="${id}" name="${field.name}" ${field.required?'required':''}`;
   if(field.type==='diary')return diaryEditorField(value);
-  if(field.type==='money')return `<label class="form-field"><span>${esc(field.label)}</span><input ${common} ${moneyInputAttributes(field.min)} value="${esc(value)}" placeholder="${esc(field.placeholder||'')}">${field.help?`<small>${esc(field.help)}</small>`:''}</label>`;
+  if(field.type==='money')return `<label class="form-field"><span>${esc(field.label)}</span><input ${common} ${moneyInputAttributes(field.min)} ${field.allowEmpty?'data-money-optional':''} value="${esc(value)}" placeholder="${esc(field.placeholder||'')}">${field.help?`<small>${esc(field.help)}</small>`:''}</label>`;
   if(field.type==='theme')return `<fieldset class="theme-picker"><legend>${esc(field.label)}</legend><div class="theme-grid">${Object.entries(THEME_PRESETS).map(([key,t])=>`<label class="theme-option"><input type="radio" name="${esc(field.name)}" value="${key}" ${value===key?'checked':''}><span class="theme-tile ${t.checker?'theme-checkered':''}" style="--preview-bg:${t.bg};--preview-ink:${t.ink};--preview-muted:${t.muted};--preview-card:${t.card};--preview-accent:${t.accent};--preview-dark:${t.dark}"><span class="theme-miniature" aria-hidden="true"><i></i><i></i><i></i></span><b>${t.label}<span class="theme-check">✓</span></b><small>${t.description}</small></span></label>`).join('')}</div><p class="field-help">${esc(field.help)}</p></fieldset>`;
   if(field.type==='palette'){
     const hasMatch=field.options.some(o=>String(o.value).toLowerCase()===String(value).toLowerCase());
@@ -1671,7 +1741,7 @@ function openModal(title,fields,onSubmit,{submitLabel='Сохранить',extra
   $('#modalBackdrop').classList.remove('expense-picker-modal');$('#modalBody').onclick=null;$('#modalBody').onchange=null;
   $('#modalTitle').textContent=title;$('#modalBody').innerHTML=fields.map(fieldHtml).join('')+(extraAction?`<button type="button" id="modalExtra" class="danger-button">${esc(extraAction.label)}</button>`:'');$('#modalSubmit').textContent=submitLabel;$('#modalBackdrop').hidden=false;document.body.classList.add('modal-open');modalSubmitHandler=onSubmit;modalExtraHandler=extraAction?.handler||null;setTimeout(()=>$('#modalBody input:not([type="checkbox"]), #modalBody select')?.focus(),40);}
 function closeModal(){if(diaryDirty&&!confirm('Закрыть запись без сохранения изменений?'))return;diaryDirty=false;$('#modalBackdrop').classList.remove('diary-modal','expense-picker-modal');$('#modalBackdrop').hidden=true;document.body.classList.remove('modal-open');modalSubmitHandler=null;modalExtraHandler=null;}
-function formValues(form){const result={};form.querySelectorAll('[name]').forEach(el=>{if(el.type==='radio'){if(el.checked)result[el.name]=el.value;return;}result[el.name]=el.hasAttribute('data-money')?parseMoney(el.value):el.type==='checkbox'?el.checked:el.type==='file'?el.files?.[0]||null:el.value;});form.querySelectorAll('[data-rich-editor]').forEach(el=>{result[el.dataset.richEditor]=cleanDiaryHtml(el.innerHTML);});return result;}
+function formValues(form){const result={};form.querySelectorAll('[name]').forEach(el=>{if(el.type==='radio'){if(el.checked)result[el.name]=el.value;return;}result[el.name]=el.hasAttribute('data-money-optional')&&!el.value.trim()?null:el.hasAttribute('data-money')?parseMoney(el.value):el.type==='checkbox'?el.checked:el.type==='file'?el.files?.[0]||null:el.value;});form.querySelectorAll('[data-rich-editor]').forEach(el=>{result[el.dataset.richEditor]=cleanDiaryHtml(el.innerHTML);});return result;}
 async function updateCropPreview(root,name){
   const preview=root.querySelector(`[data-crop-preview="${name}"]`);
   const input=root.querySelector(`[data-crop-input="${name}"]`);
@@ -2069,7 +2139,7 @@ function profileAvatarModal(){
 function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(28,Math.max(1,num(v.salaryDay)||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
 function appIconModal(){
   const a=appearanceSettings();
-  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.4.64',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
+  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.4.65',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
     if(v.appIcon)a.appIcon=await imageToDataUrl(v.appIcon,512,cropOptions(v,'appIcon'));
     await commit();closeModal();
   },{extraAction:a.appIcon?{label:'Вернуть свинку',handler:async()=>{delete a.appIcon;await commit();closeModal();}}:null});
@@ -2364,11 +2434,12 @@ function bindDelegatedEvents(){
 }
 
 // Personal sections keep their records together in the existing full backup.
-const LIFE_SECTIONS={home:'Финанси',plans:'Планы',ideas:'Для дома',activity:'Активность',learning:'Изучение',media:'Книги, кино и игры',places:'Места',blog:'Блог',portfolio:'Портфолио',diary:'Дневник'};
+const LIFE_SECTIONS={home:'Финанси',nutrition:'Питание',plans:'Планы',ideas:'Для дома',activity:'Активность',learning:'Изучение',media:'Книги, кино и игры',places:'Места',blog:'Блог',portfolio:'Портфолио',diary:'Дневник'};
 let lifeSection='home',lifeDetail=null,activityMonth=toISODate(new Date()).slice(0,7);
 function validLifeData(data){
   if(data==null)return true;
   if(typeof data!=='object'||Array.isArray(data))return false;
+  if(data.nutrition!=null&&!validateNutrition(data.nutrition))return false;
   const record=x=>x&&typeof x.id==='string'&&typeof x.title==='string'&&['text','links','image','image2'].every(k=>x[k]==null||typeof x[k]==='string')&&(x.entries==null||Array.isArray(x.entries)&&x.entries.every(record));
   for(const key of ['ideas','learning','media','places','blog','portfolio','preparation'])if(data[key]!=null&&(!Array.isArray(data[key])||!data[key].every(record)))return false;
   const dated=x=>x&&typeof x.id==='string'&&typeof x.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x.date)&&!Number.isNaN(Date.parse(x.date));
@@ -2400,6 +2471,7 @@ function renderLife(){
   if(!isLife)return;
   const data=lifeData();
   const custom=customSections().find(s=>s.id===lifeSection);if(custom){renderCustomSection(custom);return;}
+  if(lifeSection==='nutrition'){renderNutrition();return;}
   if(lifeSection==='plans'){
     $('#lifeContent').innerHTML=`<form class="plan-entry"><input name="title" required aria-label="Новый план" placeholder="Что запланировать?" autocomplete="off"><button class="mini-icon" type="submit" aria-label="Добавить план">${icon('plus',20)}</button></form><div class="life-stack">${data.plans.map(plan=>`<div class="life-check-row"><label><input type="checkbox" data-plan-check="${esc(plan.id)}" ${plan.done?'checked':''}><span class="${plan.done?'life-done':''}">${esc(plan.title)}</span></label></div>`).join('')}</div>`;
     return;
@@ -2857,6 +2929,143 @@ function bindSectionManager(){
   });
 }
 
+let nutritionView='week',nutritionSelectedWeek=nutritionWeekKey(),nutritionMealFilter='breakfast';
+const nutritionMealLabels={breakfast:'Завтраки',lunch:'Обеды',dinner:'Ужины',snack:'Перекусы',drink:'Напитки'};
+function nutritionData(){return lifeData().nutrition??=createNutrition();}
+function selectedNutritionWeek(){return nutritionData().weeks[nutritionSelectedWeek]??=createNutritionWeek();}
+function nutritionNumber(value,digits=0){return value==null?'—':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:digits}).format(value);}
+function nutritionMetrics(total){return `${nutritionNumber(total.kcal)} ккал · Б ${nutritionNumber(total.protein,1)} · Ж ${nutritionNumber(total.fat,1)} · У ${nutritionNumber(total.carbs,1)}`;}
+function nutritionQuantity(q,p){return `${nutritionNumber(q,1)} ${p?.unit==='ml'?'мл':'г'}`;}
+function renderNutrition(){
+ const data=nutritionData(),week=selectedNutritionWeek(),root=$('#lifeContent');
+ const first=new Date(nutritionSelectedWeek+'T12:00:00'),last=new Date(nutritionDate(nutritionSelectedWeek,6)+'T12:00:00');
+ const range=`${first.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})} — ${last.toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'})}`;
+ root.innerHTML=`<div class="nutrition-toolbar"><div class="nutrition-week-switch"><button type="button" data-nutrition-shift="-7" aria-label="Предыдущая неделя">‹</button><b>${esc(range)}</b><button type="button" data-nutrition-shift="7" aria-label="Следующая неделя">›</button></div><button type="button" data-nutrition-profile class="nutrition-settings" aria-label="Настройки питания">КБЖУ</button></div><nav class="nutrition-tabs" aria-label="Питание">${Object.entries({week:'Неделя',recipes:'Блюда',shopping:'Покупки',prep:'Заготовки'}).map(([id,label])=>`<button type="button" data-nutrition-view="${id}" aria-pressed="${nutritionView===id}">${label}</button>`).join('')}</nav><div id="nutritionPanel"></div>`;
+ const panel=$('#nutritionPanel');
+ if(nutritionView==='week'){
+  const target=data.profile.targets;
+  panel.innerHTML=`${target.kcal!=null?`<p class="nutrition-meta">Ориентиры: ${esc(nutritionMetrics(target))}</p>`:''}<div class="nutrition-week-actions"><button class="text-button" data-nutrition-copy>Повторить прошлую неделю</button></div><div class="nutrition-days">${week.days.map((day,i)=>{
+   const date=new Date(nutritionDate(nutritionSelectedWeek,i)+'T12:00:00'),totals=nutritionDayTotals(data,day);
+   return `<article class="nutrition-day"><header><h2>${esc(date.toLocaleDateString('ru-RU',{weekday:'long'}))}</h2><span>${date.getDate()}</span></header>${['breakfast','lunch','dinner'].map(meal=>nutritionMealRow(data,day[meal],i,meal)).join('')}${day.extras.map((entry,j)=>nutritionMealRow(data,entry,i,'extra',j)).join('')}<button type="button" class="nutrition-add-extra" data-nutrition-pick="extra" data-day="${i}">+ Напиток / перекус</button><footer>${esc(nutritionMetrics(totals))}${target.kcal!=null?`<small>${nutritionNumber(totals.kcal)} / ${nutritionNumber(target.kcal)} ккал</small>`:''}</footer></article>`;
+  }).join('')}</div>`;
+ }else if(nutritionView==='recipes'){
+  const recipes=data.recipes.filter(r=>r.meal===nutritionMealFilter);
+  panel.innerHTML=`<div class="section-row"><div class="nutrition-filter"><select data-nutrition-filter aria-label="Приём пищи">${Object.entries(nutritionMealLabels).map(([id,label])=>`<option value="${id}" ${id===nutritionMealFilter?'selected':''}>${label}</option>`).join('')}</select></div><button type="button" class="small-button" data-nutrition-recipe-new>+ Блюдо</button></div><div class="nutrition-recipes">${recipes.map(r=>`<button type="button" class="nutrition-recipe" data-nutrition-recipe="${esc(r.id)}"><b>${esc(r.title)}</b>${r.draft?'<small>Черновик</small>':''}<p>${esc(nutritionMetrics(nutritionRecipeTotals(data,r)))}</p><span>${r.minutes!=null?`${nutritionNumber(r.minutes)} мин · `:''}${nutritionRecipeTotals(data,r).cost==null?'Цена не задана':`≈ ${formatByn(nutritionRecipeTotals(data,r).cost)} / порция`}</span></button>`).join('')||'<p class="nutrition-empty">Здесь будут твои блюда.</p>'}</div><details class="nutrition-products"><summary>Продукты · ${data.products.length}</summary><button type="button" class="text-button" data-nutrition-product-new>+ Продукт</button>${data.products.map(p=>`<button type="button" class="nutrition-product" data-nutrition-product="${esc(p.id)}"><span>${esc(p.name)}</span><small>${esc(nutritionQuantity(100,p))} · ${nutritionNumber(p.nutrition.kcal)} ккал</small></button>`).join('')}</details>`;
+ }else if(nutritionView==='shopping'){
+  const shopping=nutritionShopping(data,week),budget=data.profile.budget;
+  panel.innerHTML=`<div class="nutrition-shopping-total"><span>Продукты на неделю</span><strong>${shopping.total==null?'Есть цены без данных':'≈ '+formatByn(shopping.total)}</strong>${budget!=null?`<small>Бюджет ${formatByn(budget)}${shopping.total!=null?` · ${shopping.total<=budget?'запас':'сверх бюджета'} ${formatByn(Math.abs(budget-shopping.total))}`:''}</small>`:''}</div><p class="nutrition-meta">Смета по указанным ценам, без доставки.${data.profile.shop?' Магазин: '+esc(data.profile.shop)+'.':''}</p><div class="nutrition-shopping">${shopping.rows.map(row=>row.missing?'':`<article class="nutrition-shopping-row"><label><input type="checkbox" data-nutrition-bought="${esc(row.id)}" ${week.bought.includes(row.id)?'checked':''}><span><b>${esc(row.product.name)}</b><small>Нужно ${esc(nutritionQuantity(row.quantity,row.product))}</small></span></label><label class="nutrition-pantry"><span>Есть дома, ${row.product.unit==='ml'?'мл':'г'}</span><input aria-label="Есть дома: ${esc(row.product.name)}" type="text" inputmode="decimal" data-nutrition-pantry="${esc(row.id)}" value="${row.have||''}" placeholder="0"></label><div class="nutrition-shopping-cost"><span>${row.toBuy===0?'Уже есть':`Купить ${esc(nutritionQuantity(row.purchased,row.product))}${row.packaged&&row.packs!=null?` · ${row.packs} уп.`:''}`}</span><b>${row.cost==null?'Нет цены':formatByn(row.cost)}</b></div>${row.product.price?`<small class="nutrition-price-source">${{estimate:'Оценка',reference:'По источнику',confirmed:'Введённая цена'}[row.product.price.status]}${row.product.price.date?' · '+esc(row.product.price.date):''}</small>`:''}</article>`).join('')||'<p class="nutrition-empty">Выбери блюда в меню недели — продукты появятся здесь.</p>'}</div>`;
+ }else{
+  const batches=nutritionBatches(data,week),minutes=data.profile.prepMinutes;
+  panel.innerHTML=`${minutes!=null?`<p class="nutrition-meta">Время на заготовки: ${nutritionNumber(minutes)} мин</p>`:''}<div class="nutrition-prep">${batches.map(({recipe:r,servings})=>`<article class="nutrition-prep-row"><label><input type="checkbox" data-nutrition-prepared="${esc(r.id)}" ${week.prepared.includes(r.id)?'checked':''}><b>${esc(r.title)}</b></label><p>${nutritionNumber(servings,1)} порц.${r.minutes!=null?' · ориентир '+nutritionNumber(r.minutes)+' мин':''}</p><details><summary>Состав и приготовление</summary><ul>${r.ingredients.map(i=>{const p=data.products.find(p=>p.id===i.productId);return `<li>${esc(p?.name||'Продукт')} — ${esc(nutritionQuantity(i.quantity/r.portions*servings,p))}</li>`;}).join('')}</ul><p class="nutrition-prose">${esc(r.instructions)}</p>${r.notes?`<p class="nutrition-meta nutrition-prose">${esc(r.notes)}</p>`:''}</details></article>`).join('')||'<p class="nutrition-empty">Здесь появятся блюда из меню недели и количество порций.</p>'}</div>`;
+ }
+ root.insertAdjacentHTML('beforeend','<div class="nutrition-file-actions"><button type="button" class="text-button" data-nutrition-import>Загрузить меню</button><button type="button" class="text-button" data-nutrition-export>Сохранить меню</button><input type="file" id="nutritionImportFile" accept="application/json,.json" hidden></div>');
+}
+function nutritionMealRow(data,entry,day,meal,index=''){
+ const recipe=entry&&data.recipes.find(r=>r.id===entry.recipeId),label=meal==='extra'?(NUTRITION_MEALS[recipe?.meal]||'Дополнительно'):NUTRITION_MEALS[meal];
+ return `<button type="button" class="nutrition-meal" data-nutrition-pick="${meal}" data-day="${day}" data-extra="${index}"><small>${label}</small><span>${recipe?esc(recipe.title):'+ Выбрать блюдо'}${entry&&entry.servings!==1?` <em>× ${nutritionNumber(entry.servings,2)}</em>`:''}</span>${recipe?`<small>${nutritionNumber(nutritionRecipeTotals(data,recipe,entry.servings).kcal)} ккал</small>`:''}</button>`;
+}
+function nutritionProfileEditor(){
+ const p=nutritionData().profile;
+ openModal('Настройки питания',[
+ ...Object.entries({kcal:'Калории, ккал',protein:'Белки, г',fat:'Жиры, г',carbs:'Углеводы, г'}).map(([name,label])=>({name,label,type:'money',allowEmpty:true,value:p.targets[name]??''})),
+ {name:'budget',label:'Бюджет недели, BYN',type:'money',allowEmpty:true,value:p.budget??''},{name:'people',label:'На сколько человек',type:'number',min:1,value:p.people},
+ {name:'shop',label:'Магазин',value:p.shop},{name:'prepMinutes',label:'Время на заготовки, минут',type:'money',allowEmpty:true,value:p.prepMinutes??''},
+ {name:'allergies',label:'Аллергии и исключения',type:'textarea',value:p.allergies},{name:'preferences',label:'Предпочтения',type:'textarea',value:p.preferences}
+ ],async v=>{
+  const nullable=x=>x==null||x===''||!Number.isFinite(Number(x))?null:Number(x);
+  const next={...p,targets:Object.fromEntries(['kcal','protein','fat','carbs'].map(k=>[k,nullable(v[k])])),budget:nullable(v.budget),people:Number(v.people),shop:v.shop.trim(),prepMinutes:nullable(v.prepMinutes),allergies:v.allergies,preferences:v.preferences};
+  if(!Number.isInteger(next.people)||next.people<1){toast('Укажи количество людей');return;}
+  nutritionData().profile=next;await commit();closeModal();
+ });
+}
+function nutritionPick(dayIndex,meal,extraIndex=''){
+ const data=nutritionData(),week=selectedNutritionWeek(),day=week.days[dayIndex],entry=meal==='extra'&&extraIndex!==''?day.extras[Number(extraIndex)]:day[meal];
+ const options=data.recipes.filter(r=>meal==='extra'?['drink','snack'].includes(r.meal):r.meal===meal);
+ if(!options.length){nutritionView='recipes';nutritionMealFilter=meal==='extra'?'snack':meal;renderNutrition();toast('Добавь блюдо или загрузи своё меню');return;}
+ openModal(meal==='extra'?'Напиток / перекус':NUTRITION_MEALS[meal],[{name:'recipeId',label:'Блюдо',type:'select',value:entry?.recipeId||options[0].id,options:options.map(r=>({value:r.id,label:r.title}))},{name:'servings',label:'Количество порций',type:'money',value:entry?.servings||1}],async v=>{
+  if(meal==='extra'&&extraIndex===''&&day.extras.length>=30){toast('В этом дне уже 30 дополнительных позиций');return;}
+  if(!(v.servings>0)||!options.some(r=>r.id===v.recipeId)){toast('Укажи блюдо и число порций');return;}
+  const item={recipeId:v.recipeId,servings:v.servings};
+  if(meal==='extra'){if(extraIndex==='')day.extras.push(item);else day.extras[Number(extraIndex)]=item;}else day[meal]=item;
+  await commit();closeModal();
+ },{extraAction:entry?{label:'Убрать из дня',handler:async()=>{if(meal==='extra')day.extras.splice(Number(extraIndex),1);else day[meal]=null;await commit();closeModal();}}:null});
+}
+function nutritionProductEditor(id=''){
+ const data=nutritionData(),product=data.products.find(p=>p.id===id),p=product||{name:'',unit:'g',nutrition:{},price:null,note:''};
+ openModal(product?'Продукт':'Новый продукт',[
+ {name:'name',label:'Название',required:true,value:p.name},{name:'unit',label:'Единица',type:'select',value:p.unit,options:[{value:'g',label:'Граммы'},{value:'ml',label:'Миллилитры'}]},
+ ...Object.entries({kcal:'Калории на 100 г / мл',protein:'Белки на 100 г / мл',fat:'Жиры на 100 г / мл',carbs:'Углеводы на 100 г / мл'}).map(([name,label])=>({name,label,type:'money',allowEmpty:true,value:p.nutrition[name]??''})),
+ {name:'price',label:'Цена за указанное количество, BYN',type:'money',allowEmpty:true,value:p.price?.byn??''},{name:'pack',label:'Количество для этой цены, г / мл',type:'money',allowEmpty:true,value:p.price?.quantity??''},{name:'purchaseStep',label:'Шаг покупки, г / мл',type:'money',allowEmpty:true,value:p.price?.purchaseStep??p.price?.quantity??'',help:'Для упаковок — размер упаковки; для весовых продуктов — шаг веса.'},
+ {name:'status',label:'Источник цены',type:'select',value:p.price?.status||'estimate',options:[{value:'estimate',label:'Оценка'},{value:'reference',label:'По источнику'},{value:'confirmed',label:'Введённая цена'}]},
+ {name:'date',label:'Дата цены',type:'date',value:p.price?.date||''},{name:'source',label:'Источник / магазин',value:p.price?.source||''},{name:'note',label:'Примечание',type:'textarea',value:p.note||''}
+ ],async v=>{
+  const val=x=>Number.isFinite(x)?x:null;
+  if(!v.name.trim()){toast('Укажи название');return;}
+  if((Number.isFinite(v.price)||Number.isFinite(v.pack))&&!(v.pack>0)){toast('Укажи размер упаковки');return;}
+  const next={id:product?.id||'product-'+uid(),name:v.name.trim(),unit:v.unit,nutrition:Object.fromEntries(['kcal','protein','fat','carbs'].map(k=>[k,val(v[k])])),price:v.pack>0?{quantity:v.pack,purchaseStep:v.purchaseStep>0?v.purchaseStep:v.pack,byn:val(v.price),status:v.status,date:v.date||'',source:v.source||''}:null,note:v.note};
+  if(product)Object.assign(product,next);else data.products.push(next);await commit();closeModal();
+ },{extraAction:product?{label:'Удалить продукт',handler:async()=>{if(data.recipes.some(r=>r.ingredients.some(i=>i.productId===id))){toast('Продукт используется в блюдах');return;}if(!confirm('Удалить продукт?'))return;data.products=data.products.filter(p=>p.id!==id);for(const w of Object.values(data.weeks)){delete w.pantry[id];w.bought=w.bought.filter(x=>x!==id);}await commit();closeModal();}}:null});
+}
+function nutritionRecipeEditor(id=''){
+ const data=nutritionData(),recipe=data.recipes.find(r=>r.id===id),r=recipe||{title:'',meal:nutritionMealFilter,portions:1,ingredients:[],instructions:'',notes:'',minutes:null,draft:false};
+ let ingredients=r.ingredients.map(i=>({...i}));
+ openModal(recipe?r.title:'Новое блюдо',[
+ {name:'title',label:'Название',required:true,value:r.title},{name:'meal',label:'Приём пищи',type:'select',value:r.meal,options:Object.entries(NUTRITION_MEALS).map(([value,label])=>({value,label}))},
+ {name:'portions',label:'Порций из этого состава',type:'money',value:r.portions},{name:'minutes',label:'Время приготовления, минут',type:'money',allowEmpty:true,value:r.minutes??''},
+ {name:'instructions',label:'Приготовление',type:'textarea',value:r.instructions},{name:'notes',label:'Примечания / хранение',type:'textarea',value:r.notes},{name:'draft',label:'Черновик',type:'checkbox',value:r.draft}
+ ],async v=>{
+  const rows=[...document.querySelectorAll('[data-nutrition-ingredient]')];
+  ingredients=rows.map(row=>({productId:row.querySelector('select').value,quantity:parseMoney(row.querySelector('input').value)}));
+  if(!v.title.trim()||!(v.portions>0)||!ingredients.length||ingredients.some(i=>!data.products.some(p=>p.id===i.productId)||!(i.quantity>0))){toast('Укажи название, порции и состав блюда');return;}
+  const next={id:recipe?.id||'recipe-'+uid(),title:v.title.trim(),meal:v.meal,portions:v.portions,ingredients,instructions:v.instructions,notes:v.notes,minutes:Number.isFinite(v.minutes)?v.minutes:null,draft:v.draft};
+  if(recipe)Object.assign(recipe,next);else data.recipes.push(next);nutritionMealFilter=next.meal;await commit();closeModal();
+ },{extraAction:recipe?{label:'Удалить блюдо',handler:async()=>{if(!confirm('Удалить блюдо и убрать его из меню недель?'))return;data.recipes=data.recipes.filter(r=>r.id!==id);for(const w of Object.values(data.weeks)){for(const d of w.days){for(const k of ['breakfast','lunch','dinner'])if(d[k]?.recipeId===id)d[k]=null;d.extras=d.extras.filter(x=>x.recipeId!==id);}w.prepared=w.prepared.filter(x=>x!==id);}await commit();closeModal();}}:null});
+ const body=$('#modalBody'),group=document.createElement('div');group.className='nutrition-ingredient-editor';group.innerHTML='<h3>Состав</h3><div id="nutritionIngredientRows"></div><button type="button" class="text-button" data-nutrition-add-ingredient>+ Ингредиент</button>';
+ body.querySelector('[name="instructions"]').closest('label').before(group);
+ const rowHtml=i=>`<div class="nutrition-ingredient-row" data-nutrition-ingredient><select aria-label="Продукт"><option value="">Выбрать продукт</option>${data.products.map(p=>`<option value="${esc(p.id)}" ${i.productId===p.id?'selected':''}>${esc(p.name)} (${p.unit==='ml'?'мл':'г'})</option>`).join('')}</select><input aria-label="Количество, граммы или миллилитры" inputmode="decimal" value="${i.quantity||''}" placeholder="г / мл"><button type="button" data-nutrition-remove-ingredient aria-label="Убрать ингредиент">×</button></div>`;
+ $('#nutritionIngredientRows').innerHTML=ingredients.map(rowHtml).join('');
+ body.onclick=e=>{if(e.target.closest('[data-nutrition-add-ingredient]'))$('#nutritionIngredientRows').insertAdjacentHTML('beforeend',rowHtml({}));e.target.closest('[data-nutrition-remove-ingredient]')?.closest('[data-nutrition-ingredient]').remove();};
+}
+function bindNutrition(){
+ document.addEventListener('click',async e=>{
+  const el=e.target.closest('[data-nutrition-view],[data-nutrition-shift],[data-nutrition-profile],[data-nutrition-copy],[data-nutrition-pick],[data-nutrition-recipe],[data-nutrition-recipe-new],[data-nutrition-product],[data-nutrition-product-new],[data-nutrition-import],[data-nutrition-export]');if(!el)return;
+  if(el.dataset.nutritionView){nutritionView=el.dataset.nutritionView;renderNutrition();}
+  if(el.dataset.nutritionShift){nutritionSelectedWeek=nutritionDate(nutritionSelectedWeek,Number(el.dataset.nutritionShift));renderNutrition();}
+  if(el.hasAttribute('data-nutrition-profile'))nutritionProfileEditor();
+  if(el.hasAttribute('data-nutrition-copy')){
+   const previous=nutritionData().weeks[nutritionDate(nutritionSelectedWeek,-7)];if(!previous){toast('За прошлую неделю меню ещё нет');return;}
+   if(nutritionEntries(selectedNutritionWeek()).length&&!confirm('Заменить меню этой недели меню прошлой?'))return;
+   nutritionData().weeks[nutritionSelectedWeek]={...createNutritionWeek(),days:structuredClone(previous.days)};await commit();
+  }
+  if(el.dataset.nutritionPick)nutritionPick(Number(el.dataset.day),el.dataset.nutritionPick,el.dataset.extra??'');
+  if(el.hasAttribute('data-nutrition-recipe-new'))nutritionRecipeEditor();
+  if(el.dataset.nutritionRecipe)nutritionRecipeEditor(el.dataset.nutritionRecipe);
+  if(el.hasAttribute('data-nutrition-product-new'))nutritionProductEditor();
+  if(el.dataset.nutritionProduct)nutritionProductEditor(el.dataset.nutritionProduct);
+  if(el.hasAttribute('data-nutrition-import'))$('#nutritionImportFile').click();
+  if(el.hasAttribute('data-nutrition-export')){
+   const blob=new Blob([JSON.stringify({kind:'finansi-nutrition',version:1,nutrition:nutritionData()},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='finansi-nutrition-'+todayISO()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+ });
+ document.addEventListener('change',async e=>{
+  const el=e.target;if(el.matches('[data-nutrition-filter]')){nutritionMealFilter=el.value;renderNutrition();return;}
+  if(el.id==='nutritionImportFile'){
+   const file=el.files?.[0];if(!file)return;
+   try{
+    if(file.size>10000000)throw new Error('size');
+    const imported=JSON.parse(await file.text());if(imported.kind!=='finansi-nutrition'||imported.version!==1||!validateNutrition(imported.nutrition))throw new Error('format');
+    const current=nutritionData();if((current.recipes.length||current.products.length)&&!confirm('Заменить данные раздела «Питание» данными из файла?'))return;
+    const before=current;lifeData().nutrition=structuredClone(imported.nutrition);
+    try{await commit();}catch(error){lifeData().nutrition=before;renderAll();throw error;}
+    const keys=Object.keys(imported.nutrition.weeks);if(!imported.nutrition.weeks[nutritionSelectedWeek]&&keys.length)nutritionSelectedWeek=keys.sort().at(-1);
+    renderNutrition();toast('Меню загружено на это устройство');
+   }catch{toast('Не удалось загрузить меню. Проверь файл.');}finally{el.value='';}return;
+  }
+  if(el.matches('[data-nutrition-pantry]')){const amount=parseMoney(el.value||'0');if(!Number.isFinite(amount)||amount<0){toast('Укажи количество от нуля');return;}selectedNutritionWeek().pantry[el.dataset.nutritionPantry]=amount;await commit();}
+  for(const [attribute,list] of [['nutritionBought','bought'],['nutritionPrepared','prepared']])if(el.dataset[attribute]){const week=selectedNutritionWeek(),id=el.dataset[attribute];week[list]=el.checked?[...new Set([...week[list],id])]:week[list].filter(x=>x!==id);await commit();}
+ });
+}
+
 async function init(){
   const saved=await loadState();
   const migrated=!!saved&&Number(saved.version)!==VERSION;
@@ -2866,7 +3075,7 @@ async function init(){
   if(syncAllAutoClosedWeeks()||iconsCentered||migrated||monthlyBalancesMigrated)await saveState(state);
   selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;ensurePeriod(state,selectedPeriodKey);
   committedState=cloneState(state);
-  bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindDiary();bindSectionManager();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('home');
+  bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindDiary();bindSectionManager();bindNutrition();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('home');
   registerServiceWorker();
   await maybeAskCarryover();
   document.addEventListener('visibilitychange',async()=>{if(!document.hidden){if(syncAllAutoClosedWeeks())await commit(true,{undoable:false});else renderAll();await maybeAskCarryover();}});

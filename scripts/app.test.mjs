@@ -302,7 +302,7 @@ test('home displays remaining food and category budgets and month highlights spe
     state.settings.dashboardCards=[dashboardCategoryKey('everyday')];renderHome();renderMonth();`);
   assert.equal(a.value("nodes.get('#weekPlan').textContent"),a.run('formatByn(70)'));
   assert.match(a.value("nodes.get('#categoryList').innerHTML"),/60/);
-  assert.equal(a.value("nodes.get('#freeValue').textContent"),a.run('formatByn(900)'));
+  assert.equal(a.value("nodes.get('#freeValue').textContent"),a.run('formatByn(800)'));
   assert.equal(a.value("nodes.get('#freeMeta').textContent"),a.run('`Осталось по факту: ${formatByn(930)} · Запланированные траты: ${formatByn(130)}`'));
   assert.match(a.run("renderCategoryCard(categoryById('pet'),currentPeriod())"),/>Потратить в этом месяце</);
 });
@@ -600,18 +600,16 @@ test('mandatory plans cannot silently increase manually allocated funds',()=>{
  assert.equal(a.value('liveFreeBalance(state,p)'),900);
 });
 
-test('standard pet envelope resets old mechanics once and preserves avatar and other categories',()=>{
- const a=app();a.run("state.pet.avatarImage='data:image/png;base64,avatar';state.pet.balanceByn=-50;state.pet.needs=[{id:'old',name:'Старый план',costByn:50,completed:false}];state.pet.transactions=[{id:'old',type:'spend',amountByn:50,date:'2026-10-10'}];currentPeriod().categoryBudgets.pet={plan:100,spent:50};currentPeriod().categoryBudgets.sport={plan:300,spent:20};const before=cloneState(currentPeriod().categoryBudgets.sport);normalizeState();");
- assert.equal(a.value('state.pet.avatarImage'),'data:image/png;base64,avatar');
- assert.equal(a.value('state.pet.balanceByn'),0);
- assert.equal(a.value('state.pet.needs.length'),0);
- assert.equal(a.value('state.pet.transactions.length'),0);
- assert.deepEqual(a.value('currentPeriod().categoryBudgets.sport'),a.value('before'));
- assert.equal(a.value("envelopeSummary(currentPeriod(),categoryById('pet')).remaining"),0);
- a.run("const p=currentPeriod(),c=categoryById('pet');setEnvelopeAllocation(p,c,100);changeCheckpoint(p,c,null,{id:'new',title:'Корм',amount:50,paid:true});normalizeState();");
+test('pet migration preserves legacy balance, history, needs, avatar and monthly budgets',()=>{
+ const a=app();
+ a.run("normalizeState();delete state.settings.petEnvelopeStandardized;state.pet.avatarImage='data:image/png;base64,avatar';state.pet.balanceByn=-50;state.pet.needs=[{id:'old',name:'Старый план',costByn:50,completed:false}];state.pet.transactions=[{id:'old',type:'spend',amountByn:50,date:'2026-10-10'}];currentPeriod().categoryBudgets.pet={plan:100,spent:50};currentPeriod().categoryBudgets.sport={plan:300,spent:20};const before=cloneState(state);normalizeState();");
+ for(const key of ['pet','account','purchases'])assert.deepEqual(a.value('state.'+key),a.value('before.'+key),key);
+ assert.deepEqual(a.value('currentPeriod().categoryBudgets'),a.value("before.periods['2026-10'].categoryBudgets"));
+ assert.equal(a.value('state.settings.petEnvelopeStandardized'),true);
+ a.run("const p=currentPeriod(),c=categoryById('pet');changeCheckpoint(p,c,null,{id:'new',title:'Корм',amount:25,paid:true});normalizeState();");
  assert.equal(a.value('p.categoryBudgets.pet.plan'),100);
- assert.equal(a.value('p.categoryBudgets.pet.spent'),50);
- assert.equal(a.value("envelopeSummary(p,c).remaining"),50);
+ assert.equal(a.value('p.categoryBudgets.pet.spent'),75);
+ assert.equal(a.value('state.pet.transactions.length'),1);
 });
 
 test('envelope allocations and pins survive backup restore without altering checkpoint records',()=>{
@@ -653,18 +651,18 @@ test('expense picker category prefills expense and mandatory payment is recorded
  assert.equal(a.value('periodPaymentsPaid(state,currentPeriod().key)'),0);
 });
 
-test('main balance and button depend only on manual envelope allocations',()=>{
+test('main balance reserves manual allocations and subtracts spending above them',()=>{
  const a=app();a.run("const p=currentPeriod(),c=categoryById('sport');p.salary=1000;p.categoryBudgets.sport={plan:0,spent:0};");
  assert.equal(a.value('freeAfterPlans(p)'),1000);
  a.run("changeCheckpoint(p,c,null,{id:'a',title:'Зал',amount:600,paid:false});");
  assert.equal(a.value('freeAfterPlans(p)'),1000);
  assert.equal(a.value('moneyActionTone(p)'),'positive');
  a.run('const row=p.categoryBudgets.sport.checkpoints[0];changeCheckpoint(p,c,row,{...row,paid:true});');
- assert.equal(a.value('freeAfterPlans(p)'),1000);
+ assert.equal(a.value('freeAfterPlans(p)'),400);
  a.run('setEnvelopeAllocation(p,c,700);');
  assert.equal(a.value('freeAfterPlans(p)'),300);
  a.run('changeCheckpoint(p,c,row,{...row,amount:1200});');
- assert.equal(a.value('freeAfterPlans(p)'),300);
+ assert.equal(a.value('freeAfterPlans(p)'),-200);
  assert.equal(a.value('envelopeSummary(p,c).remaining'),-500);
  a.run('changeCheckpoint(p,c,row,null);');
  assert.equal(a.value('p.categoryBudgets.sport.plan'),700);
@@ -753,13 +751,13 @@ test('deleting an old expense from history preserves later paid checklist rows',
  assert.equal(a.value('p.categoryBudgets.health.plan'),1000);
 });
 
-test('food weekly plans and expenses cannot change the main manual allocation',()=>{
+test('food allocations remain manual while actual overspending reduces the main balance',()=>{
  const a=app();a.run("const p=currentPeriod(),c=categoryById('food');p.salary=1000;p.foodAllocated=0;p.foodWeeks[0].plan=300;p.foodWeeks[0].spent=100;");
- assert.equal(a.value('freeAfterPlans(p)'),1000);
+ assert.equal(a.value('freeAfterPlans(p)'),900);
  a.run('setEnvelopeAllocation(p,c,200);');
  assert.equal(a.value('freeAfterPlans(p)'),800);
  a.run('p.foodWeeks[0].spent=450;p.foodWeeks[0].plan=500;');
- assert.equal(a.value('freeAfterPlans(p)'),800);
+ assert.equal(a.value('freeAfterPlans(p)'),550);
 });
 
 test('reset clears standard pet budget and checklist and permits new plans',async()=>{
@@ -879,4 +877,116 @@ test('nutrition edits and full backup restoration preserve all financial data',a
  assert.equal(a.value('JSON.stringify({periods:state.periods,categories:state.categories,payments:state.payments,account:state.account,pet:state.pet,savings:state.savings})'),a.value('financeBefore'));
  assert.equal(a.value('migrateBackupState(cloneState(saved.at(-1))).life.nutrition.profile.budget'),100);
  a.run('state.life.nutrition.recipes=[{id:"bad"}]');assert.equal(a.value('validLifeData(state.life)'),false);
+});
+
+test('audit: main reconciliation handles positive, zero and negative targets after spending and reload',async()=>{
+ for(const target of [125.56,0,-37.56]){
+  const a=app();
+  a.run("const p=currentPeriod();p.salary=1000;p.extraIncome=25.50;setEnvelopeAllocation(p,categoryById('sport'),300);setCategorySpent(p,categoryById('sport'),400);const original=cloneState(p.categoryBudgets);openBalanceEditor();");
+  await a.run(`modal.submit({balance:${target},cash:17.25,note:'Audit reconciliation'});`);
+  assert.equal(a.value('freeAfterPlans(currentPeriod())'),target);
+  assert.deepEqual(a.value('currentPeriod().categoryBudgets'),a.value('original'));
+  a.run('state=migrateBackupState(saved.at(-1));normalizeState();');
+  assert.equal(a.value('freeAfterPlans(currentPeriod())'),target);
+  assert.equal(a.value('currentPeriod().cashNow'),17.25);
+  a.run('deleteAccountOperation(state.account.transactions.at(-1).id);');
+  assert.equal(a.value('freeAfterPlans(currentPeriod())'),625.50);
+ }
+});
+test('audit: hiding through the category editor preserves allocations, spending and both balances',async()=>{
+ const a=app();
+ a.run("const p=currentPeriod(),c=categoryById('sport');p.salary=1000;setEnvelopeAllocation(p,c,300);setCategorySpent(p,c,100);const before=cloneState(state);openCategoryEditor(c.id);");
+ await a.run("modal.submit({name:'Спорт',plan:300,icon:'dumbbell',color:'#c5ec63',visible:false});");
+ assert.equal(a.value("categoryById('sport').visible"),false);
+ assert.equal(a.value('freeAfterPlans(p)'),700);
+ assert.equal(a.value('accountBalanceAfterSpending(state,p)'),900);
+ assert.deepEqual(a.value('state.account'),a.value('before.account'));
+ assert.deepEqual(a.value('p.categoryBudgets'),a.value("before.periods['2026-10'].categoryBudgets"));
+ a.run('state=migrateBackupState(saved.at(-1));normalizeState();');
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),700);
+});
+test('audit: removing a category preserves multiple months and historical reversals after normalization',async()=>{
+ const a=app();
+ a.run("const c=categoryById('sport'),p=currentPeriod(),other=ensurePeriod(state,'2026-11');p.salary=1000;other.salary=1200;setEnvelopeAllocation(p,c,300);setEnvelopeAllocation(other,c,500);setCategorySpent(p,c,100);setCategorySpent(other,c,200);const before=cloneState(state);const totals=[accountBalanceAfterSpending(state,p),accountBalanceAfterSpending(state,other)];openCategoryEditor(c.id);globalThis.confirm=()=>true;");
+ await a.run('modal.options.extraAction.handler();');
+ assert.deepEqual(a.value('[accountBalanceAfterSpending(state,p),accountBalanceAfterSpending(state,other)]'),a.value('totals'));
+ assert.equal(a.value('p.categoryBudgets.sport.spent'),100);
+ assert.equal(a.value('other.categoryBudgets.sport.spent'),200);
+ assert.equal(a.value('state.account.transactions.length'),2);
+ a.run('state=migrateBackupState(saved.at(-1));normalizeState();deleteAccountOperation(state.account.transactions[0].id);');
+ assert.equal(a.value('accountBalanceAfterSpending(state,currentPeriod())'),1000);
+ assert.equal(a.value("accountBalanceAfterSpending(state,state.periods['2026-11'])"),1000);
+ assert.equal(a.value("state.periods['2026-11'].categoryBudgets.sport.spent"),200);
+});
+test('audit: normalized financial state survives repeated backup round trips without changing money',()=>{
+ const a=app();
+ a.run("normalizeState();const p=currentPeriod();p.salary=1234.56;p.extraIncome=12.34;setEnvelopeAllocation(p,categoryById('sport'),300);setCategorySpent(p,categoryById('sport'),80.01);const original=cloneState(state);for(let i=0;i<3;i++){state=migrateBackupState(state);normalizeState();}");
+ for(const key of ['periods','account','savings','pet','gifts','safety'])assert.deepEqual(a.value('state.'+key),a.value('original.'+key),key);
+});
+
+test('audit: inline main-balance change handler persists comma amounts and rejects invalid values',async()=>{
+ const a=app();
+ a.run(`
+  const input={value:'125,56',style:{setProperty(){}},addEventListener(type,handler){this[type]=handler;}};
+  globalThis.document={addEventListener(){},querySelector(){return input;}};
+  bindDelegatedEvents();
+  selectedPeriod().salary=1000;
+  setEnvelopeAllocation(selectedPeriod(),categoryById('sport'),700);
+ `);
+ await a.run('input.change({currentTarget:input});');
+ assert.equal(a.value('freeAfterPlans(selectedPeriod())'),125.56);
+ assert.equal(a.value("saved.at(-1).periods['2026-10'].categoryBudgets.sport.plan"),700);
+ a.run("state=migrateBackupState(saved.at(-1));normalizeState();input.value='invalid';");
+ await a.run('input.change({currentTarget:input});');
+ assert.equal(a.value('freeAfterPlans(selectedPeriod())'),125.56);
+ assert.equal(a.value('input.value'),'125.56');
+});
+
+test('overspending and category deletion never release already spent money',async()=>{
+ for(const spent of [100,300,400]){
+  const a=app();
+  a.run(`normalizeState();const p=currentPeriod(),c=categoryById('sport');p.salary=1000;setEnvelopeAllocation(p,c,300);setCategorySpent(p,c,${spent});`);
+  assert.equal(a.value('freeAfterPlans(p)'),1000-Math.max(300,spent));
+  a.run("openCategoryEditor('sport');globalThis.confirm=()=>true;");
+  await a.run('modal.options.extraAction.handler();');
+  assert.equal(a.value('freeAfterPlans(p)'),1000-spent);
+  assert.equal(a.value('accountBalanceAfterSpending(state,p)'),1000-spent);
+  a.run('state=migrateBackupState(saved.at(-1));normalizeState();');
+  assert.equal(a.value('freeAfterPlans(currentPeriod())'),1000-spent);
+  a.run('deleteAccountOperation(state.account.transactions[0].id);');
+  assert.equal(a.value('freeAfterPlans(currentPeriod())'),1000);
+ }
+});
+test('old pet backup restores linked transfers and completed purchases without changing balances',async()=>{
+ const a=app();
+ a.run(`
+  normalizeState();currentPeriod().salary=1000;
+  petTransactionModal('topup');
+ `);
+ await a.run("modal.submit({amount:100,date:'2026-10-10',note:'Legacy funding'});");
+ a.run(`
+  state.pet.balanceByn=70;
+  state.pet.needs=[{id:'old-need',name:'Корм',costByn:30,completed:true}];
+  state.pet.transactions.push({id:'old-spend',type:'spend',amountByn:30,needId:'old-need',date:'2026-10-11'});
+  state.purchases.push({id:'old-purchase',name:'Миска',costUsd:0,costByn:20,currency:'byn',completed:true,paidFrom:'accountByn',categoryId:'pet'});
+  const purchaseTx=recordAccountDelta(-20,{date:'2026-10-11',periodKey:'2026-10',categoryId:'pet',linkedId:'purchase:old-purchase',type:'expense'});
+  currentPeriod().categoryBudgets.pet.spent+=20;
+  delete state.settings.petEnvelopeStandardized;
+  const original=cloneState(state),amount=freeAfterPlans(currentPeriod()),account=accountBalanceAfterSpending(state,currentPeriod());
+  for(let i=0;i<3;i++){state=migrateBackupState(state);normalizeState();}
+ `);
+ for(const key of ['pet','account','purchases'])assert.deepEqual(a.value('state.'+key),a.value('original.'+key));
+ assert.equal(a.value('petBalanceByn(state)'),70);
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),a.value('amount'));
+ assert.equal(a.value('accountBalanceAfterSpending(state,currentPeriod())'),a.value('account'));
+ assert.equal(a.value('state.purchases[0].completed'),true);
+});
+test('main balance cannot exceed the period balance across mixed allocations and spending',()=>{
+ for(const allocated of [0,0.01,100,700])for(const spent of [0,0.01,100,800]){
+  const a=app();
+  a.run(`const p=currentPeriod();p.salary=1000;p.categoryBudgets.sport={plan:${allocated},spent:${spent}};p.foodAllocated=100;p.foodWeeks[0].spent=150;p.envelopeAllocations={housing:200,payment:50,reserve:0};p.mandatory.housingSpent=100;p.mandatory.sections=['payment'];state.payments=[{id:'p',periodKey:p.key,planned:999,paid:75}];`);
+  const expected=1000-Math.max(allocated,spent)-150-200-75;
+  assert.equal(a.value('freeAfterPlans(currentPeriod())'),expected);
+  assert.ok(a.value('freeAfterPlans(currentPeriod())')<=a.value('accountBalanceAfterSpending(state,currentPeriod())'));
+ }
 });

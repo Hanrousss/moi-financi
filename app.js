@@ -16,7 +16,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.70';
+const APP_BUILD='1.4.73';
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
   const canvas=document.createElement('canvas');
@@ -2381,6 +2381,10 @@ function nutritionSketch(recipe,className=''){
  return `<img class="cookbook-sketch ${className}" src="./assets/cookbook/${nutritionIllustrationKey(recipe)}.webp?v=colored-pencil-1" width="72" height="64" loading="lazy" decoding="async" alt="">`;
 }
 function nutritionIsQuick(recipe){return recipe?.minutes>0&&recipe.minutes<=15;}
+const NUTRITION_SHORT_TITLES={"b1":"Лаваш с ветчиной","b2":"Оладьи с ягодами","b3":"Омлет на тосте","b4":"Рис с курицей и яйцом","b5":"Тосты с творогом","b6":"Картофель с яйцами","l1":"Курица терияки","l2":"Суп с говядиной","l3":"Паста с курицей","l4":"Боул с говядиной","l5":"Ленивые голубцы","l6":"Курица с грибами","d1":"Домашняя шаурма","d2":"Лазанья из лаваша","d3":"Картофель с мясом","d4":"Курица с брокколи","d5":"Салат с говядиной","d6":"Пицца на лаваше","b7":"Болтунья с ветчиной","b8":"Творог с ягодами","b9":"Тосты с сыром","b11":"Яичные маффины","b12":"Картофельные оладьи","b13":"Запеканка с яблоком","b14":"Овсяноблин с сыром","b15":"Картофель с ветчиной","b16":"Рисовая каша","l7":"Кесадилья с сыром","l8":"Острый суп с лапшой","l9":"Боул с нутом","l10":"Яйца с брокколи","l11":"Фрикадельки с рисом","l12":"Куриный суп","l13":"Макароны по-флотски","l14":"Куриные рулетики","l15":"Помидоры с фаршем","l16":"Говядина с лапшой","d7":"Омлет с брокколи","d8":"Салат с грибами","d9":"Паста с томатами","d10":"Лаваш с яйцом","d11":"Курица с картофелем","d12":"Капустные конвертики","d13":"Курица с брокколи","d14":"Запеканка с фаршем","d15":"Куриные котлеты","d16":"Рисовая запеканка","s4":"Рулетики из ветчины","s5":"Шоколадный йогурт","s6":"Яблоко с творогом","s7":"Овсяное печенье","s8":"Творожные маффины","s9":"Хрустящий нут","s10":"Запеканка с ягодами","s11":"Картофельные дольки","t4":"Банановый смузи","t8":"Груша с имбирём","t9":"Яблочный коктейль","b10":"Лаваш с ветчиной","s2":"Йогурт с ягодами"};
+function nutritionCardTitle(recipe){return recipe.libraryKey?NUTRITION_SHORT_TITLES[recipe.libraryKey]||recipe.title:recipe.title;}
+function nutritionBatchRecommended(recipe){return recipe.batchRecommended===true;}
+function nutritionCardTime(recipe){return [recipe.minutes>0?nutritionNumber(recipe.minutes)+' мин':'',nutritionBatchRecommended(recipe)?'можно сделать заготовки':''].filter(Boolean).join(' · ');}
 function nutritionTime(recipe){return recipe?.minutes>0?`${nutritionNumber(recipe.minutes)} мин${nutritionIsQuick(recipe)?' · быстро':''}`:'';}
 function nutritionExcerpt(recipe){return (recipe?.instructions||'').split(/(?<=[.!?])\s/)[0]||'';}
 function nutritionNumber(value,digits=0){return value==null?'—':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:digits}).format(value);}
@@ -2469,9 +2473,8 @@ function nutritionPick(dayIndex,meal,extraIndex=''){
   let shownHeader=false;
   list.innerHTML=items.map((item,index)=>{
    const suggested=item.feasible&&(index<4||item.reuseScore>0),t=nutritionRecipeTotals(data,item.recipe,item.servings);
-   const reused=item.reuse.filter(r=>r.used>=10).slice(0,2).map(r=>`${r.product?.name||'Продукт'} ${nutritionQuantity(r.used,r.product)} с ${['пн','вт','ср','чт','пт','сб','вс'][r.day]}`);
    let heading='';if(suggested&&!shownHeader){shownHeader=true;heading='<p class="nutrition-picker-heading">Рекомендуем</p>';}
-   return `${heading}<button type="button" class="nutrition-choice" data-picker-recipe="${esc(item.recipe.id)}" aria-pressed="${selected?.recipe.id===item.recipe.id}">${nutritionSketch(item.recipe)}<b>${esc(item.recipe.title)}</b><span class="nutrition-card-description">${esc(nutritionExcerpt(item.recipe))}</span><span class="nutrition-card-macros">${esc(nutritionMetrics(t))}</span><small>${esc(nutritionTime(item.recipe))}${item.recipe.minutes>0?' · ':''}${nutritionNumber(item.servings,2)} порц.${item.feasible?` · ${item.completion.length?'есть вариант полного дня':'по калориям и белку'}`:''}</small>${reused.length?`<small class="nutrition-reuse">Использует остаток: ${esc(reused.join('; '))}</small>`:''}</button>`;
+   return `${heading}<button type="button" class="nutrition-choice" data-picker-recipe="${esc(item.recipe.id)}" aria-pressed="${selected?.recipe.id===item.recipe.id}">${nutritionSketch(item.recipe)}<b title="${esc(item.recipe.title)}">${esc(nutritionCardTitle(item.recipe))}</b><span class="nutrition-card-macros">${esc(nutritionMetrics(t))}</span><small>${esc(nutritionCardTime(item.recipe))}</small></button>`;
   }).join('')||`<p class="nutrition-empty">${recommendations.length?'Ничего не найдено.':'Пока нет блюд для этого приёма пищи.'}</p>${!recommendations.length?'<button type="button" class="text-button" data-nutrition-import>Загрузить своё меню</button>':''}`;
  }
  function updatePreview(){

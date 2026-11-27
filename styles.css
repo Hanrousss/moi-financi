@@ -790,3 +790,7 @@ body:has(#home.active) .receipt-period #monthTitle{width:auto;height:auto;min-he
 .nutrition-picker-tools{min-height:28px;align-items:center}
 
 .nutrition-quick-filter{margin-top:7px;border:1px solid #ded2bd;border-radius:14px;padding:6px 11px;font:11px/1.3 var(--print-font);background:#fffdf8;color:#75664e}.nutrition-quick-filter[aria-pressed=true]{background:#e9dfc9;border-color:#aa9775;color:#494438}.nutrition-picker-tools button:disabled{opacity:.4}
+
+/* Compact dish previews in the meal picker. */
+.nutrition-picker-modal .nutrition-choice>b{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.nutrition-picker-modal .nutrition-choice>.cookbook-sketch{grid-row:1 / span 3}

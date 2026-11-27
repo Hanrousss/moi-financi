@@ -3621,7 +3621,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.73';
+const APP_BUILD='1.4.74';
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
   const canvas=document.createElement('canvas');
@@ -3753,21 +3753,12 @@ function migrateUniversalIcons(){
 }
 function standardizePetEnvelope(){
   if(state.settings.petEnvelopeStandardized)return false;
-  const category=state.categories.find(c=>c.id==='pet');
-  if(!category){state.settings.petEnvelopeStandardized=true;return false;}
-  const removed=state.account.transactions.filter(t=>t.categoryId===category.id||String(t.linkedId||'').startsWith('pet:'));
-  for(const transaction of removed){
-    if(String(transaction.linkedId||'').startsWith('purchase:')){
-      const purchase=state.purchases.find(p=>p.id===transaction.linkedId.slice(9));
-      if(purchase){purchase.completed=false;delete purchase.completedAt;delete purchase.paidFrom;}
-    }
-    deleteAccountTransaction(state,transaction.id);
-  }
-  for(const period of Object.values(state.periods))period.categoryBudgets[category.id]={plan:0,spent:0};
-  state.pet={...state.pet,balanceByn:0,needs:[],transactions:[]};
+  // Existing balances, history and needs belong to the backup being restored.
+  // Mark the migration complete without deleting or rebooking those amounts.
   state.settings.petEnvelopeStandardized=true;
   return true;
 }
+
 function normalizeState(){
   if(!state.settings.nutritionSectionIntroduced){
     const order=(state.settings.appSectionOrder||Object.keys(LIFE_SECTIONS)).filter(id=>id!=='nutrition');
@@ -4178,19 +4169,12 @@ function quickActionIds(){
   return defaults.map((fallback,index)=>quickActionOptions.some(o=>o.value===state.settings.quickActions?.[index])?state.settings.quickActions[index]:fallback);
 }
 function freeAfterPlans(period){
-  // Only manual allocations reserve money on the main screen. Internal costs,
-  // payments and edits are offset here and remain inside their own envelopes.
-  let allocated=state.categories.reduce((sum,c)=>sum+(c.kind==='food'?num(period.foodAllocated):num(period.categoryBudgets[c.id]?.plan)),0);
-  allocated+=num(period.envelopeAllocations?.housing);
-  const sections=mandatorySections(period);
-  if(sections.includes('reserve'))allocated+=num(period.envelopeAllocations?.reserve);
-  if(sections.includes('payment'))allocated+=num(period.envelopeAllocations?.payment);
-  allocated+=periodSavingsDepositedByn(state,period.key);
-  return roundMoney(accountBalanceAfterSpending(state,period)+periodSpentTotal(state,period)-allocated);
+  return liveFreeBalance(state,period);
 }
+
 function moneyActionTone(period){const free=freeAfterPlans(period);return free<0?'negative':free>0?'positive':'zero';}
 function reconcileSpendable(period,target,options){
-  return reconcileFreeBalance(state,period,roundMoney(liveFreeBalance(state,period)+num(target)-freeAfterPlans(period)),options);
+  return reconcileFreeBalance(state,period,target,options);
 }
 function renderQuickActions(){
   $('#homeQuickActions').innerHTML='';

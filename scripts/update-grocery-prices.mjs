@@ -38,7 +38,7 @@ export async function collectGroceryPrices(){
   // Wait for the real product control after hydration, not an initial disabled placeholder.
   await page.getByRole('button',{name:source.store==='green'?'В корзину':'Добавить в корзину',exact:true}).first().waitFor({timeout:20000});
   await page.waitForFunction(sku=>document.body.innerText.includes(sku),source.sku,{timeout:20000});
-  const price=parseGroceryPage(source,{heading:await heading.innerText(),text:await page.locator('body').innerText()},new Date().toISOString().slice(0,10));
+  const price=parseGroceryPage(source,{heading:await heading.innerText(),text:await page.locator('body').innerText()},new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
   feed.offers=feed.offers.filter(o=>!(o.key===price.key&&o.store===price.store));feed.offers.push(price);successes++;
  }catch(error){failures.push({store:source.store,key:source.key,error:String(error.message).slice(0,200)});}finally{await page.close();}}}
  finally{await browser.close();}

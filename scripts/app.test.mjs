@@ -1084,3 +1084,98 @@ test('invalid transfer periods leave both histories intact and moving a withdraw
  assert.equal(a.value("freeAfterPlans(state.periods['2026-11'])"),0);
  assert.equal(a.value('state.account.transactions.length'),2);
 });
+
+test('category plus shows selected categories, removal controls and protected built-in categories',()=>{
+ const a=app();a.run("const p=currentPeriod();p.selectedCategoryIds=['food','sport'];monthCategoryPicker();");
+ assert.equal(a.value("modal.fields.find(f=>f.name==='sport').value"),true);
+ assert.equal(a.value("modal.fields.find(f=>f.name==='sport').deleteCategoryId"),'sport');
+ assert.equal(a.value("modal.fields.find(f=>f.name==='food').deleteCategoryId"),'');
+ assert.equal(a.value("modal.fields.find(f=>f.name==='pet').deleteCategoryId"),'');
+ assert.match(a.run("fieldHtml(modal.fields.find(f=>f.name==='sport'))"),/data-picker-delete-category="sport"/);
+ assert.doesNotMatch(a.run("fieldHtml(modal.fields.find(f=>f.name==='food'))"),/data-picker-delete-category/);
+});
+test('unchecking a category in the plus releases only unused funding in the chosen month',async()=>{
+ const a=app();a.run("const p=currentPeriod(),c=categoryById('sport'),other=ensurePeriod(state,'2026-11');p.salary=1000;p.selectedCategoryIds=['food','sport'];p.pinnedCategoryIds=['food','sport'];setEnvelopeAllocation(p,c,300);setCategorySpent(p,c,100);setEnvelopeAllocation(other,c,500);const ledger=cloneState(state.account);monthCategoryPicker();");
+ await a.run('modal.submit({sport:false});');
+ assert.equal(a.value('freeAfterPlans(p)'),900);
+ assert.equal(a.value('p.categoryBudgets.sport.spent'),100);
+ assert.equal(a.value('other.categoryBudgets.sport.plan'),500);
+ assert.equal(a.value('p.selectedCategoryIds.includes("sport")'),false);
+ assert.equal(a.value('p.pinnedCategoryIds.includes("sport")'),false);
+ assert.deepEqual(a.value('state.account'),a.value('ledger'));
+ assert.equal(a.run("!!categoryById('sport')"),true);
+ a.run('state=migrateBackupState(saved.at(-1));normalizeState();');
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),900);
+ assert.equal(a.value('monthCategoryIds(currentPeriod()).includes("sport")'),false);
+});
+test('picker category deletion cancels safely and archives spending across months when confirmed',async()=>{
+ const a=app();a.run("const p=currentPeriod(),c=categoryById('sport');p.salary=1000;p.selectedCategoryIds=['food','sport'];p.pinnedCategoryIds=['sport'];setEnvelopeAllocation(p,c,300);setCategorySpent(p,c,400);const before=cloneState(state);globalThis.confirm=()=>false;");
+ assert.equal(await a.run("deleteBudgetCategory('sport')"),false);
+ assert.deepEqual(a.value('state'),a.value('before'));
+ a.run('globalThis.confirm=()=>true;');
+ assert.equal(await a.run("deleteBudgetCategory('food')"),false);
+ assert.equal(await a.run("deleteBudgetCategory('pet')"),false);
+ assert.equal(await a.run("deleteBudgetCategory('sport')"),true);
+ assert.equal(a.value('freeAfterPlans(p)'),600);
+ assert.equal(a.value('p.categoryBudgets.sport.archivedName'),'Спорт');
+ assert.equal(a.value('p.categoryBudgets.sport.spent'),400);
+ assert.equal(a.value('p.selectedCategoryIds.includes("sport")'),false);
+ assert.equal(a.value('state.account.transactions.length'),1);
+ a.run('deleteAccountOperation(state.account.transactions[0].id);');
+ assert.equal(a.value('freeAfterPlans(p)'),1000);
+});
+test('recommendations use the most repeated positive allocation in six earlier months with recent tie breaks',()=>{
+ const a=app();a.run("const p=currentPeriod();for(const [key,amount] of [['2026-09',100],['2026-08',200],['2026-07',100],['2026-06',200],['2026-05',0],['2026-04',0],['2026-03',999],['2026-11',999]])ensurePeriod(state,key).categoryBudgets.sport.plan=amount;p.categoryBudgets.sport.plan=999;");
+ assert.equal(a.value("recommendedAllocation(p,'sport')"),100);
+ a.run("state.periods['2026-09'].categoryBudgets.sport.plan=0;");assert.equal(a.value("recommendedAllocation(p,'sport')"),200);
+ a.run("state.periods['2026-08'].categoryBudgets.sport.plan=0;");assert.equal(a.value("recommendedAllocation(p,'sport')"),0);
+ assert.equal(a.value('p.categoryBudgets.sport.plan'),999);
+});
+test('food and housing recommendations use allocated amounts and remain optional',()=>{
+ const a=app();a.run("const p=currentPeriod();p.foodAllocated=0;for(const key of ['2026-09','2026-08']){const old=ensurePeriod(state,key);old.foodAllocated=300.25;old.foodWeeks[0].plan=999;old.envelopeAllocations={housing:450.50};old.mandatory.housingPlan=900;}monthCategoryPicker();");
+ assert.equal(a.value("recommendedAllocation(p,'food')"),300.25);
+ assert.equal(a.value("recommendedAllocation(p,'mandatory:housing')"),450.50);
+ assert.match(a.value("modal.fields.find(f=>f.name==='food').help"),/300,25/);
+ assert.match(a.run("allocationRecommendation(p,'food',0)"),/data-recommend-allocation="food"/);
+ assert.equal(a.run("allocationRecommendation(p,'food',300.25)"),'');
+ assert.equal(a.value('p.foodAllocated'),0);
+});
+test('clicking the recommendation applies funding once and records no expense',async()=>{
+ const a=app();a.run(`
+  const p=currentPeriod();p.salary=1000;
+  for(const key of ['2026-09','2026-08'])ensurePeriod(state,key).categoryBudgets.sport.plan=150.50;
+  const handlers={};globalThis.document={querySelector:()=>({addEventListener(){}}),addEventListener(type,handler){handlers[type]=handler;}};
+  bindDelegatedEvents();
+  const recommendation={dataset:{recommendPeriod:p.key,recommendAllocation:'sport'}};
+  const target={closest:selector=>selector==='[data-recommend-allocation]'?recommendation:null};
+ `);
+ await a.run('handlers.click({target});');
+ assert.equal(a.value('p.categoryBudgets.sport.plan'),150.50);
+ assert.equal(a.value('freeAfterPlans(p)'),849.50);
+ assert.equal(a.value('state.account.transactions.length'),0);
+ assert.equal(a.value('p.categoryBudgets.sport.spent'),0);
+ await a.run('handlers.click({target});');
+ assert.equal(a.value('freeAfterPlans(p)'),849.50);
+ assert.equal(a.value("saved.at(-1).periods['2026-10'].categoryBudgets.sport.plan"),150.50);
+});
+
+test('housing can be removed and re-added from the plus without erasing its paid expense',async()=>{
+ const a=app();a.run("const p=currentPeriod();p.salary=1000;p.envelopeAllocations={housing:300};p.mandatory.housingPlan=300;p.mandatory.housingSpent=100;recordAccountDelta(-100,{categoryId:'mandatory:housing',periodKey:p.key,type:'expense'});monthCategoryPicker();");
+ assert.equal(a.value("modal.fields.find(f=>f.name==='pinned-housing').value"),true);
+ await a.run("modal.submit({'pinned-housing':false});");
+ assert.equal(a.value('p.housingHidden'),true);
+ assert.equal(a.value('p.mandatory.housingSpent'),100);
+ assert.equal(a.value('freeAfterPlans(p)'),900);
+ assert.equal(a.value('state.account.transactions.length'),1);
+ a.run('state=migrateBackupState(saved.at(-1));normalizeState();monthCategoryPicker();');
+ assert.equal(a.value("modal.fields.find(f=>f.name==='pinned-housing').value"),false);
+ await a.run("modal.submit({'pinned-housing':true});");
+ assert.equal(a.value('currentPeriod().housingHidden'),false);
+ assert.equal(a.value('currentPeriod().mandatory.housingSpent'),100);
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),900);
+});
+
+test('backups reject an invalid housing visibility flag',()=>{
+ const a=app();a.run("const bad=cloneState(state);bad.periods['2026-10'].housingHidden='false';");
+ assert.throws(()=>a.run('migrateBackupState(bad)'));
+});

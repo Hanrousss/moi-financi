@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "offers": [
+    {"key":"mushrooms","store":"edostavka","url":"https://edostavka.by/product/2089423","title":"Грибы шампиньоны, 250 г","unit":"g","origin":"catalog","byn":4.19,"quantity":250,"purchaseStep":250,"checkedAt":"2026-12-05"},
+    {"key":"cheese","store":"green","url":"https://green-dostavka.by/product/syr-rossijskij-novyj-ekstra-ves-50percent-skidel-1056534/","title":"Сыр Российский новый экстра 50% Скидель, фасовка 300–400 г","unit":"g","origin":"catalog","byn":16.99,"cardByn":14.99,"quantity":1000,"purchaseStep":400,"checkedAt":"2026-12-05"}
+  ]
+}

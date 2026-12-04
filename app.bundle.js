@@ -451,6 +451,40 @@ function validateState(v){
 }
 
 
+// Public catalogue estimates are independent of financial transactions and nutrition values.
+const GROCERY_STORES={edostavka:{name:'Е-доставка',home:'https://edostavka.by/'},green:{name:'Green',home:'https://green-dostavka.by/'}};
+const GROCERY_PRODUCT_NAMES={mushrooms:['шампиньоны'],cheese:['сыр полутвердый']};
+const groceryName=s=>String(s).toLowerCase().replaceAll('ё','е').trim();
+function groceryUrl(value,store){try{const u=new URL(value);return u.protocol==='https:'&&u.hostname===new URL(GROCERY_STORES[store].home).hostname&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/product\/[a-zA-Z0-9_%.-]+\/?$/.test(u.pathname)?u.href:null;}catch{return null;}}
+function validateGroceryOffer(o,store){return !!o&&typeof o==='object'&&groceryUrl(o.url,store)&&typeof o.title==='string'&&o.title.length>0&&o.title.length<500&&['g','ml'].includes(o.unit)&&['manual','catalog'].includes(o.origin)&&Number.isFinite(o.byn)&&o.byn>=0&&o.byn<1e6&&Number.isFinite(o.quantity)&&o.quantity>0&&o.quantity<1e7&&Number.isFinite(o.purchaseStep)&&o.purchaseStep>0&&o.purchaseStep<1e7&&(o.cardByn==null||Number.isFinite(o.cardByn)&&o.cardByn>=0&&o.cardByn<1e6)&&typeof o.checkedAt==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(o.checkedAt)&&Number.isFinite(Date.parse(o.checkedAt))&&new Date(o.checkedAt).toISOString().slice(0,10)===o.checkedAt;}
+function validateGrocerySettings(g){return !!g&&typeof g==='object'&&!Array.isArray(g)&&['','edostavka','green','compare'].includes(g.store)&&typeof g.address==='string'&&g.address.length<=300&&typeof g.greenCard==='boolean';}
+function validateGroceryProduct(p){return p.marketOffers==null||!!p.marketOffers&&typeof p.marketOffers==='object'&&!Array.isArray(p.marketOffers)&&Object.entries(p.marketOffers).every(([store,o])=>Object.hasOwn(GROCERY_STORES,store)&&validateGroceryOffer(o,store)&&o.unit===p.unit);}
+function groceryApplyCatalog(data,feed){
+ if(!feed||feed.version!==1||!Array.isArray(feed.offers)||feed.offers.length>500||!feed.offers.every(o=>Object.hasOwn(GROCERY_PRODUCT_NAMES,o.key)&&Object.hasOwn(GROCERY_STORES,o.store)&&validateGroceryOffer(o,o.store)&&o.origin==='catalog'))throw new Error('Некорректный каталог цен');
+ let count=0;
+ for(const product of data.products){const key=Object.keys(GROCERY_PRODUCT_NAMES).find(k=>GROCERY_PRODUCT_NAMES[k].includes(groceryName(product.name)));if(!key)continue;
+  for(const offer of feed.offers.filter(o=>o.key===key&&o.unit===product.unit)){
+   const old=product.marketOffers?.[offer.store];if(old?.origin==='manual'||old&&old.checkedAt>offer.checkedAt)continue;
+   product.marketOffers??={};product.marketOffers[offer.store]=structuredClone(offer);count++;
+  }
+ }
+ return count;
+}
+function groceryOffer(data,product,store){const o=product.marketOffers?.[store];if(!validateGroceryOffer(o,store)||o.unit!==product.unit)return null;return {...o,byn:store==='green'&&data.grocery?.greenCard&&o.cardByn!=null?o.cardByn:o.byn};}
+function groceryShopping(data,week,store){
+ if(!store)return nutritionShopping(data,week);
+ if(!Object.hasOwn(GROCERY_STORES,store))throw new Error('Выбери магазин');
+ const products=data.products.map(p=>{const o=groceryOffer(data,p,store);return {...p,price:o?{quantity:o.quantity,purchaseStep:o.purchaseStep,byn:o.byn,status:'reference',date:o.checkedAt,source:GROCERY_STORES[store].name}:null};});
+ const result=nutritionShopping({...data,products},week);
+ result.rows=result.rows.map(row=>({...row,offer:row.product?groceryOffer(data,data.products.find(p=>p.id===row.id),store):null}));
+ return {...result,knownTotal:Math.round(result.rows.reduce((sum,r)=>sum+(r.cost||0),0)*100)/100,missingCount:result.rows.filter(r=>r.cost==null).length,store};
+}
+function groceryPriceAge(offer,now=new Date()){
+ if(!offer)return 'Нет цены';const age=Math.floor((now-new Date(offer.checkedAt+'T00:00:00'))/86400000);
+ return age>2?'Цена устарела · '+offer.checkedAt:age<0?'Проверь дату цены · '+offer.checkedAt:'Проверено '+offer.checkedAt;
+}
+
+
 // Nutrition planning is deliberately separate from financial envelopes.
 const NUTRIENTS=['kcal','protein','fat','carbs'];
 const NUTRITION_MEALS={breakfast:'Завтрак',lunch:'Обед',dinner:'Ужин',snack:'Перекус',drink:'Напитки'};
@@ -504,6 +538,7 @@ function validateNutrition(value){
  const unique=rows=>Array.isArray(rows)&&rows.length<=2000&&rows.every(x=>object(x)&&id(x.id))&&new Set(rows.map(x=>x.id)).size===rows.length;
  const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&nutritionDate(x)===x;
  if(!object(value)||value.version!==1||!object(value.profile)||!unique(value.products)||!unique(value.recipes)||!object(value.weeks))return false;
+ if(value.grocery!=null&&!validateGrocerySettings(value.grocery)||!value.products.every(validateGroceryProduct))return false;
  const p=value.profile;if(!object(p.targets)||!NUTRIENTS.every(k=>nullable(p.targets[k]))||!nullable(p.budget)||!positive(p.people)||!nullable(p.prepMinutes)||!['allergies','preferences','shop'].every(k=>text(p[k])))return false;
  if(!value.products.every(p=>text(p.name)&&['g','ml'].includes(p.unit)&&object(p.nutrition)&&NUTRIENTS.every(k=>nullable(p.nutrition[k]))&&(p.price===null||object(p.price)&&positive(p.price.quantity)&&(p.price.purchaseStep==null||positive(p.price.purchaseStep))&&nullable(p.price.byn)&&['estimate','reference','confirmed'].includes(p.price.status)&&text(p.price.date)&&text(p.price.source))&&(p.note==null||text(p.note))))return false;
  const productIds=new Set(value.products.map(p=>p.id)),recipeIds=new Set(value.recipes.map(r=>r.id));
@@ -4277,7 +4312,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.80';
+const APP_BUILD='1.4.81';
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
   const canvas=document.createElement('canvas');
@@ -6778,8 +6813,7 @@ function renderNutrition(){
   const recipes=data.recipes.filter(r=>r.meal===nutritionMealFilter);
   panel.innerHTML=`<div class="section-row"><div class="nutrition-filter"><select data-nutrition-filter aria-label="Приём пищи">${Object.entries(nutritionMealLabels).map(([id,label])=>`<option value="${id}" ${id===nutritionMealFilter?'selected':''}>${label}</option>`).join('')}</select></div><button type="button" class="small-button" data-nutrition-recipe-new>+ Блюдо</button></div><div class="nutrition-recipes">${recipes.map(r=>`<button type="button" class="nutrition-recipe" data-nutrition-recipe="${esc(r.id)}"><b>${esc(r.title)}</b>${r.draft?'<small>Черновик</small>':''}<p>${esc(nutritionMetrics(nutritionRecipeTotals(data,r)))}</p><span>${r.minutes!=null?`${nutritionNumber(r.minutes)} мин · `:''}${nutritionRecipeTotals(data,r).cost==null?'Цена не задана':`≈ ${formatByn(nutritionRecipeTotals(data,r).cost)} / порция`}</span></button>`).join('')||'<p class="nutrition-empty">Здесь будут твои блюда.</p>'}</div><details class="nutrition-products"><summary>Продукты · ${data.products.length}</summary><button type="button" class="text-button" data-nutrition-product-new>+ Продукт</button>${data.products.map(p=>`<button type="button" class="nutrition-product" data-nutrition-product="${esc(p.id)}"><span>${esc(p.name)}</span><small>${esc(nutritionQuantity(100,p))} · ${nutritionNumber(p.nutrition.kcal)} ккал</small></button>`).join('')}</details>`;
  }else if(nutritionView==='shopping'){
-  const shopping=nutritionShopping(data,week),budget=data.profile.budget;
-  panel.innerHTML=`<div class="nutrition-shopping-total"><span>Продукты на неделю</span><strong>${shopping.total==null?'Не все цены указаны':'≈ '+formatByn(shopping.total)}</strong>${budget!=null?`<small>Бюджет ${formatByn(budget)}${shopping.total!=null?` · ${shopping.total<=budget?'запас':'сверх бюджета'} ${formatByn(Math.abs(budget-shopping.total))}`:''}</small>`:''}</div><p class="nutrition-meta">Смета по указанным ценам, без доставки.${data.profile.shop?' Магазин: '+esc(data.profile.shop)+'.':''}</p><div class="nutrition-shopping">${shopping.rows.map(row=>row.missing?'':`<article class="nutrition-shopping-row"><label><input type="checkbox" data-nutrition-bought="${esc(row.id)}" ${week.bought.includes(row.id)?'checked':''}><span><b>${esc(row.product.name)}</b><small>Нужно ${esc(nutritionQuantity(row.quantity,row.product))}</small></span></label><label class="nutrition-pantry"><span>Есть дома, ${row.product.unit==='ml'?'мл':'г'}</span><input aria-label="Есть дома: ${esc(row.product.name)}" type="text" inputmode="decimal" data-nutrition-pantry="${esc(row.id)}" value="${row.have||''}" placeholder="0"></label><div class="nutrition-shopping-cost"><span>${row.toBuy===0?'Уже есть':`Купить ${esc(nutritionQuantity(row.purchased,row.product))}${row.packaged&&row.packs!=null?` · ${row.packs} уп.`:''}`}</span><b>${row.cost==null?'Нет цены':formatByn(row.cost)}</b></div>${row.product.price?`<small class="nutrition-price-source">${{estimate:'Оценка',reference:'По источнику',confirmed:'Введённая цена'}[row.product.price.status]}${row.product.price.date?' · '+esc(row.product.price.date):''}</small>`:''}</article>`).join('')||'<p class="nutrition-empty">Выбери блюда в меню недели — продукты появятся здесь.</p>'}</div>`;
+  panel.innerHTML=groceryShoppingHtml(data,week);
  }else{
   const batches=nutritionBatches(data,week),minutes=data.profile.prepMinutes;
   panel.innerHTML=`${nutritionPrepSuggestionsHtml(data)}${nutritionSharedPrepHtml(data,week)}${minutes!=null?`<p class="nutrition-meta">Время на заготовки: ${nutritionNumber(minutes)} мин</p>`:''}<div class="nutrition-prep">${batches.map(({recipe:r,servings})=>`<article class="nutrition-prep-row"><div class="nutrition-prep-heading">${nutritionSketch(r)}<div><label><input type="checkbox" data-nutrition-prepared="${esc(r.id)}" ${week.prepared.includes(r.id)?'checked':''}><b>${esc(r.title)}</b></label><p class="nutrition-card-description">${esc(nutritionExcerpt(r))}</p><span class="nutrition-card-macros">${esc(nutritionMetrics(nutritionRecipeTotals(data,r)))} · на порцию</span><p>${nutritionNumber(servings,1)} порц.${r.minutes!=null?' · ориентир '+nutritionNumber(r.minutes)+' мин':''}</p></div></div><details><summary>Состав и приготовление</summary><ul>${r.ingredients.map(i=>{const p=data.products.find(p=>p.id===i.productId);return `<li>${esc(p?.name||'Продукт')} — ${esc(nutritionQuantity(i.quantity/r.portions*servings,p))}</li>`;}).join('')}</ul><p class="nutrition-prose">${esc(r.instructions)}</p>${r.notes?`<p class="nutrition-meta nutrition-prose">${esc(r.notes)}</p>`:''}</details></article>`).join('')||'<p class="nutrition-empty">Здесь появятся блюда из меню недели и количество порций.</p>'}</div>`;
@@ -6894,6 +6928,7 @@ function nutritionProductEditor(id=''){
   if(!v.name.trim()){toast('Укажи название');return;}
   if((Number.isFinite(v.price)||Number.isFinite(v.pack))&&!(v.pack>0)){toast('Укажи размер упаковки');return;}
   const next={id:product?.id||'product-'+uid(),name:v.name.trim(),unit:v.unit,nutrition:Object.fromEntries(['kcal','protein','fat','carbs'].map(k=>[k,val(v[k])])),price:v.pack>0?{quantity:v.pack,purchaseStep:v.purchaseStep>0?v.purchaseStep:v.pack,byn:val(v.price),status:v.status,date:v.date||'',source:v.source||''}:null,note:v.note};
+  if(product&&product.unit!==next.unit)delete product.marketOffers;
   if(product)Object.assign(product,next);else data.products.push(next);await commit();closeModal();
  },{extraAction:product?{label:'Удалить продукт',handler:async()=>{if(data.recipes.some(r=>r.ingredients.some(i=>i.productId===id))){toast('Продукт используется в блюдах');return;}if(!confirm('Удалить продукт?'))return;data.products=data.products.filter(p=>p.id!==id);for(const w of Object.values(data.weeks)){delete w.pantry[id];w.bought=w.bought.filter(x=>x!==id);}await commit();closeModal();}}:null});
 }
@@ -7009,16 +7044,72 @@ function nutritionPrepPlanEditor(baseId){
  $('#modalBody').onchange=preview;$('#modalBody').oninput=preview;preview();
 }
 
+function grocerySettings(){return nutritionData().grocery||{store:'',address:'',greenCard:false};}
+function grocerySettingsEditor(){
+ const g=grocerySettings();
+ openModal('Магазины и доставка',[
+  {name:'store',label:'Цены для покупок',type:'select',value:g.store,options:[{value:'',label:'Мои цены'},{value:'edostavka',label:'Е-доставка'},{value:'green',label:'Green'},{value:'compare',label:'Сравнить магазины'}]},
+  {name:'address',label:'Город, улица и дом',value:g.address,help:'Сохраняется только на этом устройстве. Доступность доставки и ассортимент проверь на сайте магазина.'},
+  {name:'greenCard',label:'У меня есть GREENкарта',type:'checkbox',value:g.greenCard,help:'Учитывать цену по карте там, где она указана.'}
+ ],async v=>{const next={store:v.store,address:v.address.trim(),greenCard:v.greenCard};if(!validateGrocerySettings(next)){toast('Проверь настройки магазина');return;}nutritionData().grocery=next;await commit();closeModal();if(next.store)await groceryRefresh();});
+}
+let groceryRefreshing=false;
+async function groceryRefresh(){
+ if(groceryRefreshing)return;groceryRefreshing=true;
+ try{
+  const response=await fetch('./grocery-prices.json?check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(15000)});if(!response.ok)throw new Error('network');
+  const data=nutritionData(),next=structuredClone(data),count=groceryApplyCatalog(next,await response.json());
+  if(!count){toast('Для твоих продуктов в общем каталоге пока нет цен');return;}
+  const before=data.products;data.products=next.products;
+  try{await commit();}catch(error){data.products=before;throw error;}
+  toast('Каталог загружен. Смотри дату проверки каждой цены.');
+ }catch{toast('Не удалось обновить каталог. Сохранённые цены остались.');}
+ finally{groceryRefreshing=false;}
+}
+function groceryOfferEditor(productId){
+ const data=nutritionData(),p=data.products.find(p=>p.id===productId);if(!p)return;
+ const g=grocerySettings(),store=['green','edostavka'].includes(g.store)?g.store:'edostavka';
+ function show(selected){const o=p.marketOffers?.[selected];
+ openModal(p.name+' · цена в магазине',[
+  {name:'store',label:'Магазин',type:'select',value:selected,options:Object.entries(GROCERY_STORES).map(([value,s])=>({value,label:s.name}))},
+  {name:'url',label:'Ссылка на карточку товара',value:o?.url||'',required:true,help:'Ссылка на edostavka.by/product/… или green-dostavka.by/product/… без дополнительных параметров.'},
+  {name:'title',label:'Название товара в магазине',value:o?.title||p.name,required:true},
+  {name:'byn',label:'Цена без карты, BYN',type:'money',value:o?.byn??'',required:true},
+  {name:'cardByn',label:'Цена с GREENкартой, BYN (необязательно)',type:'money',allowEmpty:true,value:o?.cardByn??''},
+  {name:'quantity',label:'Количество для этой цены, '+(p.unit==='ml'?'мл':'г'),type:'money',value:o?.quantity??1000,help:'Для цены за килограмм — 1000; для упаковки — её вес.'},
+  {name:'purchaseStep',label:'Шаг покупки, '+(p.unit==='ml'?'мл':'г'),type:'money',value:o?.purchaseStep??p.price?.quantity??1000,help:'Для упаковок — вес упаковки. При диапазоне веса укажи верхнюю границу для сметы.'},
+  {name:'checkedAt',label:'Когда проверена цена',type:'date',value:o?.checkedAt||todayISO()}
+ ],async v=>{
+  const offer={url:v.url.trim(),title:v.title.trim(),byn:v.byn,quantity:v.quantity,purchaseStep:v.purchaseStep,checkedAt:v.checkedAt,origin:'manual',unit:p.unit,...(v.store==='green'&&v.cardByn!=null?{cardByn:v.cardByn}:{})};
+  if(!validateGroceryOffer(offer,v.store)){toast('Проверь ссылку, цену, дату и количество');return;}
+  p.marketOffers??={};p.marketOffers[v.store]=offer;await commit();closeModal();
+ },{extraAction:o?{label:'Удалить эту цену',handler:async()=>{delete p.marketOffers[selected];await commit();closeModal();}}:null});
+ $('#field-store').onchange=e=>show(e.target.value);
+ }
+ show(store);
+}
+function groceryShoppingHtml(data,week){
+ const g=grocerySettings(),stores=g.store==='compare'?['edostavka','green']:[g.store];
+ const lists=stores.map(store=>groceryShopping(data,week,store));
+ return `<section class="grocery-toolbar"><div><b>${g.store==='compare'?'Сравнение магазинов':GROCERY_STORES[g.store]?.name||'Мои цены'}</b><p class="nutrition-meta">${g.address?esc(g.address):'Адрес доставки не указан'}</p></div><div class="grocery-actions"><button type="button" class="text-button" data-grocery-settings>Магазин и адрес</button><button type="button" class="small-button" data-grocery-refresh>Обновить цены</button></div><p class="nutrition-meta">Общий каталог пока содержит шампиньоны Е-доставки и сыр Green. Другие цены добавь вручную. Наличие по адресу и доставка в смету не включены.</p></section>${lists.map(shopping=>{
+ const store=shopping.store||'',budget=data.profile.budget;
+ return `<section class="grocery-store"><div class="nutrition-shopping-total"><span>${store?GROCERY_STORES[store].name:'Продукты на неделю'}</span><strong>${shopping.total==null?'Не все цены указаны':'≈ '+formatByn(shopping.total)}</strong>${shopping.missingCount?`<small>Известная часть: ${formatByn(shopping.knownTotal)} · без цены: ${shopping.missingCount}</small>`:''}${budget!=null&&shopping.total!=null?`<small>Бюджет ${formatByn(budget)} · ${shopping.total<=budget?'запас':'сверх бюджета'} ${formatByn(Math.abs(budget-shopping.total))}</small>`:''}</div>${store?`<a href="${GROCERY_STORES[store].home}" target="_blank" rel="noopener noreferrer" class="text-button">Проверить доставку в ${GROCERY_STORES[store].name} ↗</a>`:''}<div class="nutrition-shopping">${shopping.rows.map(row=>row.missing?'':`<article class="nutrition-shopping-row"><label><input type="checkbox" data-nutrition-bought="${esc(row.id)}" ${week.bought.includes(row.id)?'checked':''}><span><b>${esc(row.product.name)}</b><small>Нужно ${esc(nutritionQuantity(row.quantity,row.product))}</small></span></label><label class="nutrition-pantry"><span>Есть дома, ${row.product.unit==='ml'?'мл':'г'}</span><input aria-label="Есть дома: ${esc(row.product.name)}${store?' · '+GROCERY_STORES[store].name:''}" type="text" inputmode="decimal" data-nutrition-pantry="${esc(row.id)}" value="${row.have||''}" placeholder="0"></label><div class="nutrition-shopping-cost"><span>${row.toBuy===0?'Уже есть':`Купить ${esc(nutritionQuantity(row.purchased,row.product))}${row.packaged&&row.packs!=null?` · ${row.packs} уп.`:''}`}</span><b>${row.cost==null?'Нет цены':formatByn(row.cost)}</b></div>${row.offer?`<div class="grocery-price-info"><a href="${esc(row.offer.url)}" target="_blank" rel="noopener noreferrer">${esc(row.offer.title)} ↗</a><small>${esc(groceryPriceAge(row.offer))} · ${row.offer.origin==='manual'?'Введено вручную':'Общий каталог'}${store==='green'&&g.greenCard&&row.offer.cardByn!=null?' · с GREENкартой':''}</small><small>Наличие по адресу не проверено. Весовая покупка — ориентир.</small></div>`:!store&&row.product.price?`<small class="nutrition-price-source">${esc(row.product.price.source||'Моя цена')}${row.product.price.date?' · '+esc(row.product.price.date):''}</small>`:''}<button type="button" class="text-button" ${store?'data-grocery-offer':'data-nutrition-product'}="${esc(row.id)}">${store?'Указать цену / карточку':'Изменить мою цену'}</button></article>`).join('')||'<p class="nutrition-empty">Выбери блюда в меню недели — продукты появятся здесь.</p>'}</div></section>`;
+ }).join('')}`;
+}
+
 function bindNutrition(){
  document.addEventListener('click',async e=>{
-  const el=e.target.closest('[data-nutrition-find],[data-nutrition-preferences],[data-nutrition-feedback],[data-nutrition-plan-recipe],[data-nutrition-substitute],[data-nutrition-prep-plan],[data-nutrition-view],[data-nutrition-shift],[data-nutrition-profile],[data-nutrition-copy],[data-nutrition-pick],[data-nutrition-recipe],[data-nutrition-recipe-new],[data-nutrition-product],[data-nutrition-product-new],[data-nutrition-import],[data-nutrition-export]');if(!el)return;
+  const el=e.target.closest('[data-grocery-settings],[data-grocery-refresh],[data-grocery-offer],[data-nutrition-find],[data-nutrition-preferences],[data-nutrition-feedback],[data-nutrition-plan-recipe],[data-nutrition-substitute],[data-nutrition-prep-plan],[data-nutrition-view],[data-nutrition-shift],[data-nutrition-profile],[data-nutrition-copy],[data-nutrition-pick],[data-nutrition-recipe],[data-nutrition-recipe-new],[data-nutrition-product],[data-nutrition-product-new],[data-nutrition-import],[data-nutrition-export]');if(!el)return;
+  if(el.hasAttribute('data-grocery-settings')){grocerySettingsEditor();return;}
+  if(el.hasAttribute('data-grocery-refresh')){await groceryRefresh();return;}
+  if(el.dataset.groceryOffer){groceryOfferEditor(el.dataset.groceryOffer);return;}
   if(el.hasAttribute('data-nutrition-find')){nutritionFinderModal();return;}
   if(el.hasAttribute('data-nutrition-preferences')){nutritionPreferencesEditor();return;}
   if(el.dataset.nutritionPlanRecipe){nutritionPlanEditor(el.dataset.nutritionPlanRecipe);return;}
   if(el.dataset.nutritionSubstitute){nutritionSubstitutionEditor(el.dataset.nutritionSubstitute);return;}
   if(el.dataset.nutritionPrepPlan){nutritionPrepPlanEditor(el.dataset.nutritionPrepPlan);return;}
   if(el.dataset.nutritionFeedback){const data=nutritionData(),recipe=data.recipes.find(r=>r.id===el.dataset.recipeId);if(!recipe)return;const value=el.dataset.nutritionFeedback,initial=formValues($('#modalForm'));nutritionSetPreference(data,recipe.id,nutritionRecipePreference(data,recipe)===value?'':value);await commit();nutritionFinderModal(initial);return;}
-  if(el.dataset.nutritionView){nutritionView=el.dataset.nutritionView;renderNutrition();}
+  if(el.dataset.nutritionView){nutritionView=el.dataset.nutritionView;renderNutrition();if(nutritionView==='shopping'&&grocerySettings().store)await groceryRefresh();}
   if(el.dataset.nutritionShift){nutritionSelectedWeek=nutritionDate(nutritionSelectedWeek,Number(el.dataset.nutritionShift));renderNutrition();}
   if(el.hasAttribute('data-nutrition-profile'))nutritionProfileEditor();
   if(el.hasAttribute('data-nutrition-copy')){

@@ -23,7 +23,8 @@ const bundle = [
   '// Generated fallback bundle for file:// and simple static hosting.',
   '// Source files: model.js, nutrition.js, nutrition-starters.js, storage.js, app.js',
   stripExports(read('model.js')),
-  stripExports(read('nutrition.js')),
+  stripImports(stripExports(read('groceries.js'))),
+  stripImports(stripExports(read('nutrition.js'))),
   stripExports(read('nutrition-starters.js')),
   stripExports(read('storage.js')),
   stripImports(read('app.js'))

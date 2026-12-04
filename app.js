@@ -16,7 +16,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.76';
+const APP_BUILD='1.4.77';
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
   const canvas=document.createElement('canvas');
@@ -601,7 +601,7 @@ function expensePickerModal(){
   const period=currentPeriod(),categories=orderedMonthCategories(period);
   openModal('Деньги',[],null);
   $('#modalBackdrop').classList.add('expense-picker-modal');
-  const mandatory=[...(!period.housingHidden?[{id:'housing',name:mandatoryLabel('housing')}]:[]),...mandatorySections(period).map(id=>({id,name:id==='payment'?sectionLabel('payments'):mandatoryLabel('reserve')}))];
+  const mandatory=[{id:'housing',name:mandatoryLabel('housing')},...mandatorySections(period).map(id=>({id,name:id==='payment'?sectionLabel('payments'):mandatoryLabel('reserve')}))];
   $('#modalBody').innerHTML=`<button type="button" class="money-menu-button save-money-choice" data-picker-save><span>Отложить</span></button><h3 class="expense-picker-label">− Траты</h3><div class="expense-picker-list" role="group" aria-label="Категории трат">${mandatory.map(c=>`<button type="button" class="money-menu-button" data-picker-mandatory="${c.id}">${esc(c.name)}</button>`).join('')}${categories.map(c=>`<button type="button" class="money-menu-button" data-picker-category="${esc(c.id)}">${categoryIconHtml(c,22)}<span>${esc(c.name)}</span></button>`).join('')}</div>`;
   $('#modalBody').onclick=e=>{
     if(e.target.closest('[data-picker-save]')){savingsModal('deposit');return;}
@@ -846,18 +846,16 @@ async function deleteBudgetCategory(id){
 }
 function monthCategoryPicker(draft=null){
   const period=selectedPeriod(),selected=monthCategoryIds(period),sections=mandatorySections(period);
-  const categories=[...state.categories].sort((a,b)=>a.order-b.order);
+  const categories=state.categories.filter(c=>c.kind!=='food').sort((a,b)=>a.order-b.order);
   const pinned=[{id:'payment',label:sectionLabel('payments')},{id:'reserve',label:mandatoryLabel('reserve')}];
-  const fields=[{name:'pinned-housing',label:mandatoryLabel('housing'),type:'checkbox',value:draft?.['pinned-housing']??!period.housingHidden},...pinned.map(({id,label})=>({name:'pinned-'+id,label,type:'checkbox',value:draft?.['pinned-'+id]??sections.includes(id)}))];
+  const fields=pinned.map(({id,label})=>({name:'pinned-'+id,label,type:'checkbox',value:draft?.['pinned-'+id]??sections.includes(id)}));
   fields.push(...categories.map(c=>{
     const recommendation=recommendedAllocation(period,c.id);
     return {name:c.id,label:c.name,type:'checkbox',value:draft?.[c.id]??selected.includes(c.id),help:recommendation?`Рекомендуется ${formatByn(recommendation)}`:'',deleteCategoryId:['food','pet'].includes(c.kind)?'':c.id};
   }));
   openModal('Категории месяца',fields,async values=>{
-    period.housingHidden=!(values['pinned-housing']??!period.housingHidden);
-    if(period.housingHidden){(period.envelopeAllocations??={}).housing=0;period.mandatory.housingPlan=0;setEnvelopeFullySpent(period,'mandatory:housing',false);}
     period.mandatory.sections=pinned.filter(({id})=>values['pinned-'+id]??sections.includes(id)).map(({id})=>id);
-    const retained=selected.filter(id=>values[id]??true);
+    const retained=selected.filter(id=>categoryById(id)?.kind==='food'||(values[id]??true));
     for(const category of categories){
       const included=values[category.id]??selected.includes(category.id);
       if(included&&!retained.includes(category.id))retained.push(category.id);
@@ -1054,7 +1052,7 @@ function renderMonth(){
   const sections=mandatorySections(p);
   $('#monthTitle').textContent=periodTitle(p.key);
   $('#categoryList').innerHTML=[
-    !p.housingHidden?renderMandatoryCard(mandatoryLabel('housing'),num(p.mandatory.housingPlan),num(p.mandatory.housingSpent),'housing'):null,
+    renderMandatoryCard(mandatoryLabel('housing'),num(p.mandatory.housingPlan),num(p.mandatory.housingSpent),'housing'),
     ...orderedMonthCategories(p).filter(category=>(p.pinnedCategoryIds||[]).includes(category.id)).map(category=>renderCategorySummary(category,p)),
     sections.includes('payment')?renderMandatoryCard(sectionLabel('payments'),roundMoney(state.payments.filter(item=>item.periodKey===p.key).reduce((sum,item)=>sum+num(item.planned),0)),periodPaymentsPaid(state,p.key),'payment'):null,
     sections.includes('reserve')?renderMandatoryCard(mandatoryLabel('reserve'),num(p.mandatory.reservePlan),num(p.mandatory.reserveAllocated),'reserve'):null,

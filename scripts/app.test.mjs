@@ -1089,10 +1089,9 @@ test('category plus shows selected categories, removal controls and protected bu
  const a=app();a.run("const p=currentPeriod();p.selectedCategoryIds=['food','sport'];monthCategoryPicker();");
  assert.equal(a.value("modal.fields.find(f=>f.name==='sport').value"),true);
  assert.equal(a.value("modal.fields.find(f=>f.name==='sport').deleteCategoryId"),'sport');
- assert.equal(a.value("modal.fields.find(f=>f.name==='food').deleteCategoryId"),'');
+ assert.equal(a.value("modal.fields.some(f=>f.name==='food'||f.name==='pinned-housing')"),false);
  assert.equal(a.value("modal.fields.find(f=>f.name==='pet').deleteCategoryId"),'');
  assert.match(a.run("fieldHtml(modal.fields.find(f=>f.name==='sport'))"),/data-picker-delete-category="sport"/);
- assert.doesNotMatch(a.run("fieldHtml(modal.fields.find(f=>f.name==='food'))"),/data-picker-delete-category/);
 });
 test('unchecking a category in the plus releases only unused funding in the chosen month',async()=>{
  const a=app();a.run("const p=currentPeriod(),c=categoryById('sport'),other=ensurePeriod(state,'2026-11');p.salary=1000;p.selectedCategoryIds=['food','sport'];p.pinnedCategoryIds=['food','sport'];setEnvelopeAllocation(p,c,300);setCategorySpent(p,c,100);setEnvelopeAllocation(other,c,500);const ledger=cloneState(state.account);monthCategoryPicker();");
@@ -1135,7 +1134,7 @@ test('food and housing recommendations use allocated amounts and remain optional
  const a=app();a.run("const p=currentPeriod();p.foodAllocated=0;for(const key of ['2026-09','2026-08']){const old=ensurePeriod(state,key);old.foodAllocated=300.25;old.foodWeeks[0].plan=999;old.envelopeAllocations={housing:450.50};old.mandatory.housingPlan=900;}monthCategoryPicker();");
  assert.equal(a.value("recommendedAllocation(p,'food')"),300.25);
  assert.equal(a.value("recommendedAllocation(p,'mandatory:housing')"),450.50);
- assert.match(a.value("modal.fields.find(f=>f.name==='food').help"),/300,25/);
+ assert.equal(a.value("modal.fields.some(f=>f.name==='food')"),false);
  assert.match(a.run("allocationRecommendation(p,'food',0)"),/data-recommend-allocation="food"/);
  assert.equal(a.run("allocationRecommendation(p,'food',300.25)"),'');
  assert.equal(a.value('p.foodAllocated'),0);
@@ -1159,20 +1158,18 @@ test('clicking the recommendation applies funding once and records no expense',a
  assert.equal(a.value("saved.at(-1).periods['2026-10'].categoryBudgets.sport.plan"),150.50);
 });
 
-test('housing can be removed and re-added from the plus without erasing its paid expense',async()=>{
- const a=app();a.run("const p=currentPeriod();p.salary=1000;p.envelopeAllocations={housing:300};p.mandatory.housingPlan=300;p.mandatory.housingSpent=100;recordAccountDelta(-100,{categoryId:'mandatory:housing',periodKey:p.key,type:'expense'});monthCategoryPicker();");
- assert.equal(a.value("modal.fields.find(f=>f.name==='pinned-housing').value"),true);
- await a.run("modal.submit({'pinned-housing':false});");
- assert.equal(a.value('p.housingHidden'),true);
+test('housing and food cannot be removed through the category plus',async()=>{
+ const a=app();a.run("const p=currentPeriod();p.salary=1000;p.selectedCategoryIds=['food','sport'];p.envelopeAllocations={housing:300};p.mandatory.housingPlan=300;p.mandatory.housingSpent=100;p.foodAllocated=200;const before=cloneState(p);monthCategoryPicker();");
+ assert.equal(a.value("modal.fields.some(f=>f.name==='pinned-housing'||f.name==='food')"),false);
+ await a.run("modal.submit({'pinned-housing':false,food:false});");
+ assert.equal(a.value('p.mandatory.housingPlan'),300);
  assert.equal(a.value('p.mandatory.housingSpent'),100);
- assert.equal(a.value('freeAfterPlans(p)'),900);
- assert.equal(a.value('state.account.transactions.length'),1);
- a.run('state=migrateBackupState(saved.at(-1));normalizeState();monthCategoryPicker();');
- assert.equal(a.value("modal.fields.find(f=>f.name==='pinned-housing').value"),false);
- await a.run("modal.submit({'pinned-housing':true});");
- assert.equal(a.value('currentPeriod().housingHidden'),false);
- assert.equal(a.value('currentPeriod().mandatory.housingSpent'),100);
- assert.equal(a.value('freeAfterPlans(currentPeriod())'),900);
+ assert.equal(a.value('p.foodAllocated'),200);
+ assert.equal(a.value('p.selectedCategoryIds.includes("food")'),true);
+ assert.equal(a.value('freeAfterPlans(p)'),a.value('freeAfterPlans(before)'));
+ a.run('state=migrateBackupState(saved.at(-1));normalizeState();');
+ assert.equal(a.value('currentPeriod().mandatory.housingPlan'),300);
+ assert.equal(a.value('currentPeriod().foodAllocated'),200);
 });
 
 test('backups reject an invalid housing visibility flag',()=>{

@@ -1,0 +1,54 @@
+name: Update grocery prices
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 */6 * * *'
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Refresh public product cards
+        id: collect
+        continue-on-error: true
+        run: node scripts/update-grocery-prices.mjs
+      - name: Report collection failures
+        if: steps.collect.outcome == 'failure'
+        run: echo '::warning::Prices could not be refreshed. Keeping previous check dates.'
+      - name: Save last successful prices
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add grocery-prices.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Update grocery prices [skip ci]'
+            git push
+          fi
+      - run: node build-bundle.cjs
+      - uses: actions/configure-pages@v5
+      - name: Prepare site
+        run: |
+          mkdir _site
+          cp -R assets fonts icons _site/
+          cp *.html *.js *.css *.json *.webmanifest .nojekyll _site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -16,7 +16,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.74';
+const APP_BUILD='1.4.75';
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
   const canvas=document.createElement('canvas');
@@ -252,6 +252,7 @@ let state;
 let activeScreen='home';
 let selectedPeriodKey=periodKeyForDate(new Date(),5);
 let foodPeriodKey=selectedPeriodKey;
+let observedCurrentPeriodKey='';
 let purchaseTab='required';
 let saveQueue=Promise.resolve();
 let committedState=null;
@@ -261,6 +262,23 @@ let undoing=false;
 const cloneState = value => JSON.parse(JSON.stringify(value));
 
 function currentPeriod(){const p=ensurePeriod(state,periodKeyForDate(new Date(),state.settings.salaryDay));syncPeriodAutoClosedWeeks(p);return p;}
+function refreshCurrentPeriodSelection(){
+  const key=periodKeyForDate(new Date(),state.settings.salaryDay);
+  if(key===observedCurrentPeriodKey)return false;
+  if(categoryLayer||$('#modalBackdrop')?.hidden===false)return false;
+  const previous=observedCurrentPeriodKey;
+  observedCurrentPeriodKey=key;
+  if(!previous||selectedPeriodKey===previous)selectedPeriodKey=key;
+  if(!previous||foodPeriodKey===previous)foodPeriodKey=key;
+  ensurePeriod(state,key);
+  return true;
+}
+async function refreshCurrentPeriod(){
+  refreshCurrentPeriodSelection();
+  if(syncAllAutoClosedWeeks())await commit(true,{undoable:false});else renderAll();
+  await maybeAskCarryover();
+}
+
 function selectedPeriod(){const p=ensurePeriod(state,selectedPeriodKey);syncPeriodAutoClosedWeeks(p);return p;}
 function categoryById(id){return state.categories.find(c=>c.id===id);}
 function periodSavingsDeposited(key){return roundMoney(state.savings.filter(t=>t.type==='deposit'&&savingsTransactionPeriodKey(state,t)===key).reduce((s,t)=>s+num(t.amountUsd),0));}
@@ -1021,7 +1039,7 @@ function renderSavings(){
   $('#safetyCard').innerHTML=`<button class="safe-icon" data-edit-safety aria-label="Изменить подушку безопасности">${safetyIconHtml()}</button><div><span>Подушка безопасности</span><strong>${safetyProgressText()}</strong><small>Не участвует в расчетах и доступных накоплениях</small></div><button class="mini-icon" data-edit-safety>${icon('edit',16)}</button>`;
   const rows=monthlySavingsRows(state);
   $('#monthlySavings').innerHTML=rows.length?rows.map(row=>{const net=roundMoney(row.deposited-row.withdrawn), netByn=roundMoney(row.depositedByn-row.withdrawnByn);return `<article class="monthly-row"><div><b>${periodTitle(row.period)}</b><small>${row.notes.slice(0,2).map(esc).join(' · ')||'Без комментария'}</small></div><div><span>Отложила ${formatSavingsTotal(row.deposited,row.depositedByn)}</span><span>Взяла ${formatSavingsTotal(row.withdrawn,row.withdrawnByn)}</span><strong class="${net<0||netByn<0?'negative-number':''}">${formatSavingsTotal(net,netByn)}</strong></div></article>`}).join(''):'<div class="empty-state">В этом разделе пока нет данных</div>';
-  $('#savingsHistory').innerHTML=state.savings.length?[...state.savings].sort((a,b)=>b.date.localeCompare(a.date)).map(t=>`<article class="history-row"><span class="history-icon ${t.type==='deposit'?'green':'red'}">${icon(t.type==='deposit'?'arrowDown':'arrowUp',18)}</span><div><b class="${t.type==='withdraw'?'negative-number':''}">${t.type==='deposit'?'+':'−'} ${formatSavingTx(t)}</b><small>${esc(t.note||'Без комментария')} · ${dateLabel(t.date)}${num(t.exchangeRate)>0&&txSavingCurrency(t)==='usd'?` · курс ${num(t.exchangeRate).toLocaleString('ru-RU')} BYN`:''}</small></div><button class="mini-icon" data-delete-saving="${t.id}" aria-label="Удалить">${icon('trash',17)}</button></article>`).join(''):'<div class="empty-state">История пока пустая</div>';
+  $('#savingsHistory').innerHTML=state.savings.length?[...state.savings].sort((a,b)=>b.date.localeCompare(a.date)).map(t=>`<article class="history-row"><span class="history-icon ${t.type==='deposit'?'green':'red'}">${icon(t.type==='deposit'?'arrowDown':'arrowUp',18)}</span><div><b class="${t.type==='withdraw'?'negative-number':''}">${t.type==='deposit'?'+':'−'} ${formatSavingTx(t)}</b><small>${esc(t.note||'Без комментария')} · ${dateLabel(t.date)} · бюджет ${esc(periodTitle(savingsTransactionPeriodKey(state,t)))}${num(t.exchangeRate)>0&&txSavingCurrency(t)==='usd'?` · курс ${num(t.exchangeRate).toLocaleString('ru-RU')} BYN`:''}</small></div>${t.accountTransactionId||state.account.transactions.some(entry=>entry.linkedId===`savings:${t.id}`)?`<button class="mini-icon" data-saving-period="${esc(t.id)}" aria-label="Изменить месяц перевода">${icon('edit',17)}</button>`:''}<button class="mini-icon" data-delete-saving="${t.id}" aria-label="Удалить">${icon('trash',17)}</button></article>`).join(''):'<div class="empty-state">История пока пустая</div>';
 }
 
 function renderPet(){
@@ -1348,7 +1366,46 @@ function openCategoryEditor(id){
 }
 function openNewCategory(){openModal('Новая категория',[{name:'name',label:'Название',required:true},{name:'plan',label:'Отложено в конверт, BYN',type:'money',value:0},{name:'icon',label:'Иконка',type:'select',value:'wallet',options:iconOptions},{name:'iconImage',label:'Своя иконка',type:'file',crop:true,help:'Можно загрузить свою картинку и вручную настроить кроп.'},{name:'color',label:'Цвет',type:'palette',value:'#C8E4E8',options:colorOptions}],async v=>{const id=`category-${uid()}`;const order=Math.max(0,...state.categories.map(c=>c.order))+1;state.categories.push({id,name:v.name.trim()||'Новая категория',icon:v.icon,iconImage:v.iconImage?await imageToDataUrl(v.iconImage,256,cropOptions(v,'iconImage')):'',color:v.color,kind:'monthly',order,visible:true});Object.values(state.periods).forEach(period=>{period.categoryBudgets[id]={plan:period.key===selectedPeriodKey?num(v.plan):0,spent:0}});if(num(v.plan)>0){const ids=monthCategoryIds(selectedPeriod());if(!ids.includes(id))ids.push(id);}await commit();closeModal();});}
 
-function savingsModal(type){openModal(type==='deposit'?'Перевести в накопления':'Вернуть из накоплений',[{name:'currency',label:'Валюта накоплений',type:'select',value:'usd',options:[{value:'usd',label:'USD'},{value:'byn',label:'BYN'}]},{name:'amount',label:'Сумма в выбранной валюте',type:'money',min:0,required:true},{name:'accountByn',label:type==='deposit'?'Списать с обычного счета, BYN':'Вернуть на обычный счет, BYN',type:'money',min:0,help:'Для BYN приложение возьмет ту же сумму. Для USD укажи реальную сумму обмена в BYN.'},{name:'date',label:'Дата',type:'date',value:todayISO()},{name:'note',label:'Комментарий',value:''}],async v=>{const currency=v.currency==='byn'?'byn':'usd', amount=num(v.amount), accountAmount=currency==='byn'?amount:num(v.accountByn);if(amount<=0){toast('Введи сумму');return;}if(accountAmount<=0){toast('Введи изменение обычного счета в BYN');return;}const date=v.date||todayISO(), note=v.note.trim()||`${type==='deposit'?'В накопления':'Из накоплений'} ${currency.toUpperCase()}`;const transaction={id:uid(),type,currency,amountUsd:currency==='usd'?amount:0,amountByn:currency==='byn'?amount:0,accountAmountByn:accountAmount,exchangeRate:currency==='usd'?roundMoney(accountAmount/amount):1,date,note,periodKey:accountPeriodKey(date)};const accountTransaction=recordAccountDelta(type==='deposit'?-accountAmount:accountAmount,{type:type==='deposit'?'transfer_out':'transfer_in',date,periodKey:transaction.periodKey,note,linkedId:`savings:${transaction.id}`});transaction.accountTransactionId=accountTransaction?.id||'';state.savings.push(transaction);await commit();closeModal();});}
+function savingsModal(type){
+ const period=selectedPeriod();
+ openModal(type==='deposit'?'Перевести в накопления':'Вернуть из накоплений',[
+  {name:'currency',label:'Валюта накоплений',type:'select',value:'usd',options:[{value:'usd',label:'USD'},{value:'byn',label:'BYN'}]},
+  {name:'amount',label:'Сумма в выбранной валюте',type:'money',min:0,required:true},
+  {name:'accountByn',label:type==='deposit'?'Списать с обычного счета, BYN':'Вернуть на обычный счет, BYN',type:'money',min:0,help:'Для BYN приложение возьмет ту же сумму. Для USD укажи реальную сумму обмена в BYN.'},
+  {name:'period',label:'Месяц бюджета',type:'month',required:true,value:period.key,help:'Перевод и запись в истории относятся к этому месяцу.'},
+  {name:'date',label:'Дата',type:'date',value:todayISO()},
+  {name:'note',label:'Комментарий',value:''}
+ ],async v=>{
+  const currency=v.currency==='byn'?'byn':'usd',amount=num(v.amount),accountAmount=currency==='byn'?amount:num(v.accountByn);
+  if(amount<=0){toast('Введи сумму');return;}
+  if(accountAmount<=0){toast('Введи изменение обычного счета в BYN');return;}
+  const key=v.period??period.key;
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)){toast('Выбери месяц бюджета');return;}
+  ensurePeriod(state,key);
+  const date=v.date||todayISO(),note=v.note.trim()||`${type==='deposit'?'В накопления':'Из накоплений'} ${currency.toUpperCase()}`;
+  const transaction={id:uid(),type,currency,amountUsd:currency==='usd'?amount:0,amountByn:currency==='byn'?amount:0,accountAmountByn:accountAmount,exchangeRate:currency==='usd'?roundMoney(accountAmount/amount):1,date,note,periodKey:key};
+  const accountTransaction=recordAccountDelta(type==='deposit'?-accountAmount:accountAmount,{type:type==='deposit'?'transfer_out':'transfer_in',date,periodKey:key,note,linkedId:`savings:${transaction.id}`});
+  transaction.accountTransactionId=accountTransaction.id;
+  state.savings.push(transaction);
+  await commit();closeModal();
+ });
+}
+function savingsPeriodModal(id){
+ const transaction=state.savings.find(t=>t.id===id);
+ if(!transaction)return;
+ const linked=state.account.transactions.filter(t=>t.id===transaction.accountTransactionId||t.linkedId===`savings:${id}`);
+ if(!linked.length){toast('У этой записи нет связанного перевода бюджета');return;}
+ openModal('Месяц перевода',[
+  {name:'period',label:'Месяц бюджета',type:'month',required:true,value:savingsTransactionPeriodKey(state,transaction),help:'Перенос сохраняет сумму, дату и баланс накоплений. Списание и история переходят в выбранный месяц.'}
+ ],async v=>{
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(v.period)){toast('Выбери месяц бюджета');return;}
+  ensurePeriod(state,v.period);
+  transaction.periodKey=v.period;
+  for(const entry of linked)entry.periodKey=v.period;
+  await commit();closeModal();
+ });
+}
+
 function safetyModal(){openModal('Подушка безопасности',[
   {name:'amount',label:'Сумма в сейфе, USD',type:'money',min:0,value:state.safety.amountUsd},
   {name:'accountByn',label:'Изменение обычного счета, BYN',type:'money',min:0,help:'Укажи реальные BYN перевода. Пополнение автоматически учтется в отложенном резерве этого месяца.'},
@@ -1820,6 +1877,7 @@ function bindDelegatedEvents(){
     const settingsCategory=e.target.closest('[data-settings-category]');if(settingsCategory){openCategoryEditor(settingsCategory.dataset.settingsCategory);return;}
     const navIcon=e.target.closest('[data-edit-nav-icon]');if(navIcon){navIconModal(navIcon.dataset.editNavIcon);return;}
     const accountDelete=e.target.closest('[data-delete-account-tx]');if(accountDelete){if(!confirm('Удалить операцию и отменить ее влияние на деньги?'))return;deleteAccountOperation(accountDelete.dataset.deleteAccountTx);await commit();return;}
+    const savingPeriod=e.target.closest('[data-saving-period]');if(savingPeriod){savingsPeriodModal(savingPeriod.dataset.savingPeriod);return;}
     const savingDelete=e.target.closest('[data-delete-saving]');if(savingDelete){if(!confirm('Удалить операцию и отменить перевод или обмен?'))return;deleteSavingsOperation(savingDelete.dataset.deleteSaving);await commit();return;}
     const petDelete=e.target.closest('[data-delete-pet-tx]');if(petDelete){if(!confirm('Удалить операцию и отменить ее влияние на баланс?'))return;const transaction=state.pet.transactions.find(t=>t.id===petDelete.dataset.deletePetTx);if(transaction?.needId){const need=state.pet.needs.find(item=>item.id===transaction.needId);if(need)need.completed=false;}if(transaction?.accountTransactionId)deleteAccountOperation(transaction.accountTransactionId);else if(transaction){if(transaction.type==='topup'&&num(transaction.amountByn)>petBalanceByn(state)){toast('Сначала отмени связанные траты питомца.');return;}state.pet.balanceByn=roundMoney(petBalanceByn(state)+(transaction.type==='topup'?-num(transaction.amountByn):num(transaction.amountByn)));state.pet.transactions=state.pet.transactions.filter(t=>t.id!==transaction.id)}await commit();return;}
     if(e.target.closest('[data-edit-safety]')){safetyModal();return;}
@@ -2572,12 +2630,14 @@ async function init(){
   const monthlyBalancesMigrated=normalizeState();
   const iconsCentered=await centerStoredIconImages();
   if(syncAllAutoClosedWeeks()||iconsCentered||migrated||monthlyBalancesMigrated)await saveState(state);
-  selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;ensurePeriod(state,selectedPeriodKey);
+  selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;observedCurrentPeriodKey=selectedPeriodKey;ensurePeriod(state,selectedPeriodKey);
   committedState=cloneState(state);
   bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindDiary();bindSectionManager();bindNutrition();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('home');
   registerServiceWorker();
   await maybeAskCarryover();
-  document.addEventListener('visibilitychange',async()=>{if(!document.hidden){if(syncAllAutoClosedWeeks())await commit(true,{undoable:false});else renderAll();await maybeAskCarryover();}});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
+  window.addEventListener('focus',()=>refreshCurrentPeriod());
+  setInterval(()=>{if(!document.hidden&&periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey)refreshCurrentPeriod();},60000);
 }
 function registerServiceWorker(){
   if(!('serviceWorker' in navigator))return;

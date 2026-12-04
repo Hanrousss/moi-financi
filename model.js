@@ -28,9 +28,10 @@ export const formatByn = value => `${Number(value || 0).toLocaleString('ru-RU',{
 export const formatUsd = value => `$${Number(value || 0).toLocaleString('ru-RU',{maximumFractionDigits:Number.isInteger(Number(value))?0:2})}`;
 
 export function periodKeyForDate(date = new Date(), salaryDay = 5) {
-  const anchor = new Date(date.getFullYear(), date.getMonth(), 1);
-  if (date.getDate() < salaryDay) anchor.setMonth(anchor.getMonth() - 1);
-  return `${anchor.getFullYear()}-${String(anchor.getMonth()+1).padStart(2,'0')}`;
+  const today=new Date(date.getFullYear(),date.getMonth(),date.getDate());
+  const key=toISODate(today).slice(0,7),next=shiftPeriodKey(key,1);
+  if(today>=periodStart(next,salaryDay))return next;
+  return today<periodStart(key,salaryDay)?shiftPeriodKey(key,-1):key;
 }
 export function shiftPeriodKey(key, delta) {
   const [y,m] = key.split('-').map(Number);
@@ -39,11 +40,16 @@ export function shiftPeriodKey(key, delta) {
 }
 export function periodStart(key, salaryDay=5) {
   const [y,m] = key.split('-').map(Number);
-  return new Date(y, m-1, salaryDay);
+  const payday=new Date(y,m-1,salaryDay);
+  const weekday=payday.getDay();
+  if(weekday===6)payday.setDate(payday.getDate()-1);
+  if(weekday===0)payday.setDate(payday.getDate()-2);
+  return payday;
 }
 export function periodEnd(key, salaryDay=5) {
-  const start = periodStart(key, salaryDay);
-  return new Date(start.getFullYear(), start.getMonth()+1, salaryDay-1);
+  const end=periodStart(shiftPeriodKey(key,1),salaryDay);
+  end.setDate(end.getDate()-1);
+  return end;
 }
 export function periodTitle(key) {
   const [y,m] = key.split('-').map(Number);
@@ -130,10 +136,11 @@ export function currentWeekIndex(key,date=new Date(),salaryDay=5) {
   return index >= 0 ? index : current < parseISODate(weeks[0]?.start) ? 0 : Math.max(0,weeks.length-1);
 }
 export function daysToNextSalary(date=new Date(),salaryDay=5) {
-  const today = new Date(date.getFullYear(),date.getMonth(),date.getDate());
-  let next = new Date(date.getFullYear(),date.getMonth(),salaryDay);
-  if (today.getDate()>salaryDay) next = new Date(date.getFullYear(),date.getMonth()+1,salaryDay);
-  return Math.max(0,Math.ceil((next-today)/86400000));
+  const today=new Date(date.getFullYear(),date.getMonth(),date.getDate());
+  const key=periodKeyForDate(today,salaryDay),start=periodStart(key,salaryDay);
+  if(today.getTime()===start.getTime())return 0;
+  const next=periodStart(shiftPeriodKey(key,1),salaryDay);
+  return Math.max(0,Math.round((Date.UTC(next.getFullYear(),next.getMonth(),next.getDate())-Date.UTC(today.getFullYear(),today.getMonth(),today.getDate()))/86400000));
 }
 
 const category = (id,name,icon,color,kind='monthly',order=0)=>({id,name,icon,color,kind,order,visible:true});
@@ -230,6 +237,7 @@ function alignFoodWeeks(period,salaryDay=5) {
       });
       migrated[bestIndex].plan = roundMoney(Number(migrated[bestIndex].plan||0) + Number(oldWeek.plan||0));
       migrated[bestIndex].spent = roundMoney(Number(migrated[bestIndex].spent||0) + Number(oldWeek.spent||0));
+      for(const flag of ['closed','manualClosed','planPinned'])if(oldWeek[flag])migrated[bestIndex][flag]=true;
     }
     period.foodWeeks = migrated;
     changed=true;

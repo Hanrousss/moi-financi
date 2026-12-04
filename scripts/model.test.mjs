@@ -7,7 +7,7 @@ import {
   remainingPlannedOutflows, periodSpentTotal, distributeFoodPlan, rebalanceFoodPlan, foodBudget,
   savingsBalanceByn, savingsBalanceUsd, petBalanceByn, monthlySavingsRows,
   periodSavingsDepositedByn, reconcileFreeBalance, debtRemaining,
-  periodKeyForDate, periodStart, periodEnd, makeFoodWeeks, toISODate
+  periodKeyForDate, periodStart, periodEnd, makeFoodWeeks, toISODate, daysToNextSalary
 } from '../model.js';
 
 const fresh = () => seedState(new Date(2026, 8, 15));
@@ -246,16 +246,16 @@ test('food redistributes only remaining funds by remaining days and retains manu
  assert.equal(foodBudget(p).spent,286.35);
  assert.equal(p.foodWeeks[0].plan,128.35);
  assert.equal(p.foodWeeks[1].plan,158);
- assert.equal(p.foodWeeks[2].plan,151.08);
- assert.equal(p.foodWeeks[3].plan,211.50);
- assert.equal(p.foodWeeks[4].plan,151.07);
+ assert.equal(p.foodWeeks[2].plan,160.52);
+ assert.equal(p.foodWeeks[3].plan,224.72);
+ assert.equal(p.foodWeeks[4].plan,128.41);
  p.foodWeeks[3].plan=200;p.foodWeeks[3].planPinned=true;
  rebalanceFoodPlan(p,date);
  p.foodWeeks[0].spent=100;
  rebalanceFoodPlan(p,date);
  assert.equal(p.foodWeeks[3].plan,200);
- assert.equal(p.foodWeeks[2].plan,171);
- assert.equal(p.foodWeeks[4].plan,171);
+ assert.equal(p.foodWeeks[2].plan,190);
+ assert.equal(p.foodWeeks[4].plan,152);
  assert.equal(foodBudget(p).plan,800);
  assert.equal(foodBudget(p).spent,258);
  const before=structuredClone(p.foodWeeks);rebalanceFoodPlan(p,date);
@@ -269,4 +269,43 @@ test('food redistribution handles completed periods, tiny remainders and overspe
  rebalanceFoodPlan(p,new Date(2026,10,18));assert.equal(p.foodAllocated,0.03);
  assert.equal(foodBudget(p).plan,10);assert.equal(foodBudget(p).spent,10);
  rebalanceFoodPlan(p,new Date(2027,0,1));assert.equal(foodBudget(p).plan,10);
+});
+
+test('weekend salary starts the new period on Friday and updates the countdown',()=>{
+ for(const [key,start,end] of [['2026-12','2026-12-04','2027-01-04'],['2026-07','2026-07-03','2026-08-04'],['2027-06','2027-06-04','2027-07-04']]){
+  assert.equal(toISODate(periodStart(key,5)),start);
+  assert.equal(toISODate(periodEnd(key,5)),end);
+  assert.equal(periodKeyForDate(new Date(start+'T12:00:00'),5),key);
+  const yesterday=new Date(start+'T12:00:00');yesterday.setDate(yesterday.getDate()-1);
+  assert.notEqual(periodKeyForDate(yesterday,5),key);
+  assert.equal(daysToNextSalary(yesterday,5),1);
+  assert.equal(daysToNextSalary(new Date(start+'T12:00:00'),5),0);
+ }
+ assert.equal(periodKeyForDate(new Date(2026,11,4,0),5),'2026-12');
+ assert.equal(periodKeyForDate(new Date(2026,11,5,12),5),'2026-12');
+ assert.equal(daysToNextSalary(new Date(2026,11,5,12),5),31);
+ assert.equal(toISODate(periodStart('2026-11',1)),'2026-10-30');
+ assert.equal(periodKeyForDate(new Date(2026,9,30,12),1),'2026-11');
+});
+test('adjusted salary periods and weeks have no gaps or overlap at month and year boundaries',()=>{
+ for(let year=2024;year<=2032;year++)for(let month=1;month<=12;month++)for(const salaryDay of [1,5,28]){
+  const key=`${year}-${String(month).padStart(2,'0')}`;
+  const start=periodStart(key,salaryDay),end=periodEnd(key,salaryDay),after=new Date(end);after.setDate(after.getDate()+1);
+  assert.ok(start<=end);
+  assert.equal(periodKeyForDate(start,salaryDay),key);
+  assert.equal(periodKeyForDate(end,salaryDay),key);
+  assert.notEqual(periodKeyForDate(after,salaryDay),key);
+  assert.ok(![0,6].includes(start.getDay()));
+  const weeks=makeFoodWeeks(key,[],salaryDay);
+  assert.equal(weeks[0].start,toISODate(start));assert.equal(weeks.at(-1).end,toISODate(end));
+  for(let i=1;i<weeks.length;i++){const next=new Date(weeks[i-1].end+'T12:00:00');next.setDate(next.getDate()+1);assert.equal(weeks[i].start,toISODate(next));}
+ }
+});
+test('aligning old salary weeks preserves actuals and manual flags',()=>{
+ const state=fresh(),p=ensurePeriod(state,'2026-12');
+ p.foodWeeks[0].start='2026-12-05';p.foodWeeks[0].plan=123.45;p.foodWeeks[0].spent=23.45;
+ p.foodWeeks[0].closed=true;p.foodWeeks[0].manualClosed=true;p.foodWeeks[0].planPinned=true;
+ const before=foodBudget(p);ensurePeriod(state,p.key);
+ assert.deepEqual(foodBudget(p),before);assert.equal(p.foodWeeks[0].start,'2026-12-04');
+ assert.ok(p.foodWeeks[0].closed&&p.foodWeeks[0].manualClosed&&p.foodWeeks[0].planPinned);
 });

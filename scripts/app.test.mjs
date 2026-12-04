@@ -7,14 +7,14 @@ import { webcrypto } from 'node:crypto';
 // Exercise the same bundle loaded by index.html, with only the browser UI and
 // persistence replaced. Modal callbacks and calculation code remain real.
 const bundle = fs.readFileSync(new URL('../app.bundle.js', import.meta.url), 'utf8');
-function app() {
+function app(now=[2026, 9, 15, 12]) {
   class TestDate extends Date {
-    constructor(...args) { super(...(args.length ? args : [2026, 9, 15, 12])); }
+    constructor(...args) { super(...(args.length ? args : now)); }
   }
   const context = vm.createContext({ Date: TestDate, crypto: webcrypto, structuredClone, console, setTimeout, clearTimeout });
   vm.runInContext(bundle.replace(/\ninit\(\)[\s\S]*$/, ''), context);
   vm.runInContext(`
-    state=seedState(new Date()); selectedPeriodKey='2026-10'; foodPeriodKey=selectedPeriodKey;
+    state=seedState(new Date()); selectedPeriodKey=currentPeriod().key; foodPeriodKey=selectedPeriodKey;
     committedState=cloneState(state);
     globalThis.messages=[]; globalThis.saved=[];
     saveState=async value=>{saved.push(cloneState(value));};
@@ -22,6 +22,7 @@ function app() {
     openModal=(title,fields,submit,options={})=>{globalThis.modal={title,fields,submit,options};};
   `, context);
   return {
+    setNow: value => { now=value; },
     run: code => vm.runInContext(code, context),
     value: code => JSON.parse(vm.runInContext(`JSON.stringify(${code})`, context)),
     context
@@ -989,4 +990,97 @@ test('main balance cannot exceed the period balance across mixed allocations and
   assert.equal(a.value('freeAfterPlans(currentPeriod())'),expected);
   assert.ok(a.value('freeAfterPlans(currentPeriod())')<=a.value('accountBalanceAfterSpending(state,currentPeriod())'));
  }
+});
+
+test('December budget opens on the Friday salary date and savings debit that same month',async()=>{
+ const a=app([2026,11,4,12]);
+ assert.equal(a.value('selectedPeriodKey'),'2026-12');
+ assert.equal(a.value('currentPeriod().key'),'2026-12');
+ a.run("currentPeriod().salary=2000;ensurePeriod(state,'2026-11').salary=3000;savingsModal('deposit');");
+ assert.equal(a.value("modal.fields.find(f=>f.name==='period').value"),'2026-12');
+ await a.run("modal.submit({currency:'byn',amount:1000,accountByn:0,period:'2026-12',date:'2026-12-04',note:''});");
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),1000);
+ assert.equal(a.value("freeAfterPlans(state.periods['2026-11'])"),3000);
+ assert.equal(a.value('state.savings[0].periodKey'),'2026-12');
+ assert.equal(a.value('state.account.transactions[0].periodKey'),'2026-12');
+ assert.equal(a.value('state.account.transactions[0].deltaByn'),-1000);
+ assert.equal(a.value('savingsBalanceByn(state)'),1000);
+ a.run('state=migrateBackupState(saved.at(-1));normalizeState();');
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),1000);
+ a.run('deleteSavingsOperation(state.savings[0].id);');
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),2000);
+});
+test('a savings form keeps its explicitly selected budget when the date belongs to another period',async()=>{
+ const a=app([2026,11,4,12]);
+ a.run("selectedPeriodKey='2026-11';state.periods['2026-11'].salary=1500;currentPeriod().salary=2000;savingsModal('deposit');");
+ assert.equal(a.value("modal.fields.find(f=>f.name==='period').value"),'2026-11');
+ await a.run("modal.submit({currency:'usd',amount:100,accountByn:300,period:'2026-11',date:'2026-12-04',note:''});");
+ assert.equal(a.value("freeAfterPlans(state.periods['2026-11'])"),1200);
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),2000);
+});
+test('the existing 1000 transfer can move from November to December once with its history',async()=>{
+ const a=app([2026,11,4,12]);
+ a.run("currentPeriod().salary=2000;state.periods['2026-11'].salary=1500;savingsModal('deposit');");
+ await a.run("modal.submit({currency:'byn',amount:1000,accountByn:0,period:'2026-11',date:'2026-12-04',note:'Existing transfer'});");
+ a.run('const original=cloneState(state.savings[0]);savingsPeriodModal(original.id);');
+ await a.run("modal.submit({period:'2026-12'});");
+ assert.equal(a.value("freeAfterPlans(state.periods['2026-11'])"),1500);
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),1000);
+ assert.equal(a.value('savingsBalanceByn(state)'),1000);
+ assert.equal(a.value('state.account.transactions.length'),1);
+ assert.equal(a.value('state.savings.length'),1);
+ assert.equal(a.value('state.savings[0].id'),a.value('original.id'));
+ assert.equal(a.value('state.savings[0].date'),'2026-12-04');
+ a.run('state=migrateBackupState(saved.at(-1));normalizeState();savingsPeriodModal(state.savings[0].id);');
+ await a.run("modal.submit({period:'2026-12'});");
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),1000);
+ a.run('deleteSavingsOperation(state.savings[0].id);');
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),2000);
+ assert.equal(a.value("freeAfterPlans(state.periods['2026-11'])"),1500);
+});
+test('resuming across Friday payday switches the current month while preserving a historical selection',()=>{
+ const a=app([2026,11,3,23,59]);
+ a.run("observedCurrentPeriodKey='2026-11';document={querySelector:()=>({hidden:true})};");
+ a.setNow([2026,11,4,0,1]);
+ assert.equal(a.run('refreshCurrentPeriodSelection()'),true);
+ assert.equal(a.value('selectedPeriodKey'),'2026-12');assert.equal(a.value('foodPeriodKey'),'2026-12');
+ assert.equal(a.run('refreshCurrentPeriodSelection()'),false);
+ const b=app([2026,11,3,23,59]);
+ b.run("observedCurrentPeriodKey='2026-11';selectedPeriodKey='2026-10';foodPeriodKey='2026-10';document={querySelector:()=>({hidden:true})};");
+ b.setNow([2026,11,4,0,1]);b.run('refreshCurrentPeriodSelection();');
+ assert.equal(b.value('selectedPeriodKey'),'2026-10');assert.equal(b.value('foodPeriodKey'),'2026-10');
+});
+test('payday refresh waits for an open form before changing the displayed period',()=>{
+ const a=app([2026,11,3,12]);
+ a.run("observedCurrentPeriodKey='2026-11';document={querySelector:()=>({hidden:false})};");
+ a.setNow([2026,11,4,12]);assert.equal(a.run('refreshCurrentPeriodSelection()'),false);
+ assert.equal(a.value('selectedPeriodKey'),'2026-11');
+ a.run('document.querySelector=()=>({hidden:true});');assert.equal(a.run('refreshCurrentPeriodSelection()'),true);
+ assert.equal(a.value('selectedPeriodKey'),'2026-12');
+});
+
+test('December transfer appears in the receipt history and savings history with its budget label',async()=>{
+ const a=app([2026,11,4,12]);a.run("currentPeriod().salary=2000;savingsModal('deposit');");
+ await a.run("modal.submit({currency:'byn',amount:1000,accountByn:0,period:'2026-12',date:'2026-12-04',note:''});");
+ a.run("globalThis.nodes=new Map();document={querySelectorAll:()=>[],querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{textContent:'',innerHTML:'',style:{},classList:{toggle(){},remove(){}},querySelector(){return {dataset:{}};}});return nodes.get(selector);}};renderMonth();renderSavings();");
+ assert.match(a.value("nodes.get('#accountHistory').innerHTML"),/В накопления BYN/);
+ assert.match(a.value("nodes.get('#savingsHistory').innerHTML"),/бюджет Декабрь 2026/);
+ assert.match(a.value("nodes.get('#savingsHistory').innerHTML"),/Изменить месяц перевода/);
+ a.run("selectedPeriodKey='2026-11';renderMonth();");
+ assert.doesNotMatch(a.value("nodes.get('#accountHistory').innerHTML"),/В накопления BYN/);
+});
+test('invalid transfer periods leave both histories intact and moving a withdrawal preserves totals',async()=>{
+ const a=app([2026,11,4,12]);a.run("currentPeriod().salary=2000;savingsModal('deposit');const before=cloneState(state);");
+ await a.run("modal.submit({currency:'byn',amount:1000,accountByn:0,period:'2026-13',date:'2026-12-04',note:''});");
+ assert.deepEqual(a.value('state'),a.value('before'));
+ await a.run("modal.submit({currency:'byn',amount:1000,accountByn:0,period:'2026-12',date:'2026-12-04',note:''});");
+ a.run("savingsModal('withdraw');");await a.run("modal.submit({currency:'byn',amount:200,accountByn:0,period:'2026-11',date:'2026-12-04',note:''});");
+ assert.equal(a.value('savingsBalanceByn(state)'),800);
+ a.run('savingsPeriodModal(state.savings.at(-1).id);const withdrawalBefore=cloneState(state);');
+ await a.run("modal.submit({period:'invalid'});");assert.deepEqual(a.value('state'),a.value('withdrawalBefore'));
+ await a.run("modal.submit({period:'2026-12'});");
+ assert.equal(a.value('savingsBalanceByn(state)'),800);
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),1200);
+ assert.equal(a.value("freeAfterPlans(state.periods['2026-11'])"),0);
+ assert.equal(a.value('state.account.transactions.length'),2);
 });

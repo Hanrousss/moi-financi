@@ -1176,3 +1176,31 @@ test('backups reject an invalid housing visibility flag',()=>{
  const a=app();a.run("const bad=cloneState(state);bad.periods['2026-10'].housingHidden='false';");
  assert.throws(()=>a.run('migrateBackupState(bad)'));
 });
+
+test('nutrition planning modal saves meals and shopping without changing financial data',async()=>{
+ const a=app();a.run(`normalizeState();const data=nutritionData(),r=data.recipes.find(r=>r.libraryKey==='d9');nutritionSelectedWeek='2026-12-07';const finance=JSON.stringify({periods:state.periods,account:state.account,savings:state.savings});globalThis.document={querySelector:()=>({insertAdjacentHTML(){}})};nutritionPlanEditor(r.id);`);
+ await a.run("modal.submit({day:'0',meal:'dinner',servings:2,replace:false})");
+ assert.equal(a.value("nutritionData().weeks['2026-12-07'].days[0].dinner.servings"),2);assert.equal(a.value('nutritionView'),'shopping');
+ assert.equal(a.value('JSON.stringify({periods:state.periods,account:state.account,savings:state.savings})'),a.value('finance'));
+ assert.equal(a.value("migrateBackupState(cloneState(saved.at(-1))).life.nutrition.weeks['2026-12-07'].days[0].dinner.servings"),2);
+ const count=a.value('saved.length');await a.run("modal.submit({day:'0',meal:'dinner',servings:3,replace:false})");assert.equal(a.value('saved.length'),count);assert.match(a.value('messages.at(-1)'),/Разреши замену/);
+});
+test('nutrition preferences modal restores a hidden recipe and persists likes through backups',async()=>{
+ const a=app();a.run(`normalizeState();const data=nutritionData(),r=data.recipes[0];nutritionSetPreference(data,r.id,'hidden');nutritionPreferencesEditor();`);
+ await a.run("modal.submit({taste0:'liked'})");assert.equal(a.value('nutritionRecipePreference(nutritionData(),r)'),'liked');
+ assert.equal(a.value('migrateBackupState(cloneState(saved.at(-1))).life.nutrition.recipePreferences[r.id]'),'liked');
+});
+test('substitution modal requires a cooking review and saves a separate variant',async()=>{
+ const a=app();a.run(`normalizeState();const data=nutritionData(),r=data.recipes.find(r=>r.libraryKey==='d9'),before=cloneState(r),count=data.recipes.length;globalThis.nodes={};globalThis.document={querySelector:s=>nodes[s]??=( {insertAdjacentHTML(){},value:'',innerHTML:'',textContent:''})};formValues=()=>({ingredient:'1',product:'starter-product-cheese',quantity:50});nutritionSubstitutionEditor(r.id);`);
+ await a.run("modal.submit({ingredient:'1',product:'starter-product-cheese',quantity:50,minutes:25,instructions:'Сварить макароны и приготовить грибы с сырным соусом.',checked:false})");assert.equal(a.value('data.recipes.length'),a.value('count'));
+ await a.run("modal.submit({ingredient:'1',product:'starter-product-cheese',quantity:50,minutes:25,instructions:'Сварить макароны и приготовить грибы с сырным соусом.',checked:true})");
+ assert.equal(a.value('data.recipes.length'),a.value('count')+1);assert.deepEqual(a.value('r'),a.value('before'));assert.equal(a.value('data.recipes.at(-1).libraryKey==null'),true);
+ assert.equal(a.value('modal.title'),'Запланировать блюдо');assert.equal(a.value('data.recipes.at(-1).ingredients.find(i=>i.productId==="starter-product-cheese").quantity'),70);
+});
+test('shared prep modal plans three meals and keeps base preparation separate from finished dishes',async()=>{
+ const a=app();a.run(`normalizeState();const data=nutritionData();nutritionSelectedWeek='2026-12-07';globalThis.nodes={};globalThis.document={querySelector:s=>nodes[s]??=({insertAdjacentHTML(){},innerHTML:'',textContent:''})};formValues=()=>Object.fromEntries(modal.fields.map(f=>[f.name,f.value]));nutritionPrepPlanEditor('mushrooms');`);
+ await a.run("modal.submit({day:'0',servings:2,dish0:true,dish1:true,dish2:true,replace:false})");
+ assert.equal(a.value('nutritionView'),'prep');assert.equal(a.value("nutritionSharedPrep(data,data.weeks['2026-12-07'])[0].quantity"),900);
+ assert.deepEqual(a.value("data.weeks['2026-12-07'].prepared"),[]);
+ assert.equal(a.value('validateNutrition(migrateBackupState(cloneState(saved.at(-1))).life.nutrition)'),true);
+});

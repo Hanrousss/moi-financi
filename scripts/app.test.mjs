@@ -11,7 +11,7 @@ function app(now=[2026, 9, 15, 12]) {
   class TestDate extends Date {
     constructor(...args) { super(...(args.length ? args : now)); }
   }
-  const context = vm.createContext({ Date: TestDate, crypto: webcrypto, structuredClone, console, setTimeout, clearTimeout });
+  const context = vm.createContext({ Date: TestDate, crypto: webcrypto, structuredClone, console, setTimeout, clearTimeout, URL, AbortSignal });
   vm.runInContext(bundle.replace(/\ninit\(\)[\s\S]*$/, ''), context);
   vm.runInContext(`
     state=seedState(new Date()); selectedPeriodKey=currentPeriod().key; foodPeriodKey=selectedPeriodKey;
@@ -1203,4 +1203,19 @@ test('shared prep modal plans three meals and keeps base preparation separate fr
  assert.equal(a.value('nutritionView'),'prep');assert.equal(a.value("nutritionSharedPrep(data,data.weeks['2026-12-07'])[0].quantity"),900);
  assert.deepEqual(a.value("data.weeks['2026-12-07'].prepared"),[]);
  assert.equal(a.value('validateNutrition(migrateBackupState(cloneState(saved.at(-1))).life.nutrition)'),true);
+});
+
+test('grocery settings and local offers persist without changing financial envelopes',async()=>{
+ const a=app();const financial=a.value('state.periods');
+ a.run(`groceryRefresh=async()=>{};grocerySettingsEditor();`);
+ await a.run(`modal.submit({store:'compare',address:'Тестовый адрес',greenCard:true})`);
+ assert.equal(a.value('nutritionData().grocery.store'),'compare');assert.deepEqual(a.value('state.periods'),financial);
+ a.run(`state=cloneState(saved.at(-1));`);assert.equal(a.value('nutritionData().grocery.address'),'Тестовый адрес');
+});
+test('grocery refresh keeps existing offers on network failure and applies valid feed atomically',async()=>{
+ const a=app();const prices=fs.readFileSync(new URL('../grocery-prices.json',import.meta.url),'utf8');
+ a.run(`globalThis.fetch=async()=>({ok:true,json:async()=>(${prices})});`);
+ await a.run('groceryRefresh()');const before=a.value('nutritionData().products');assert.ok(before.some(p=>p.marketOffers));
+ a.run(`fetch=async()=>{throw new Error('offline');};`);await a.run('groceryRefresh()');assert.deepEqual(a.value('nutritionData().products'),before);
+ a.run(`fetch=async()=>({ok:true,json:async()=>({version:1,offers:[{store:'green',byn:-10}]})});`);await a.run('groceryRefresh()');assert.deepEqual(a.value('nutritionData().products'),before);
 });

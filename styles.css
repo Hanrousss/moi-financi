@@ -794,3 +794,9 @@ body:has(#home.active) .receipt-period #monthTitle{width:auto;height:auto;min-he
 /* Compact dish previews in the meal picker. */
 .nutrition-picker-modal .nutrition-choice>b{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .nutrition-picker-modal .nutrition-choice>.cookbook-sketch{grid-row:1 / span 3}
+
+.category-picker-row{display:flex;align-items:center;gap:10px;min-width:0}
+.category-picker-row>.toggle-field{flex:1;min-width:0}
+.category-picker-row>.mini-icon{flex:0 0 36px;color:var(--muted)}
+.allocation-recommendation{display:block;max-width:100%;margin-top:5px;padding:0;border:0;background:none;color:var(--muted);font:10px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;white-space:normal;text-align:right;text-decoration:underline;text-underline-offset:2px}
+.category-budget-field>.allocation-recommendation{text-align:left}

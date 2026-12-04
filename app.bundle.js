@@ -454,13 +454,13 @@ function validateState(v){
 // Nutrition planning is deliberately separate from financial envelopes.
 const NUTRIENTS=['kcal','protein','fat','carbs'];
 const NUTRITION_MEALS={breakfast:'Завтрак',lunch:'Обед',dinner:'Ужин',snack:'Перекус',drink:'Напитки'};
-function createNutrition(){return {version:1,profile:{targets:{kcal:null,protein:null,fat:null,carbs:null},budget:null,people:1,allergies:'',preferences:'',shop:'',prepMinutes:null},products:[],recipes:[],weeks:{}};}
+function createNutrition(){return {version:1,profile:{targets:{kcal:null,protein:null,fat:null,carbs:null},budget:null,people:1,allergies:'',preferences:'',shop:'',prepMinutes:null},products:[],recipes:[],weeks:{},recipePreferences:{}};}
 function nutritionWeekKey(date=new Date()){
  const d=typeof date==='string'?new Date(date+'T12:00:00'):new Date(date);d.setHours(12,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));
  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
 function nutritionDate(key,offset=0){const d=new Date(key+'T12:00:00');d.setDate(d.getDate()+offset);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
-function createNutritionWeek(){return {days:Array.from({length:7},()=>({breakfast:null,lunch:null,dinner:null,extras:[]})),pantry:{},bought:[],prepared:[]};}
+function createNutritionWeek(){return {days:Array.from({length:7},()=>({breakfast:null,lunch:null,dinner:null,extras:[]})),pantry:{},bought:[],prepared:[],preparedBases:[]};}
 function nutritionEntries(week){return week.days.flatMap(day=>[day.breakfast,day.lunch,day.dinner,...day.extras].filter(Boolean));}
 function nutritionRound(value){return Math.round((value+Number.EPSILON)*100)/100;}
 function nutritionRecipeTotals(data,recipe,servings=1){
@@ -508,9 +508,11 @@ function validateNutrition(value){
  if(!value.products.every(p=>text(p.name)&&['g','ml'].includes(p.unit)&&object(p.nutrition)&&NUTRIENTS.every(k=>nullable(p.nutrition[k]))&&(p.price===null||object(p.price)&&positive(p.price.quantity)&&(p.price.purchaseStep==null||positive(p.price.purchaseStep))&&nullable(p.price.byn)&&['estimate','reference','confirmed'].includes(p.price.status)&&text(p.price.date)&&text(p.price.source))&&(p.note==null||text(p.note))))return false;
  const productIds=new Set(value.products.map(p=>p.id)),recipeIds=new Set(value.recipes.map(r=>r.id));
  if(!value.recipes.every(r=>text(r.title)&&Object.hasOwn(NUTRITION_MEALS,r.meal)&&positive(r.portions)&&Array.isArray(r.ingredients)&&r.ingredients.length<=200&&r.ingredients.every(i=>object(i)&&productIds.has(i.productId)&&positive(i.quantity))&&text(r.instructions)&&text(r.notes)&&nullable(r.minutes)&&typeof r.draft==='boolean'))return false;
+ if(value.recipePreferences!=null&&(!object(value.recipePreferences)||Object.keys(value.recipePreferences).length>2000||!Object.entries(value.recipePreferences).every(([key,v])=>id(key)&&['liked','complex','hidden'].includes(v))))return false;
+ if(value.recipes.some(r=>r.activeMinutes!=null&&!finite(r.activeMinutes)||r.prepBaseId!=null&&!NUTRITION_PREP_BASES.some(b=>b.id===r.prepBaseId)||r.sourceRecipeId!=null&&!id(r.sourceRecipeId)))return false;
  const entry=x=>x===null||object(x)&&recipeIds.has(x.recipeId)&&positive(x.servings);
  if(Object.keys(value.weeks).length>1000)return false;
- return Object.entries(value.weeks).every(([key,w])=>date(key)&&nutritionWeekKey(key)===key&&object(w)&&Array.isArray(w.days)&&w.days.length===7&&w.days.every(d=>object(d)&&['breakfast','lunch','dinner'].every(k=>entry(d[k]))&&Array.isArray(d.extras)&&d.extras.length<=30&&d.extras.every(x=>x!==null&&entry(x)))&&object(w.pantry)&&Object.entries(w.pantry).every(([id,n])=>productIds.has(id)&&finite(n))&&Array.isArray(w.bought)&&w.bought.every(id=>productIds.has(id))&&Array.isArray(w.prepared)&&w.prepared.every(id=>recipeIds.has(id)));
+ return Object.entries(value.weeks).every(([key,w])=>date(key)&&nutritionWeekKey(key)===key&&object(w)&&Array.isArray(w.days)&&w.days.length===7&&w.days.every(d=>object(d)&&['breakfast','lunch','dinner'].every(k=>entry(d[k]))&&Array.isArray(d.extras)&&d.extras.length<=30&&d.extras.every(x=>x!==null&&entry(x)))&&object(w.pantry)&&Object.entries(w.pantry).every(([id,n])=>productIds.has(id)&&finite(n))&&Array.isArray(w.bought)&&w.bought.every(id=>productIds.has(id))&&(w.preparedBases==null||Array.isArray(w.preparedBases)&&w.preparedBases.every(id=>NUTRITION_PREP_BASES.some(b=>b.id===id)))&&Array.isArray(w.prepared)&&w.prepared.every(id=>recipeIds.has(id)));
 }
 
 function nutritionDayStatus(data,day){
@@ -564,10 +566,10 @@ function nutritionRecommendations(data,week,dayIndex,meal,extraIndex=null){
  const day=week.days[dayIndex],targets=data.profile.targets,base=nutritionReplaceMeal(day,meal,extraIndex,null);
  if(meal==='extra')base.extras=base.extras.filter(Boolean);
  const leftovers=nutritionRecentLeftovers(data,week,dayIndex,meal,extraIndex),baseRecipeTotals=new Map(data.recipes.map(r=>[r.id,nutritionRecipeTotals(data,r)]));
- const options=data.recipes.filter(r=>meal==='extra'?['snack','drink'].includes(r.meal):r.meal===meal);
+ const options=data.recipes.filter(r=>nutritionRecipeAllowed(data,r)&&(meal==='extra'?['snack','drink'].includes(r.meal):r.meal===meal));
  const empty=['breakfast','lunch','dinner'].filter(key=>key!==meal&&!base[key]);
  const multipliers=[.5,.75,1,1.25,1.5,2];
- const completionOptions=empty.map(key=>data.recipes.filter(r=>r.meal===key&&NUTRIENTS.every(k=>baseRecipeTotals.get(r.id)[k]!=null)).slice(0,8).flatMap(r=>multipliers.map(servings=>({recipeId:r.id,servings,meal:key}))));
+ const completionOptions=empty.map(key=>data.recipes.filter(r=>r.meal===key&&nutritionRecipeAllowed(data,r)&&NUTRIENTS.every(k=>baseRecipeTotals.get(r.id)[k]!=null)).slice(0,8).flatMap(r=>multipliers.map(servings=>({recipeId:r.id,servings,meal:key}))));
  const completions=[];
  function combine(index,items){if(index===empty.length){completions.push(items);return;}for(const entry of completionOptions[index])combine(index+1,[...items,entry]);}
  if(empty.length<=2)combine(0,[]);if(!completions.length)completions.push([]);
@@ -588,7 +590,8 @@ function nutritionRecommendations(data,week,dayIndex,meal,extraIndex=null){
     const totals={};for(const k of Object.keys(other))totals[k]=other[k]==null||unit[k]==null?null:nutritionRound(other[k]+unit[k]*servings);
     const complete=empty.length===completion.length;
     const feasible=complete&&NUTRIENTS.every(k=>totals[k]!=null)&&targets.kcal>0&&targets.protein>0&&Math.abs(nutritionRound(totals.kcal-targets.kcal))<=100&&totals.protein>=targets.protein;
-    const score=nutritionGoalScore(totals,targets)+Math.abs(servings-1)*.15;
+    const taste=nutritionRecipePreference(data,recipe);
+    const score=nutritionGoalScore(totals,targets)+Math.abs(servings-1)*.15+(taste==='complex'?3:taste==='liked'?-1:0);
     if(!best||Number(feasible)>Number(best.feasible)||feasible===best.feasible&&score<best.score)best={servings,totals,completion,feasible,score};
    }
   }
@@ -598,6 +601,539 @@ function nutritionRecommendations(data,week,dayIndex,meal,extraIndex=null){
   const reuseScore=reuse.reduce((n,l)=>n+(l.used>=10?Math.min(1,l.used/l.quantity)*( /фарш|мяс|куриц|говяд|индей|рыб|творог|сыр|гриб/i.test(l.product?.name||'')?3:1):0),0);
   return {recipe,...best,reuse,reuseScore};
  }).sort((a,b)=>Number(b.feasible)-Number(a.feasible)||(a.score-Math.min(1.5,a.reuseScore*.5))-(b.score-Math.min(1.5,b.reuseScore*.5))||a.recipe.title.localeCompare(b.recipe.title,'ru'));
+}
+
+function nutritionActiveMinutes(recipe){
+ if(Number.isFinite(recipe.activeMinutes)&&recipe.activeMinutes>=0)return recipe.activeMinutes;
+ const match=(recipe.notes||'').match(/Работа руками\s*[—–-]\s*(?:около\s*)?(\d+(?:[.,]\d+)?)\s*мин/i);
+ return match?Number(match[1].replace(',','.')):recipe.minutes??null;
+}
+function nutritionRecipePreference(data,recipe){return data.recipePreferences?.[recipe.id]??data.recipePreferences?.[recipe.sourceRecipeId]??'';}
+function nutritionSetPreference(data,recipeId,value){
+ if(!data.recipes.some(r=>r.id===recipeId)||!['','liked','complex','hidden'].includes(value))throw new Error('Неизвестное блюдо или предпочтение');
+ data.recipePreferences??={};if(value)data.recipePreferences[recipeId]=value;else delete data.recipePreferences[recipeId];
+}
+const NUTRITION_PRODUCT_ALIASES={картошка:'картоф',картошки:'картоф',картофель:'картоф',грибы:'шампин',грибами:'шампин',грибов:'шампин',шампиньоны:'шампин',яйца:'яйц',яйцо:'яйц',яиц:'яйц',курица:'курин',курицу:'курин',ветчина:'ветчин',сыр:'сыр',рис:'рис',макароны:'макарон',паста:'макарон',творог:'творог',овсянка:'овсян',молоко:'молок'};
+function nutritionSearchText(value){return String(value||'').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();}
+function nutritionTerms(value){return String(value||'').split(/[,;\s]+/).map(nutritionSearchText).filter(v=>v.length>1&&!['есть','дома','меня','хочу','что','без','люблю','нет'].includes(v));}
+function nutritionProductMatches(product,term){const normalized=nutritionSearchText(term),needle=NUTRITION_PRODUCT_ALIASES[normalized]||normalized;return nutritionSearchText(product?.name).includes(needle);}
+function nutritionRecipeAllowed(data,recipe){
+ if(nutritionRecipePreference(data,recipe)==='hidden')return false;
+ const exclusions=nutritionTerms(data.profile.allergies);
+ return !recipe.ingredients.some(i=>exclusions.some(term=>nutritionProductMatches(data.products.find(p=>p.id===i.productId),term)));
+}
+function nutritionFindRecipes(data,week,{products='',maxActiveMinutes=null,meal='',limit=3}={}){
+ const terms=nutritionTerms(products),stock=new Set(Object.entries(week?.pantry||{}).filter(([,n])=>n>0).map(([id])=>id));
+ return data.recipes.filter(r=>nutritionRecipeAllowed(data,r)&&(!meal||r.meal===meal)).flatMap(recipe=>{
+  const active=nutritionActiveMinutes(recipe);
+  if(maxActiveMinutes!=null&&(active==null||active>maxActiveMinutes))return [];
+  const ingredients=recipe.ingredients.map(i=>({...i,product:data.products.find(p=>p.id===i.productId)}));
+  const matches=ingredients.filter(i=>terms.length?terms.some(term=>nutritionProductMatches(i.product,term)):stock.has(i.productId));
+  if(terms.length&&!matches.length)return [];
+  const preference=nutritionRecipePreference(data,recipe),liked=preference==='liked'?3:preference==='complex'?-4:0;
+  const favorites=nutritionTerms(data.profile.preferences),taste=ingredients.filter(i=>favorites.some(term=>nutritionProductMatches(i.product,term))).length;
+  const score=matches.length*10+liked+taste*.5-(active??120)/100;
+  return [{recipe,active,matches,other:ingredients.filter(i=>!matches.includes(i)),score}];
+ }).sort((a,b)=>b.score-a.score||a.recipe.title.localeCompare(b.recipe.title,'ru')).slice(0,Math.max(1,Math.min(50,limit)));
+}
+// Plan all requested meals atomically. Occupied slots need an explicit replacement choice.
+function nutritionPlanMeals(data,weekKey,requests,{replace=false,newRecipes=[]}={}){
+ if(nutritionWeekKey(weekKey)!==weekKey||!Array.isArray(requests)||!requests.length||requests.length>21)return {ok:false,error:'Проверь неделю и список блюд'};
+ const recipes=[...data.recipes,...newRecipes],known=new Map(recipes.map(r=>[r.id,r]));
+ if(new Set(recipes.map(r=>r.id)).size!==recipes.length)return {ok:false,error:'Такой вариант блюда уже существует'};
+ const before=data.weeks[weekKey]||createNutritionWeek(),next=structuredClone(before),conflicts=[],slots=new Set();
+ for(const item of requests){
+  const {dayIndex,meal,recipeId,servings,extraIndex=null}=item;
+  if(!Number.isInteger(dayIndex)||dayIndex<0||dayIndex>6||!['breakfast','lunch','dinner','extra'].includes(meal)||!known.has(recipeId)||!Number.isFinite(servings)||servings<=0)return {ok:false,error:'Проверь день, блюдо и число порций'};
+  const day=next.days[dayIndex],entry={recipeId,servings};
+  if(meal==='extra'){
+   if(extraIndex!=null){if(!Number.isInteger(extraIndex)||extraIndex<0||extraIndex>=day.extras.length)return {ok:false,error:'Дополнительное блюдо не найдено'};const slot=dayIndex+':extra:'+extraIndex;if(slots.has(slot))return {ok:false,error:'Выбрана одна и та же дополнительная позиция'};slots.add(slot);conflicts.push({dayIndex,meal,extraIndex});day.extras[extraIndex]=entry;}
+   else{if(day.extras.length>=30)return {ok:false,error:'В этом дне уже 30 дополнительных позиций'};day.extras.push(entry);}
+  }else{
+   const slot=dayIndex+':'+meal;
+   if(slots.has(slot))return {ok:false,error:'Для одного приёма пищи выбрано несколько блюд'};
+   slots.add(slot);
+   if(day[meal])conflicts.push({dayIndex,meal});
+   day[meal]=entry;
+  }
+ }
+ if(conflicts.length&&!replace)return {ok:false,conflicts,error:'В выбранное время уже запланирована еда. Разреши замену или выбери другой день.'};
+ const candidate={...data,recipes,weeks:{...data.weeks,[weekKey]:next}};
+ if(!validateNutrition(candidate))return {ok:false,error:'Не удалось сохранить план. Проверь состав блюд.'};
+ const oldShopping=nutritionShopping(data,before),shopping=nutritionShopping(candidate,next);
+ next.bought=next.bought.filter(id=>(shopping.rows.find(r=>r.id===id)?.toBuy||0)<=(oldShopping.rows.find(r=>r.id===id)?.toBuy||0));
+ const oldBatches=nutritionBatches(data,before),batches=nutritionBatches(candidate,next);
+ next.prepared=next.prepared.filter(id=>(batches.find(b=>b.recipe.id===id)?.servings||0)<=(oldBatches.find(b=>b.recipe.id===id)?.servings||0));
+ const oldShared=nutritionSharedPrep(data,before),shared=nutritionSharedPrep(candidate,next);
+ next.preparedBases=(next.preparedBases||[]).filter(id=>(shared.find(g=>g.base.id===id)?.quantity||0)<=(oldShared.find(g=>g.base.id===id)?.quantity||0));
+ if(newRecipes.length)data.recipes.push(...newRecipes);
+ data.weeks[weekKey]=next;return {ok:true,shopping,conflicts};
+}
+function nutritionSubstituteRecipe(data,recipe,{ingredientIndex,productId,quantity,id,instructions=recipe.instructions,minutes=recipe.minutes}){
+ const target=data.products.find(p=>p.id===productId);
+ if(!recipe.ingredients[ingredientIndex]||!target||!Number.isFinite(quantity)||quantity<=0||typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(id)||['__proto__','prototype','constructor'].includes(id)||data.recipes.some(r=>r.id===id))throw new Error('Проверь ингредиент и его количество');
+ const original=data.products.find(p=>p.id===recipe.ingredients[ingredientIndex].productId);
+ const ingredients=recipe.ingredients.map((i,index)=>index===ingredientIndex?{productId,quantity}:{...i});
+ const combined=new Map();for(const i of ingredients)combined.set(i.productId,nutritionRound((combined.get(i.productId)||0)+i.quantity));
+ const variant={...structuredClone(recipe),id,title:recipe.title+' · '+target.name,sourceRecipeId:recipe.sourceRecipeId||recipe.id,ingredients:[...combined].map(([productId,quantity])=>({productId,quantity})),instructions,minutes,notes:`Замена: ${original?.name||'ингредиент'} → ${target.name}. Количество и приготовление проверены при сохранении варианта.\n`+recipe.notes};
+ delete variant.libraryKey;delete variant.catalogRevision;delete variant.prepBaseId;
+ return variant;
+}
+// The bases add no ingredients: shopping uses the full raw amounts in each recipe exactly once.
+const NUTRITION_PREP_BASES=[
+  {
+    "id": "mushrooms",
+    "title": "Грибы на три блюда",
+    "productKey": "mushrooms",
+    "minutes": 30,
+    "active": 10,
+    "instructions": "Нарезать шампиньоны, разложить одним слоем на пергаменте без масла. Запекать при 200 °C 15–25 минут до готовности и испарения основной влаги. Разделить готовые грибы пропорционально сырому весу для каждого блюда. Масло из состава блюд использовать при завершении.",
+    "dishes": [
+      {
+        "key": "b9",
+        "minutes": 10,
+        "active": 5,
+        "instructions": "Прогреть свою порцию готовых грибов с маслом из состава. Разложить на хлебе, посыпать сыром и прогреть под крышкой 4–6 минут. Помидор нарезать перед подачей.",
+        "composition": [
+          {
+            "name": "Хлеб для тостов",
+            "unit": "g",
+            "quantity": 60
+          },
+          {
+            "name": "Шампиньоны",
+            "unit": "g",
+            "quantity": 120
+          },
+          {
+            "name": "Сыр полутвёрдый",
+            "unit": "g",
+            "quantity": 35
+          },
+          {
+            "name": "Помидоры",
+            "unit": "g",
+            "quantity": 100
+          },
+          {
+            "name": "Масло растительное",
+            "unit": "g",
+            "quantity": 5
+          }
+        ],
+        "portions": 1,
+        "meal": "breakfast"
+      },
+      {
+        "key": "d9",
+        "minutes": 15,
+        "active": 8,
+        "instructions": "Сварить макароны по упаковке. Пока они варятся, прогреть готовые грибы с маслом, ветчиной и чесноком. Муку размешать в холодном молоке, влить и готовить при слабом кипении 3–4 минуты. Добавить сыр и макароны, перемешать.",
+        "composition": [
+          {
+            "name": "Макароны",
+            "unit": "g",
+            "quantity": 60
+          },
+          {
+            "name": "Ветчина",
+            "unit": "g",
+            "quantity": 80
+          },
+          {
+            "name": "Шампиньоны",
+            "unit": "g",
+            "quantity": 150
+          },
+          {
+            "name": "Молоко 2.5%",
+            "unit": "ml",
+            "quantity": 100
+          },
+          {
+            "name": "Мука",
+            "unit": "g",
+            "quantity": 4
+          },
+          {
+            "name": "Сыр полутвёрдый",
+            "unit": "g",
+            "quantity": 20
+          },
+          {
+            "name": "Масло растительное",
+            "unit": "g",
+            "quantity": 5
+          },
+          {
+            "name": "Чеснок",
+            "unit": "g",
+            "quantity": 3
+          }
+        ],
+        "portions": 1,
+        "meal": "dinner"
+      },
+      {
+        "key": "d8",
+        "minutes": 30,
+        "active": 7,
+        "instructions": "Разогреть духовку до 200 °C. В форму положить свою порцию готовых грибов и ветчину, добавить масло из состава. Муку размешать в холодном молоке с чесноком, залить форму и посыпать сыром. Запекать 15–20 минут до горячей середины. Подать с хлебом и огурцом.",
+        "composition": [
+          {
+            "name": "Шампиньоны",
+            "unit": "g",
+            "quantity": 180
+          },
+          {
+            "name": "Ветчина",
+            "unit": "g",
+            "quantity": 80
+          },
+          {
+            "name": "Сыр полутвёрдый",
+            "unit": "g",
+            "quantity": 25
+          },
+          {
+            "name": "Молоко 2.5%",
+            "unit": "ml",
+            "quantity": 80
+          },
+          {
+            "name": "Мука",
+            "unit": "g",
+            "quantity": 4
+          },
+          {
+            "name": "Хлеб для тостов",
+            "unit": "g",
+            "quantity": 50
+          },
+          {
+            "name": "Огурцы",
+            "unit": "g",
+            "quantity": 150
+          },
+          {
+            "name": "Чеснок",
+            "unit": "g",
+            "quantity": 3
+          },
+          {
+            "name": "Масло растительное",
+            "unit": "g",
+            "quantity": 5
+          }
+        ],
+        "portions": 1,
+        "meal": "dinner"
+      }
+    ]
+  },
+  {
+    "id": "potato",
+    "title": "Картофель на три блюда",
+    "productKey": "potato",
+    "minutes": 30,
+    "active": 10,
+    "instructions": "Картофель нарезать кубиками около 1,5 см и отварить 12–18 минут до мягкости, слить воду. Разделить пропорционально сырому весу для каждого блюда. Масло, соусы и свежие овощи добавить при завершении.",
+    "dishes": [
+      {
+        "key": "b6",
+        "minutes": 15,
+        "active": 7,
+        "instructions": "Свою порцию готового картофеля прогреть на сковороде с маслом и ветчиной. Добавить яйца, посыпать сыром и довести под крышкой до полного схватывания белка и желтка. Подать с помидором.",
+        "composition": [
+          {
+            "name": "Картофель",
+            "unit": "g",
+            "quantity": 180
+          },
+          {
+            "name": "Ветчина",
+            "unit": "g",
+            "quantity": 50
+          },
+          {
+            "name": "Яйца",
+            "unit": "g",
+            "quantity": 100
+          },
+          {
+            "name": "Сыр полутвёрдый",
+            "unit": "g",
+            "quantity": 20
+          },
+          {
+            "name": "Помидоры",
+            "unit": "g",
+            "quantity": 100
+          },
+          {
+            "name": "Масло растительное",
+            "unit": "g",
+            "quantity": 5
+          }
+        ],
+        "portions": 1,
+        "meal": "breakfast"
+      },
+      {
+        "key": "b15",
+        "minutes": 25,
+        "active": 5,
+        "instructions": "Разогреть духовку до 180 °C. Готовый картофель смешать с ветчиной в небольшой форме, посыпать сыром и прогреть 15 минут до горячей середины. Йогурт подать как соус, огурец нарезать отдельно.",
+        "composition": [
+          {
+            "name": "Картофель",
+            "unit": "g",
+            "quantity": 250
+          },
+          {
+            "name": "Ветчина",
+            "unit": "g",
+            "quantity": 100
+          },
+          {
+            "name": "Йогурт натуральный 2%",
+            "unit": "g",
+            "quantity": 50
+          },
+          {
+            "name": "Огурцы",
+            "unit": "g",
+            "quantity": 120
+          },
+          {
+            "name": "Сыр полутвёрдый",
+            "unit": "g",
+            "quantity": 25
+          }
+        ],
+        "portions": 1,
+        "meal": "breakfast"
+      },
+      {
+        "key": "d11",
+        "minutes": 40,
+        "active": 8,
+        "instructions": "Разогреть духовку до 200 °C. Сырое филе нарезать кусочками 2–3 см, смешать с йогуртом и чесноком и запекать в небольшой форме 25–30 минут до 74 °C внутри. За 10 минут до конца добавить готовый картофель с маслом и прогреть вместе. Подать с огурцом.",
+        "composition": [
+          {
+            "name": "Куриное филе",
+            "unit": "g",
+            "quantity": 180
+          },
+          {
+            "name": "Йогурт натуральный 2%",
+            "unit": "g",
+            "quantity": 80
+          },
+          {
+            "name": "Чеснок",
+            "unit": "g",
+            "quantity": 5
+          },
+          {
+            "name": "Картофель",
+            "unit": "g",
+            "quantity": 220
+          },
+          {
+            "name": "Огурцы",
+            "unit": "g",
+            "quantity": 150
+          },
+          {
+            "name": "Масло растительное",
+            "unit": "g",
+            "quantity": 5
+          }
+        ],
+        "portions": 1,
+        "meal": "dinner"
+      }
+    ]
+  },
+  {
+    "id": "chicken",
+    "title": "Курица на три блюда",
+    "productKey": "chicken",
+    "minutes": 40,
+    "active": 10,
+    "instructions": "Филе нарезать кусочками 2–3 см, положить одним слоем в форму, добавить немного воды и накрыть фольгой. Запекать при 200 °C 25–30 минут до 74 °C внутри. Разделить пропорционально сырому весу. Соусы и масло из рецептов добавить при завершении.",
+    "dishes": [
+      {
+        "key": "b4",
+        "minutes": 30,
+        "active": 8,
+        "instructions": "Рис промыть и сварить по упаковке. На сковороде с маслом прогреть свою порцию готовой курицы, добавить рис и яйцо и готовить до полного схватывания яйца и горячей середины. Влить соевый соус. Подать с огурцом.",
+        "composition": [
+          {
+            "name": "Рис",
+            "unit": "g",
+            "quantity": 40
+          },
+          {
+            "name": "Яйца",
+            "unit": "g",
+            "quantity": 50
+          },
+          {
+            "name": "Куриное филе",
+            "unit": "g",
+            "quantity": 80
+          },
+          {
+            "name": "Огурцы",
+            "unit": "g",
+            "quantity": 100
+          },
+          {
+            "name": "Соевый соус SanBonsai классический",
+            "unit": "g",
+            "quantity": 10
+          },
+          {
+            "name": "Масло растительное",
+            "unit": "g",
+            "quantity": 5
+          }
+        ],
+        "portions": 1,
+        "meal": "breakfast"
+      },
+      {
+        "key": "d1",
+        "minutes": 15,
+        "active": 10,
+        "instructions": "Прогреть свою порцию готовой курицы с маслом до горячей середины. Нарезать капусту и огурец, смешать йогурт с чесноком. Подготовить достаточно большой кусок лаваша, положить курицу, овощи, соус и сыр. Свернуть, подвернув края, и подрумянить швом вниз.",
+        "composition": [
+          {
+            "name": "Куриное филе",
+            "unit": "g",
+            "quantity": 130
+          },
+          {
+            "name": "Лаваш тонкий",
+            "unit": "g",
+            "quantity": 80
+          },
+          {
+            "name": "Огурцы",
+            "unit": "g",
+            "quantity": 100
+          },
+          {
+            "name": "Капуста белокочанная",
+            "unit": "g",
+            "quantity": 80
+          },
+          {
+            "name": "Йогурт натуральный 2%",
+            "unit": "g",
+            "quantity": 50
+          },
+          {
+            "name": "Сыр полутвёрдый",
+            "unit": "g",
+            "quantity": 15
+          },
+          {
+            "name": "Масло растительное",
+            "unit": "g",
+            "quantity": 5
+          },
+          {
+            "name": "Чеснок",
+            "unit": "g",
+            "quantity": 5
+          }
+        ],
+        "portions": 1,
+        "meal": "dinner"
+      },
+      {
+        "key": "d6",
+        "minutes": 30,
+        "active": 10,
+        "instructions": "Разогреть духовку до 200 °C. Грибы нарезать и готовить с маслом 8–10 минут до испарения жидкости. Лаваш положить на пергамент, смазать томатами. Добавить свою порцию готовой курицы, грибы и сыр. Запекать 5–8 минут до горячей середины, следить за краями лаваша.",
+        "composition": [
+          {
+            "name": "Лаваш тонкий",
+            "unit": "g",
+            "quantity": 60
+          },
+          {
+            "name": "Куриное филе",
+            "unit": "g",
+            "quantity": 150
+          },
+          {
+            "name": "Шампиньоны",
+            "unit": "g",
+            "quantity": 80
+          },
+          {
+            "name": "Томаты протёртые без масла",
+            "unit": "g",
+            "quantity": 70
+          },
+          {
+            "name": "Сыр полутвёрдый",
+            "unit": "g",
+            "quantity": 25
+          },
+          {
+            "name": "Масло растительное",
+            "unit": "g",
+            "quantity": 5
+          }
+        ],
+        "portions": 1,
+        "meal": "dinner"
+      }
+    ]
+  }
+];
+function nutritionPrepOptions(data,baseId){
+ const base=NUTRITION_PREP_BASES.find(b=>b.id===baseId);if(!base)return [];
+ return base.dishes.flatMap(finish=>{
+  const recipe=data.recipes.find(r=>r.libraryKey===finish.key);
+  // Shared cooking instructions apply only to the unchanged library composition.
+  if(!recipe||!nutritionRecipeAllowed(data,recipe)||recipe.prepBaseId||recipe.portions!==finish.portions||recipe.meal!==finish.meal||recipe.ingredients.length!==finish.composition.length)return [];
+  const expected=finish.composition.map(i=>i.name+'|'+i.unit+'|'+i.quantity).sort();
+  const actual=recipe.ingredients.map(i=>{const p=data.products.find(p=>p.id===i.productId);return (p?.name||'')+'|'+p?.unit+'|'+i.quantity;}).sort();
+  if(expected.some((v,i)=>actual[i]!==v))return [];
+  return [{recipe,finish}];
+ });
+}
+function nutritionBuildPrepPlan(data,baseId,{dayIndex=0,servings=1,recipeIds=null,idPrefix='prep'}={}){
+ const base=NUTRITION_PREP_BASES.find(b=>b.id===baseId);if(!base)throw new Error('Неизвестная заготовка');
+ if(!Number.isInteger(dayIndex)||dayIndex<0||dayIndex>6||!Number.isFinite(servings)||servings<=0)throw new Error('Проверь день и количество порций');
+ const options=nutritionPrepOptions(data,baseId).filter(x=>!recipeIds||recipeIds.includes(x.recipe.id));
+ if(options.length<2)throw new Error('Выбери хотя бы два блюда');
+ const recipes=[],requests=[],slots=new Set();
+ for(const [index,{recipe,finish}] of options.entries()){
+  let day=dayIndex+Math.floor(index/2);while(slots.has(day+':'+recipe.meal))day++;
+  if(day>6)throw new Error('Для этих блюд не хватает дней в выбранной неделе');
+  slots.add(day+':'+recipe.meal);
+  const variant={...structuredClone(recipe),id:idPrefix+'-'+index,sourceRecipeId:recipe.id,prepBaseId:baseId,title:recipe.title+' · из заготовки',minutes:finish.minutes,activeMinutes:finish.active,instructions:finish.instructions,notes:'Основа: '+base.title+'. '+base.instructions+'\nРабота руками при завершении — около '+finish.active+' мин. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, оставшиеся порции заморозить после охлаждения. Размораживать в холодильнике. Разогревать только нужную порцию один раз до горячей середины. Рис готовить перед едой или охладить в течение часа и использовать за 24 часа. Количества в составе указаны до приготовления.'};
+  delete variant.libraryKey;delete variant.catalogRevision;
+  recipes.push(variant);requests.push({recipeId:variant.id,dayIndex:day,meal:recipe.meal,servings});
+ }
+ return {base,recipes,requests};
+}
+function nutritionSharedPrep(data,week){
+ return NUTRITION_PREP_BASES.flatMap(base=>{
+  const batches=nutritionBatches(data,week).filter(b=>b.recipe.prepBaseId===base.id);
+  if(!batches.length)return [];
+  const used=new Set(batches.flatMap(b=>b.recipe.ingredients.map(i=>i.productId)));
+  const product=data.products.filter(p=>used.has(p.id)).find(p=>nutritionProductMatches(p,base.productKey==='mushrooms'?'грибы':base.productKey==='chicken'?'курица':'картошка'));
+  const dishes=batches.map(b=>({...b,quantity:nutritionRound(b.recipe.ingredients.filter(i=>i.productId===product?.id).reduce((n,i)=>n+i.quantity,0)/b.recipe.portions*b.servings)}));
+  return [{base,product,dishes,quantity:nutritionRound(dishes.reduce((n,d)=>n+d.quantity,0)),prepared:(week.preparedBases||[]).includes(base.id)}];
+ });
 }
 
 
@@ -3741,7 +4277,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.79';
+const APP_BUILD='1.4.80';
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
   const canvas=document.createElement('canvas');
@@ -6230,7 +6766,7 @@ function renderNutrition(){
  if(nutritionView==='recipes')nutritionView='week';
  const first=new Date(nutritionSelectedWeek+'T12:00:00'),last=new Date(nutritionDate(nutritionSelectedWeek,6)+'T12:00:00');
  const range=`${first.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})} — ${last.toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'})}`;
- root.innerHTML=`<div class="nutrition-book-heading"><h2>Кулинарная книга</h2></div><div class="nutrition-toolbar"><div class="nutrition-week-switch"><button type="button" data-nutrition-shift="-7" aria-label="Предыдущая неделя">‹</button><b>${esc(range)}</b><button type="button" data-nutrition-shift="7" aria-label="Следующая неделя">›</button></div><button type="button" data-nutrition-profile class="nutrition-settings" aria-label="Настройки питания">КБЖУ</button></div><nav class="nutrition-tabs" aria-label="Питание">${Object.entries({week:'Неделя',shopping:'Покупки',prep:'Заготовки'}).map(([id,label])=>`<button type="button" data-nutrition-view="${id}" aria-pressed="${nutritionView===id}">${label}</button>`).join('')}</nav><div id="nutritionPanel"></div>`;
+ root.innerHTML=`<div class="nutrition-book-heading"><h2>Кулинарная книга</h2></div><div class="nutrition-assistant-actions"><button type="button" class="small-button" data-nutrition-find>Что приготовить?</button><button type="button" class="text-button" data-nutrition-preferences>Мои предпочтения</button></div><div class="nutrition-toolbar"><div class="nutrition-week-switch"><button type="button" data-nutrition-shift="-7" aria-label="Предыдущая неделя">‹</button><b>${esc(range)}</b><button type="button" data-nutrition-shift="7" aria-label="Следующая неделя">›</button></div><button type="button" data-nutrition-profile class="nutrition-settings" aria-label="Настройки питания">КБЖУ</button></div><nav class="nutrition-tabs" aria-label="Питание">${Object.entries({week:'Неделя',shopping:'Покупки',prep:'Заготовки'}).map(([id,label])=>`<button type="button" data-nutrition-view="${id}" aria-pressed="${nutritionView===id}">${label}</button>`).join('')}</nav><div id="nutritionPanel"></div>`;
  const panel=$('#nutritionPanel');
  if(nutritionView==='week'){
   const target=data.profile.targets;
@@ -6246,7 +6782,7 @@ function renderNutrition(){
   panel.innerHTML=`<div class="nutrition-shopping-total"><span>Продукты на неделю</span><strong>${shopping.total==null?'Не все цены указаны':'≈ '+formatByn(shopping.total)}</strong>${budget!=null?`<small>Бюджет ${formatByn(budget)}${shopping.total!=null?` · ${shopping.total<=budget?'запас':'сверх бюджета'} ${formatByn(Math.abs(budget-shopping.total))}`:''}</small>`:''}</div><p class="nutrition-meta">Смета по указанным ценам, без доставки.${data.profile.shop?' Магазин: '+esc(data.profile.shop)+'.':''}</p><div class="nutrition-shopping">${shopping.rows.map(row=>row.missing?'':`<article class="nutrition-shopping-row"><label><input type="checkbox" data-nutrition-bought="${esc(row.id)}" ${week.bought.includes(row.id)?'checked':''}><span><b>${esc(row.product.name)}</b><small>Нужно ${esc(nutritionQuantity(row.quantity,row.product))}</small></span></label><label class="nutrition-pantry"><span>Есть дома, ${row.product.unit==='ml'?'мл':'г'}</span><input aria-label="Есть дома: ${esc(row.product.name)}" type="text" inputmode="decimal" data-nutrition-pantry="${esc(row.id)}" value="${row.have||''}" placeholder="0"></label><div class="nutrition-shopping-cost"><span>${row.toBuy===0?'Уже есть':`Купить ${esc(nutritionQuantity(row.purchased,row.product))}${row.packaged&&row.packs!=null?` · ${row.packs} уп.`:''}`}</span><b>${row.cost==null?'Нет цены':formatByn(row.cost)}</b></div>${row.product.price?`<small class="nutrition-price-source">${{estimate:'Оценка',reference:'По источнику',confirmed:'Введённая цена'}[row.product.price.status]}${row.product.price.date?' · '+esc(row.product.price.date):''}</small>`:''}</article>`).join('')||'<p class="nutrition-empty">Выбери блюда в меню недели — продукты появятся здесь.</p>'}</div>`;
  }else{
   const batches=nutritionBatches(data,week),minutes=data.profile.prepMinutes;
-  panel.innerHTML=`${minutes!=null?`<p class="nutrition-meta">Время на заготовки: ${nutritionNumber(minutes)} мин</p>`:''}<div class="nutrition-prep">${batches.map(({recipe:r,servings})=>`<article class="nutrition-prep-row"><div class="nutrition-prep-heading">${nutritionSketch(r)}<div><label><input type="checkbox" data-nutrition-prepared="${esc(r.id)}" ${week.prepared.includes(r.id)?'checked':''}><b>${esc(r.title)}</b></label><p class="nutrition-card-description">${esc(nutritionExcerpt(r))}</p><span class="nutrition-card-macros">${esc(nutritionMetrics(nutritionRecipeTotals(data,r)))} · на порцию</span><p>${nutritionNumber(servings,1)} порц.${r.minutes!=null?' · ориентир '+nutritionNumber(r.minutes)+' мин':''}</p></div></div><details><summary>Состав и приготовление</summary><ul>${r.ingredients.map(i=>{const p=data.products.find(p=>p.id===i.productId);return `<li>${esc(p?.name||'Продукт')} — ${esc(nutritionQuantity(i.quantity/r.portions*servings,p))}</li>`;}).join('')}</ul><p class="nutrition-prose">${esc(r.instructions)}</p>${r.notes?`<p class="nutrition-meta nutrition-prose">${esc(r.notes)}</p>`:''}</details></article>`).join('')||'<p class="nutrition-empty">Здесь появятся блюда из меню недели и количество порций.</p>'}</div>`;
+  panel.innerHTML=`${nutritionPrepSuggestionsHtml(data)}${nutritionSharedPrepHtml(data,week)}${minutes!=null?`<p class="nutrition-meta">Время на заготовки: ${nutritionNumber(minutes)} мин</p>`:''}<div class="nutrition-prep">${batches.map(({recipe:r,servings})=>`<article class="nutrition-prep-row"><div class="nutrition-prep-heading">${nutritionSketch(r)}<div><label><input type="checkbox" data-nutrition-prepared="${esc(r.id)}" ${week.prepared.includes(r.id)?'checked':''}><b>${esc(r.title)}</b></label><p class="nutrition-card-description">${esc(nutritionExcerpt(r))}</p><span class="nutrition-card-macros">${esc(nutritionMetrics(nutritionRecipeTotals(data,r)))} · на порцию</span><p>${nutritionNumber(servings,1)} порц.${r.minutes!=null?' · ориентир '+nutritionNumber(r.minutes)+' мин':''}</p></div></div><details><summary>Состав и приготовление</summary><ul>${r.ingredients.map(i=>{const p=data.products.find(p=>p.id===i.productId);return `<li>${esc(p?.name||'Продукт')} — ${esc(nutritionQuantity(i.quantity/r.portions*servings,p))}</li>`;}).join('')}</ul><p class="nutrition-prose">${esc(r.instructions)}</p>${r.notes?`<p class="nutrition-meta nutrition-prose">${esc(r.notes)}</p>`:''}</details></article>`).join('')||'<p class="nutrition-empty">Здесь появятся блюда из меню недели и количество порций.</p>'}</div>`;
  }
  root.insertAdjacentHTML('beforeend','<div class="nutrition-file-actions"><button type="button" class="text-button" data-nutrition-import>Загрузить меню</button><button type="button" class="text-button" data-nutrition-export>Сохранить меню</button><input type="file" id="nutritionImportFile" accept="application/json,.json" hidden></div>');
 }
@@ -6276,19 +6812,18 @@ function nutritionDayFeedback(day){
  if(check.proteinMissing!=null)parts.push(check.proteinMissing>0?`Белка не хватает ${nutritionNumber(check.proteinMissing,2)} г`:`Белок набран: ${nutritionNumber(check.totals.protein,1)} г`);
  return parts.length?`<small class="nutrition-day-status ${check.fits?'nutrition-day-fit':''}">${esc(parts.join(' · '))}</small>`:'';
 }
-function nutritionPick(dayIndex,meal,extraIndex=''){
+function nutritionPick(dayIndex,meal,extraIndex='',preferredRecipeId=null){
  const data=nutritionData(),week=selectedNutritionWeek(),day=week.days[dayIndex],extra=extraIndex===''?null:Number(extraIndex);
  const entry=meal==='extra'&&extra!=null?day.extras[extra]:day[meal];
- const recommendations=nutritionRecommendations(data,week,dayIndex,meal,extra);
+ let recommendations=nutritionRecommendations(data,week,dayIndex,meal,extra);
  let quickOnly=false;
- let selected=recommendations.find(r=>r.recipe.id===entry?.recipeId)||recommendations[0]||null;
- const initialServings=selected?.servings||entry?.servings||1;
+ let selected=recommendations.find(r=>r.recipe.id===preferredRecipeId)||recommendations.find(r=>r.recipe.id===entry?.recipeId)||recommendations[0]||null;
+ const initialServings=entry?.servings||selected?.servings||1;
  openModal(meal==='extra'?'Напиток / перекус':`Выбрать ${NUTRITION_MEALS[meal].toLowerCase()}`,recommendations.length?[{name:'servings',label:'Порций',type:'money',value:initialServings}]:[],async v=>{
   if(!selected){toast('Сначала выбери блюдо');return;}
   if(!(v.servings>0)){toast('Укажи число порций');return;}
   if(meal==='extra'&&extra==null&&day.extras.length>=30){toast('В этом дне уже 30 дополнительных позиций');return;}
-  const item={recipeId:selected.recipe.id,servings:v.servings};
-  if(meal==='extra'){if(extra==null)day.extras.push(item);else day.extras[extra]=item;}else day[meal]=item;
+  const result=nutritionPlanMeals(data,nutritionSelectedWeek,[{recipeId:selected.recipe.id,servings:v.servings,dayIndex,meal,extraIndex:extra}],{replace:true});if(!result.ok){toast(result.error);return;}
   await commit();closeModal();
  },{submitLabel:'Выбрать',extraAction:entry?{label:'Убрать из дня',handler:async()=>{if(meal==='extra')day.extras.splice(extra,1);else day[meal]=null;await commit();closeModal();}}:null});
  $('#modalBackdrop').classList.add('nutrition-picker-modal');
@@ -6298,13 +6833,16 @@ function nutritionPick(dayIndex,meal,extraIndex=''){
  body.prepend(header);
  const list=document.createElement('div');list.id='nutritionPickerList';body.insertBefore(list,header.nextSibling);
  const preview=document.createElement('div');preview.id='nutritionPickerPreview';body.append(preview);
- const extras=document.createElement('div');extras.className='nutrition-picker-tools';extras.innerHTML='<button type="button" class="text-button" data-picker-new>+ Своё блюдо</button><button type="button" class="text-button" data-picker-edit>Рецепт</button><button type="button" class="text-button" data-picker-products>Продукты</button>';
+ const extras=document.createElement('div');extras.className='nutrition-picker-tools';extras.innerHTML='<button type="button" class="text-button" data-picker-edit>Рецепт</button><button type="button" class="small-button" data-picker-shopping>В меню и покупки</button><details class="nutrition-picker-more"><summary>Ещё</summary><div><button type="button" class="text-button" data-picker-substitute>Заменить ингредиент</button><button type="button" class="text-button" data-picker-new>+ Своё блюдо</button><button type="button" class="text-button" data-picker-products>Продукты</button><div id="nutritionPickerFeedback"></div></div></details>';
  body.append(extras);
  function renderOptions(query=''){
   const items=recommendations.filter(r=>(!quickOnly||nutritionIsQuick(r.recipe))&&r.recipe.title.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
   if(!items.some(item=>item.recipe.id===selected?.recipe.id)){selected=items[0]||null;if(selected)$('#field-servings').value=String(selected.servings).replace('.',',');}
   $('#modalSubmit').disabled=!selected;
   extras.querySelector('[data-picker-edit]').disabled=!selected;
+  extras.querySelector('[data-picker-substitute]').disabled=!selected;
+  extras.querySelector('[data-picker-shopping]').disabled=!selected;
+  $('#nutritionPickerFeedback').innerHTML=selected?nutritionFeedbackButtons(selected.recipe):'';
   let shownHeader=false;
   list.innerHTML=items.map((item,index)=>{
    const suggested=item.feasible&&(index<4||item.reuseScore>0),t=nutritionRecipeTotals(data,item.recipe,item.servings);
@@ -6323,7 +6861,11 @@ function nutritionPick(dayIndex,meal,extraIndex=''){
   if(!(data.profile.targets.kcal>0)&&!(data.profile.targets.protein>0)){preview.innerHTML='';return;}
   preview.innerHTML=`<p>День с этим блюдом: ${esc(nutritionMetrics(check.totals))}</p>${nutritionDayFeedback(projected)}${!check.complete&&completionCheck.fits&&selected.completion.length?`<details><summary>Чем дополнить до цели</summary>${selected.completion.map(item=>`<p>${esc(NUTRITION_MEALS[item.meal])}: ${esc(data.recipes.find(r=>r.id===item.recipeId)?.title||'')} · ${nutritionNumber(item.servings,2)} порц.</p>`).join('')}<small>С этими блюдами: ${esc(nutritionMetrics(completionCheck.totals))}. Белок набран, калории в пределах ±100.</small></details>`:''}`;
  }
- body.onclick=e=>{
+ body.onclick=async e=>{
+  const feedback=e.target.closest('[data-nutrition-feedback]');
+  if(feedback){e.stopPropagation();const recipe=data.recipes.find(r=>r.id===feedback.dataset.recipeId),value=feedback.dataset.nutritionFeedback;nutritionSetPreference(data,recipe.id,nutritionRecipePreference(data,recipe)===value?'':value);await commit();recommendations=nutritionRecommendations(data,week,dayIndex,meal,extra);renderOptions($('#nutritionRecipeSearch').value);updatePreview();return;}
+  if(e.target.closest('[data-picker-substitute]')&&selected){nutritionSubstitutionEditor(selected.recipe.id,{dayIndex,meal,extraIndex});return;}
+  if(e.target.closest('[data-picker-shopping]')&&selected){nutritionPlanEditor(selected.recipe.id,{dayIndex,meal,extraIndex:extra,servings:parseMoney($('#field-servings').value)});return;}
   if(e.target.closest('[data-picker-quick]')){quickOnly=!quickOnly;header.querySelector('[data-picker-quick]').setAttribute('aria-pressed',String(quickOnly));renderOptions($('#nutritionRecipeSearch').value);updatePreview();}
   const option=e.target.closest('[data-picker-recipe]');
   if(option){selected=recommendations.find(r=>r.recipe.id===option.dataset.pickerRecipe);$('#field-servings').value=String(selected.servings).replace('.',',');$('#field-servings').setCustomValidity('');renderOptions($('#nutritionRecipeSearch').value);updatePreview();}
@@ -6360,24 +6902,122 @@ function nutritionRecipeEditor(id=''){
  let ingredients=r.ingredients.map(i=>({...i}));
  openModal(recipe?r.title:'Новое блюдо',[
  {name:'title',label:'Название',required:true,value:r.title},{name:'meal',label:'Приём пищи',type:'select',value:r.meal,options:Object.entries(NUTRITION_MEALS).map(([value,label])=>({value,label}))},
- {name:'portions',label:'Порций из этого состава',type:'money',value:r.portions},{name:'minutes',label:'Время приготовления, минут',type:'money',allowEmpty:true,value:r.minutes??''},
+ {name:'portions',label:'Порций из этого состава',type:'money',value:r.portions},{name:'minutes',label:'Время приготовления, минут',type:'money',allowEmpty:true,value:r.minutes??''},{name:'activeMinutes',label:'Работа руками, минут',type:'money',allowEmpty:true,value:nutritionActiveMinutes(r)??''},
  {name:'instructions',label:'Приготовление',type:'textarea',value:r.instructions},{name:'notes',label:'Примечания / хранение',type:'textarea',value:r.notes},{name:'draft',label:'Черновик',type:'checkbox',value:r.draft}
  ],async v=>{
   const rows=[...document.querySelectorAll('[data-nutrition-ingredient]')];
   ingredients=rows.map(row=>({productId:row.querySelector('select').value,quantity:parseMoney(row.querySelector('input').value)}));
   if(!v.title.trim()||!(v.portions>0)||!ingredients.length||ingredients.some(i=>!data.products.some(p=>p.id===i.productId)||!(i.quantity>0))){toast('Укажи название, порции и состав блюда');return;}
-  const next={id:recipe?.id||'recipe-'+uid(),sketchKey:recipe?nutritionIllustrationKey(recipe):nutritionIllustrationKey({title:v.title}),title:v.title.trim(),meal:v.meal,portions:v.portions,ingredients,instructions:v.instructions,notes:v.notes,minutes:Number.isFinite(v.minutes)?v.minutes:null,draft:v.draft};
+  const next={id:recipe?.id||'recipe-'+uid(),sketchKey:recipe?nutritionIllustrationKey(recipe):nutritionIllustrationKey({title:v.title}),title:v.title.trim(),meal:v.meal,portions:v.portions,ingredients,instructions:v.instructions,notes:v.notes,minutes:Number.isFinite(v.minutes)?v.minutes:null,activeMinutes:Number.isFinite(v.activeMinutes)?v.activeMinutes:null,draft:v.draft};
   if(recipe)Object.assign(recipe,next);else data.recipes.push(next);nutritionMealFilter=next.meal;await commit();closeModal();
- },{extraAction:recipe?{label:'Удалить блюдо',handler:async()=>{if(!confirm('Удалить блюдо и убрать его из меню недель?'))return;data.recipes=data.recipes.filter(r=>r.id!==id);for(const w of Object.values(data.weeks)){for(const d of w.days){for(const k of ['breakfast','lunch','dinner'])if(d[k]?.recipeId===id)d[k]=null;d.extras=d.extras.filter(x=>x.recipeId!==id);}w.prepared=w.prepared.filter(x=>x!==id);}await commit();closeModal();}}:null});
+ },{extraAction:recipe?{label:'Удалить блюдо',handler:async()=>{if(!confirm('Удалить блюдо и убрать его из меню недель?'))return;data.recipes=data.recipes.filter(r=>r.id!==id);if(data.recipePreferences)delete data.recipePreferences[id];for(const w of Object.values(data.weeks)){for(const d of w.days){for(const k of ['breakfast','lunch','dinner'])if(d[k]?.recipeId===id)d[k]=null;d.extras=d.extras.filter(x=>x.recipeId!==id);}w.prepared=w.prepared.filter(x=>x!==id);}await commit();closeModal();}}:null});
  const body=$('#modalBody'),group=document.createElement('div');group.className='nutrition-ingredient-editor';group.innerHTML='<h3>Состав</h3><div id="nutritionIngredientRows"></div><button type="button" class="text-button" data-nutrition-add-ingredient>+ Ингредиент</button>';
  body.querySelector('[name="instructions"]').closest('label').before(group);
  const rowHtml=i=>`<div class="nutrition-ingredient-row" data-nutrition-ingredient><select aria-label="Продукт"><option value="">Выбрать продукт</option>${data.products.map(p=>`<option value="${esc(p.id)}" ${i.productId===p.id?'selected':''}>${esc(p.name)} (${p.unit==='ml'?'мл':'г'})</option>`).join('')}</select><input aria-label="Количество, граммы или миллилитры" inputmode="decimal" value="${i.quantity||''}" placeholder="г / мл"><button type="button" data-nutrition-remove-ingredient aria-label="Убрать ингредиент">×</button></div>`;
  $('#nutritionIngredientRows').innerHTML=ingredients.map(rowHtml).join('');
  body.onclick=e=>{if(e.target.closest('[data-nutrition-add-ingredient]'))$('#nutritionIngredientRows').insertAdjacentHTML('beforeend',rowHtml({}));e.target.closest('[data-nutrition-remove-ingredient]')?.closest('[data-nutrition-ingredient]').remove();};
 }
+function nutritionDayOptions(){return selectedNutritionWeek().days.map((_,i)=>({value:String(i),label:new Date(nutritionDate(nutritionSelectedWeek,i)+'T12:00:00').toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'short'})}));}
+function nutritionDefaultDay(){const i=nutritionDayOptions().findIndex((_,i)=>nutritionDate(nutritionSelectedWeek,i)===todayISO());return Math.max(0,i);}
+function nutritionFeedbackButtons(recipe){
+ const value=nutritionRecipePreference(nutritionData(),recipe);
+ return `<div class="nutrition-feedback" aria-label="Предпочтения для ${esc(recipe.title)}">${[['liked','Нравится'],['complex','Слишком сложно'],['hidden','Не предлагать']].map(([id,label])=>`<button type="button" class="text-button" data-nutrition-feedback="${id}" data-recipe-id="${esc(recipe.id)}" aria-pressed="${value===id}">${label}</button>`).join('')}</div>`;
+}
+function nutritionPreferencesEditor(){
+ const data=nutritionData(),recipes=data.recipes.filter(r=>data.recipePreferences?.[r.id]);
+ openModal('Мои предпочтения',recipes.map((r,i)=>({name:'taste'+i,label:r.title,type:'select',value:nutritionRecipePreference(data,r),options:[{value:'',label:'Обычное блюдо'},{value:'liked',label:'Нравится'},{value:'complex',label:'Слишком сложно'},{value:'hidden',label:'Не предлагать'}]})),async v=>{
+  recipes.forEach((r,i)=>nutritionSetPreference(data,r.id,v['taste'+i]));await commit();closeModal();
+ },{submitLabel:recipes.length?'Сохранить':'Закрыть'});
+ if(!recipes.length)$('#modalBody').innerHTML='<p class="nutrition-empty">Отмечай блюда в подборе — здесь можно будет изменить выбор и вернуть скрытые рецепты.</p>';
+}
+function nutritionFinderModal(initial={}){
+ const data=nutritionData(),week=selectedNutritionWeek();
+ openModal('Что приготовить?',[
+  {name:'products',label:'Какие продукты хочешь использовать',value:initial.products||'',placeholder:'Картошка, грибы, сыр',help:'Можно оставить пустым — учтём запасы из покупок и твои отметки.'},
+  {name:'active',label:'Работа руками, не больше минут',type:'money',allowEmpty:true,value:Object.hasOwn(initial,'active')?initial.active:15},
+  {name:'meal',label:'Приём пищи',type:'select',value:initial.meal||'',options:[{value:'',label:'Любой'},...Object.entries(NUTRITION_MEALS).map(([value,label])=>({value,label}))]}
+ ],v=>show(v),{submitLabel:'Подобрать 3 блюда'});
+ $('#modalBody').insertAdjacentHTML('beforeend','<div id="nutritionFinderResults" class="nutrition-suggestions" aria-live="polite"></div>');
+ function show(v){
+  if(v.active!=null&&v.active!==''&&(!Number.isFinite(v.active)||v.active<0)){toast('Укажи время от нуля или оставь поле пустым');return;}
+  const options=nutritionFindRecipes(data,week,{products:v.products,maxActiveMinutes:v.active===''||v.active==null?null:v.active,meal:v.meal});
+  $('#nutritionFinderResults').innerHTML=options.map(({recipe:r,active,matches,other})=>`<article class="nutrition-suggestion">${nutritionSketch(r)}<h3>${esc(r.title)}</h3><p>${esc(nutritionMetrics(nutritionRecipeTotals(data,r)))}</p><p class="nutrition-meta">Работа руками — до ${nutritionNumber(active)} мин · всего ${nutritionNumber(r.minutes)} мин</p>${matches.length?`<p class="nutrition-meta">Подойдут ${esc(matches.map(i=>i.product?.name).join(', '))}</p>`:''}${other.length?`<p class="nutrition-meta">Также нужны ${esc(other.map(i=>i.product?.name).join(', '))}</p>`:''}<details><summary>Как приготовить</summary><p class="nutrition-prose">${esc(r.instructions)}</p><p class="nutrition-meta nutrition-prose">${esc(r.notes)}</p></details><div class="nutrition-action-row"><button type="button" class="small-button" data-nutrition-plan-recipe="${esc(r.id)}">В меню и покупки</button><button type="button" class="text-button" data-nutrition-substitute="${esc(r.id)}">Заменить ингредиент</button></div>${nutritionFeedbackButtons(r)}</article>`).join('')||'<p class="nutrition-empty">Подходящих блюд не нашлось. Увеличь время или измени продукты. Скрытые блюда можно вернуть в «Моих предпочтениях».</p>';
+ }
+ show({products:initial.products||'',active:Object.hasOwn(initial,'active')?initial.active:15,meal:initial.meal||''});
+}
+function nutritionPlanEditor(recipeId,initial={}){
+ const data=nutritionData(),recipe=data.recipes.find(r=>r.id===recipeId);if(!recipe)return;
+ const weekKey=nutritionSelectedWeek;
+ openModal('Запланировать блюдо',[
+  {name:'day',label:recipe.title+' · день',type:'select',value:String(initial.dayIndex??nutritionDefaultDay()),options:nutritionDayOptions()},
+  {name:'meal',label:'Приём пищи',type:'select',value:initial.meal||(['snack','drink'].includes(recipe.meal)?'extra':recipe.meal),options:[{value:'breakfast',label:'Завтрак'},{value:'lunch',label:'Обед'},{value:'dinner',label:'Ужин'},{value:'extra',label:'Напиток / перекус'}]},
+  {name:'servings',label:'Порций',type:'money',value:initial.servings||data.profile.people||1},
+  {name:'replace',label:'Разрешить замену уже запланированного блюда',type:'checkbox',value:false}
+ ],async v=>{
+  const result=nutritionPlanMeals(data,weekKey,[{recipeId,dayIndex:Number(v.day),meal:v.meal,servings:v.servings,extraIndex:initial.extraIndex??null}],{replace:v.replace});
+  if(!result.ok){toast(result.error);return;}
+  nutritionView='shopping';await commit();closeModal();toast('Блюдо в меню. Покупки пересчитаны с учётом запасов.');
+ },{submitLabel:'В меню и покупки'});
+ $('#modalBody').insertAdjacentHTML('beforeend',`<p class="nutrition-meta">На одну порцию: ${esc(nutritionMetrics(nutritionRecipeTotals(data,recipe)))}. Список покупок объединит продукты с остальным меню и вычтет количество «Есть дома».</p>`);
+}
+function nutritionSubstitutionEditor(recipeId,context=null){
+ const data=nutritionData(),recipe=data.recipes.find(r=>r.id===recipeId);if(!recipe?.ingredients.length)return;
+ const first=recipe.ingredients[0],choices=data.products.filter(p=>p.id!==first.productId);
+ openModal('Заменить ингредиент',[
+  {name:'ingredient',label:'Что заменить',type:'select',value:'0',options:recipe.ingredients.map((i,index)=>({value:String(index),label:(data.products.find(p=>p.id===i.productId)?.name||'Продукт')+' · '+nutritionQuantity(i.quantity,data.products.find(p=>p.id===i.productId))}))},
+  {name:'product',label:'На какой продукт',type:'select',value:choices[0]?.id||first.productId,options:data.products.map(p=>({value:p.id,label:p.name+' · '+(p.unit==='ml'?'мл':'г')}))},
+  {name:'quantity',label:'Количество нового продукта на весь состав, г / мл',type:'money',value:first.quantity},
+  {name:'minutes',label:'Общее время после замены, минут',type:'money',allowEmpty:true,value:recipe.minutes??''},
+  {name:'instructions',label:'Приготовление после замены',type:'textarea',value:recipe.instructions,help:'Замена может потребовать другого способа и времени приготовления. Исправь шаги для нового продукта.'},
+  {name:'checked',label:'Я проверила приготовление и время для нового продукта',type:'checkbox',value:false}
+ ],async v=>{
+  if(!v.checked){toast('Проверь приготовление для нового продукта и поставь галочку');return;}
+  const index=Number(v.ingredient);
+  if(recipe.ingredients[index]?.productId===v.product){toast('Выбери другой продукт');return;}
+  let variant;try{variant=nutritionSubstituteRecipe(data,recipe,{ingredientIndex:index,productId:v.product,quantity:v.quantity,id:'recipe-'+uid(),instructions:v.instructions,minutes:Number.isFinite(v.minutes)?v.minutes:null});}catch(error){toast(error.message);return;}
+  // The ingredient change may invalidate a previous hands-on time estimate.
+  delete variant.activeMinutes;
+  variant.notes=variant.notes.replace(/Работа руками\s*[—–-]\s*(?:около\s*)?\d+(?:[.,]\d+)?\s*мин\.?/ig,'').trim();
+  if(!validateNutrition({...data,recipes:[...data.recipes,variant]})){toast('Проверь состав, время и приготовление');return;}
+  data.recipes.push(variant);await commit();
+  if(context)nutritionPick(context.dayIndex,context.meal,context.extraIndex,variant.id);else nutritionPlanEditor(variant.id);
+ },{submitLabel:'Сохранить вариант'});
+ $('#modalBody').insertAdjacentHTML('beforeend','<div id="nutritionSwapPreview" class="nutrition-swap-preview" aria-live="polite"></div>');
+ function preview(){
+  const values=formValues($('#modalForm'));
+  try{const variant=nutritionSubstituteRecipe(data,recipe,{ingredientIndex:Number(values.ingredient),productId:values.product,quantity:values.quantity,id:'preview-swap'});const product=data.products.find(p=>p.id===values.product);$('#nutritionSwapPreview').innerHTML=`<p>Новый продукт: ${esc(product?.name)} · ${esc(nutritionQuantity(values.quantity,product))}</p><p>Было: ${esc(nutritionMetrics(nutritionRecipeTotals(data,recipe)))}</p><p><b>Станет: ${esc(nutritionMetrics(nutritionRecipeTotals(data,variant)))}</b></p><small>На одну порцию. Исходный рецепт и остальные дни сохранятся.</small>`;}catch{$('#nutritionSwapPreview').textContent='Укажи продукт и количество для пересчёта.';}
+ }
+ $('#modalBody').oninput=preview;$('#modalBody').onchange=e=>{if(e.target.name==='ingredient')$('#field-quantity').value=String(recipe.ingredients[Number(e.target.value)].quantity);preview();};preview();
+}
+function nutritionPrepSuggestionsHtml(data){return `<section class="nutrition-shared-prep"><h3>Одна заготовка — несколько блюд</h3><p class="nutrition-meta">Выбери основу, блюда и порции. Продукты попадут в общий список покупок.</p><div class="nutrition-prep-bases">${NUTRITION_PREP_BASES.map(base=>{const options=nutritionPrepOptions(data,base.id);return `<article><b>${esc(base.title)}</b><p>${base.active} мин работы руками · всего около ${base.minutes} мин</p><p class="nutrition-meta">${esc(options.map(x=>nutritionCardTitle(x.recipe)).join(' · '))}</p><button type="button" class="text-button" data-nutrition-prep-plan="${base.id}" ${options.length<2?'disabled':''}>Выбрать блюда</button>${options.length<2?'<small>Нужно хотя бы два подходящих блюда. Проверь предпочтения и состав рецептов.</small>':''}</article>`;}).join('')}</div></section>`;}
+function nutritionSharedPrepHtml(data,week){return nutritionSharedPrep(data,week).map(group=>`<article class="nutrition-common-base"><h3>${esc(group.base.title)}</h3><label><input type="checkbox" data-nutrition-base-prepared="${group.base.id}" ${group.prepared?'checked':''}> Основа готова</label><p><b>${esc(group.product?.name)} — ${esc(nutritionQuantity(group.quantity,group.product))} до приготовления</b></p><p class="nutrition-prose">${esc(group.base.instructions)}</p><ul>${group.dishes.map(d=>`<li>${esc(d.recipe.title)} · ${nutritionNumber(d.servings,1)} порц. · основа из ${esc(nutritionQuantity(d.quantity,group.product))} сырого продукта</li>`).join('')}</ul><p class="nutrition-meta">Количество основы уже учтено в покупках. После охлаждения убрать в холодильник (0–5 °C) в течение 1–2 часов и использовать за 48 часов, оставшиеся порции заморозить. Разогревать нужную порцию один раз.</p></article>`).join('');}
+function nutritionPrepPlanEditor(baseId){
+ const data=nutritionData(),base=NUTRITION_PREP_BASES.find(b=>b.id===baseId),options=nutritionPrepOptions(data,baseId),weekKey=nutritionSelectedWeek;if(!base)return;
+ openModal(base.title,[
+  {name:'day',label:'Начать с',type:'select',value:String(nutritionDefaultDay()),options:nutritionDayOptions()},
+  {name:'servings',label:'Порций каждого блюда',type:'money',value:data.profile.people||1},
+  ...options.map((x,index)=>({name:'dish'+index,label:x.recipe.title,type:'checkbox',value:true,help:`Завершение из готовой основы — ${x.finish.minutes} мин, работа руками — ${x.finish.active} мин.`})),
+  {name:'replace',label:'Разрешить замену уже запланированных блюд',type:'checkbox',value:false}
+ ],async v=>{
+  let plan;try{plan=nutritionBuildPrepPlan(data,baseId,{dayIndex:Number(v.day),servings:v.servings,recipeIds:options.filter((x,i)=>v['dish'+i]).map(x=>x.recipe.id),idPrefix:'prep-'+uid()});}catch(error){toast(error.message);return;}
+  const result=nutritionPlanMeals(data,weekKey,plan.requests,{replace:v.replace,newRecipes:plan.recipes});
+  if(!result.ok){toast(result.error);return;}
+  nutritionView='prep';await commit();closeModal();toast('Блюда в меню, общая основа и покупки рассчитаны.');
+ },{submitLabel:'Запланировать выбранные блюда'});
+ $('#modalBody').insertAdjacentHTML('beforeend',`<p class="nutrition-meta">Блюда разместятся в выбранной неделе на ближайшие два дня, начиная с указанного. ${esc(base.instructions)}</p><div id="nutritionPrepPlanPreview" aria-live="polite"></div>`);
+ function preview(){const v=formValues($('#modalForm'));try{const plan=nutritionBuildPrepPlan(data,baseId,{dayIndex:Number(v.day),servings:v.servings,recipeIds:options.filter((x,i)=>v['dish'+i]).map(x=>x.recipe.id),idPrefix:'preview-prep'});$('#nutritionPrepPlanPreview').innerHTML=plan.requests.map(r=>`<p>${esc(nutritionDayOptions()[r.dayIndex].label)} · ${esc(NUTRITION_MEALS[r.meal])} · ${esc(plan.recipes.find(x=>x.id===r.recipeId).title)} · ${nutritionNumber(r.servings,1)} порц.</p>`).join('');}catch(error){$('#nutritionPrepPlanPreview').textContent=error.message;}}
+ $('#modalBody').onchange=preview;$('#modalBody').oninput=preview;preview();
+}
+
 function bindNutrition(){
  document.addEventListener('click',async e=>{
-  const el=e.target.closest('[data-nutrition-view],[data-nutrition-shift],[data-nutrition-profile],[data-nutrition-copy],[data-nutrition-pick],[data-nutrition-recipe],[data-nutrition-recipe-new],[data-nutrition-product],[data-nutrition-product-new],[data-nutrition-import],[data-nutrition-export]');if(!el)return;
+  const el=e.target.closest('[data-nutrition-find],[data-nutrition-preferences],[data-nutrition-feedback],[data-nutrition-plan-recipe],[data-nutrition-substitute],[data-nutrition-prep-plan],[data-nutrition-view],[data-nutrition-shift],[data-nutrition-profile],[data-nutrition-copy],[data-nutrition-pick],[data-nutrition-recipe],[data-nutrition-recipe-new],[data-nutrition-product],[data-nutrition-product-new],[data-nutrition-import],[data-nutrition-export]');if(!el)return;
+  if(el.hasAttribute('data-nutrition-find')){nutritionFinderModal();return;}
+  if(el.hasAttribute('data-nutrition-preferences')){nutritionPreferencesEditor();return;}
+  if(el.dataset.nutritionPlanRecipe){nutritionPlanEditor(el.dataset.nutritionPlanRecipe);return;}
+  if(el.dataset.nutritionSubstitute){nutritionSubstitutionEditor(el.dataset.nutritionSubstitute);return;}
+  if(el.dataset.nutritionPrepPlan){nutritionPrepPlanEditor(el.dataset.nutritionPrepPlan);return;}
+  if(el.dataset.nutritionFeedback){const data=nutritionData(),recipe=data.recipes.find(r=>r.id===el.dataset.recipeId);if(!recipe)return;const value=el.dataset.nutritionFeedback,initial=formValues($('#modalForm'));nutritionSetPreference(data,recipe.id,nutritionRecipePreference(data,recipe)===value?'':value);await commit();nutritionFinderModal(initial);return;}
   if(el.dataset.nutritionView){nutritionView=el.dataset.nutritionView;renderNutrition();}
   if(el.dataset.nutritionShift){nutritionSelectedWeek=nutritionDate(nutritionSelectedWeek,Number(el.dataset.nutritionShift));renderNutrition();}
   if(el.hasAttribute('data-nutrition-profile'))nutritionProfileEditor();
@@ -6411,6 +7051,7 @@ function bindNutrition(){
     renderNutrition();toast('Меню загружено на это устройство');
    }catch{toast('Не удалось загрузить меню. Проверь файл.');}finally{el.value='';}return;
   }
+  if(el.dataset.nutritionBasePrepared){const group=nutritionSharedPrep(nutritionData(),selectedNutritionWeek()).find(g=>g.base.id===el.dataset.nutritionBasePrepared);if(group){const week=selectedNutritionWeek(),id=group.base.id;week.preparedBases=el.checked?[...new Set([...(week.preparedBases||[]),id])]:(week.preparedBases||[]).filter(x=>x!==id);await commit();}return;}
   if(el.matches('[data-nutrition-pantry]')){const amount=parseMoney(el.value||'0');if(!Number.isFinite(amount)||amount<0){toast('Укажи количество от нуля');return;}selectedNutritionWeek().pantry[el.dataset.nutritionPantry]=amount;await commit();}
   for(const [attribute,list] of [['nutritionBought','bought'],['nutritionPrepared','prepared']])if(el.dataset[attribute]){const week=selectedNutritionWeek(),id=el.dataset[attribute];week[list]=el.checked?[...new Set([...week[list],id])]:week[list].filter(x=>x!==id);await commit();}
  });

@@ -48,3 +48,9 @@ test('salmon recipes use ordinary catalog ingredients and are installed once',()
  const data=createNutrition();ensureNutritionStarters(data);ensureNutritionPlanningRecipes(data);assert.equal(validateNutrition(data),true);assert.ok(data.recipes.some(r=>r.id==='planner-salmon-dinner'));const before=structuredClone(data);ensureNutritionPlanningRecipes(data);assert.deepEqual(data,before);
  const recipe=data.recipes.find(r=>r.id==='starter-b3');if(recipe)assert.ok(Array.isArray(nutritionIngredientAlternatives(data,recipe,0)));
 });
+
+test('natural ham cheese and mushroom wishes do not treat raw fish as cheese or filler as food',()=>{
+ const data=createNutrition();ensureNutritionStarters(data);ensureNutritionPlanningRecipes(data);
+ const result=nutritionWishProducts(data,'Хочу блюда с ветчиной, сыром и грибами');
+ assert.deepEqual(result.products.map(p=>p.name),['Ветчина','Сыр полутвёрдый','Шампиньоны']);assert.deepEqual(result.unknown,[]);
+});

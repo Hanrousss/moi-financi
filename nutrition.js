@@ -55,6 +55,7 @@ export function validateNutrition(value){
  if(!object(value)||value.version!==1||!object(value.profile)||!unique(value.products)||!unique(value.recipes)||!object(value.weeks))return false;
  if(value.receiptImports!=null&&!validateReceiptHistory(value.receiptImports))return false;
  if(value.groceryCatalogStatus!=null&&!validateGroceryCatalogStatus(value.groceryCatalogStatus))return false;
+ if(Object.values(value.weeks).some(w=>w&&w.planning!=null&&(!object(w.planning)||!['wishes','pantry'].includes(w.planning.mode)||!text(w.planning.wishes)||w.planning.wishes.length>500||!Number.isInteger(w.planning.startDay)||w.planning.startDay<0||w.planning.startDay>6||!Number.isInteger(w.planning.days)||w.planning.days<1||w.planning.startDay+w.planning.days>7||!nullable(w.planning.activeMinutes)||!Array.isArray(w.planning.avoidedProducts)||w.planning.avoidedProducts.some(id=>!value.products.some(p=>p.id===id)))))return false;
  if(value.grocery!=null&&!validateGrocerySettings(value.grocery)||!value.products.every(validateGroceryProduct))return false;
  const p=value.profile;if(!object(p.targets)||!NUTRIENTS.every(k=>nullable(p.targets[k]))||!nullable(p.budget)||!positive(p.people)||!nullable(p.prepMinutes)||!['allergies','preferences','shop'].every(k=>text(p[k])))return false;
  if(!value.products.every(p=>text(p.name)&&['g','ml'].includes(p.unit)&&object(p.nutrition)&&NUTRIENTS.every(k=>nullable(p.nutrition[k]))&&(p.price===null||object(p.price)&&positive(p.price.quantity)&&(p.price.purchaseStep==null||positive(p.price.purchaseStep))&&nullable(p.price.byn)&&['estimate','reference','confirmed'].includes(p.price.status)&&text(p.price.date)&&text(p.price.source))&&(p.note==null||text(p.note))))return false;
@@ -136,14 +137,14 @@ function nutritionStockReasons(data,week,recipe,quantities,reuse,dayIndex,meal,e
  return {pantry,prepared,leftovers,reasons};
 }
 
-export function nutritionRecommendations(data,week,dayIndex,meal,extraIndex=null){
+export function nutritionRecommendations(data,week,dayIndex,meal,extraIndex=null,{recipeFilter=()=>true,completionFilter=recipeFilter}={}){
  const day=week.days[dayIndex],targets=data.profile.targets,base=nutritionReplaceMeal(day,meal,extraIndex,null);
  if(meal==='extra')base.extras=base.extras.filter(Boolean);
  const leftovers=nutritionRecentLeftovers(data,week,dayIndex,meal,extraIndex),baseRecipeTotals=new Map(data.recipes.map(r=>[r.id,nutritionRecipeTotals(data,r)]));
- const options=data.recipes.filter(r=>nutritionRecipeAllowed(data,r)&&(meal==='extra'?['snack','drink'].includes(r.meal):r.meal===meal));
+ const options=data.recipes.filter(r=>recipeFilter(r)&&nutritionRecipeAllowed(data,r)&&(meal==='extra'?['snack','drink'].includes(r.meal):r.meal===meal));
  const empty=['breakfast','lunch','dinner'].filter(key=>key!==meal&&!base[key]);
  const multipliers=[.5,.75,1,1.25,1.5,2];
- const completionOptions=empty.map(key=>data.recipes.filter(r=>r.meal===key&&nutritionRecipeAllowed(data,r)&&NUTRIENTS.every(k=>baseRecipeTotals.get(r.id)[k]!=null)).flatMap(r=>multipliers.map(servings=>({recipeId:r.id,servings,meal:key}))));
+ const completionOptions=empty.map(key=>data.recipes.filter(r=>r.meal===key&&completionFilter(r)&&nutritionRecipeAllowed(data,r)&&NUTRIENTS.every(k=>baseRecipeTotals.get(r.id)[k]!=null)).flatMap(r=>multipliers.map(servings=>({recipeId:r.id,servings,meal:key}))));
  const completions=[];
  function combine(index,items){if(index===empty.length){completions.push(items);return;}for(const entry of completionOptions[index])combine(index+1,[...items,entry]);}
  if(empty.length<=2)combine(0,[]);if(!completions.length)completions.push([]);

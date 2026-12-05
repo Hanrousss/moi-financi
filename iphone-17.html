@@ -11,5 +11,6 @@
 <script>
 let fitted=true;const stage=document.querySelector('.stage'),space=document.querySelector('.device-space'),device=document.querySelector('.device'),frame=document.querySelector('iframe');
 function size(){stage.style.top=(document.querySelector('.toolbar').offsetHeight+20)+'px';const s=fitted?Math.max(.25,Math.min(1,(stage.clientWidth-28)/426,(stage.clientHeight-28)/898)):1;device.style.transform=`scale(${s})`;space.style.width=(426*s)+'px';space.style.height=(898*s)+'px';document.querySelector('#fit').setAttribute('aria-pressed',fitted);document.querySelector('#actual').setAttribute('aria-pressed',!fitted);}
+const section=new URLSearchParams(location.search).get('section');if(section==='nutrition')frame.src='./?phone-preview=1&section=nutrition';
 document.querySelector('#fit').onclick=()=>{fitted=true;size();};document.querySelector('#actual').onclick=()=>{fitted=false;size();};document.querySelector('#reload').onclick=()=>{document.querySelector('#loading').hidden=false;frame.src=frame.src;};frame.onload=()=>{document.querySelector('#loading').hidden=true;};window.addEventListener('resize',size);size();
 </script></body></html>

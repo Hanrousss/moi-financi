@@ -1192,8 +1192,8 @@ test('nutrition preferences modal restores a hidden recipe and persists likes th
 });
 test('substitution modal requires a cooking review and saves a separate variant',async()=>{
  const a=app();a.run(`normalizeState();const data=nutritionData(),r=data.recipes.find(r=>r.libraryKey==='d9'),before=cloneState(r),count=data.recipes.length;globalThis.nodes={};globalThis.document={querySelector:s=>nodes[s]??=( {insertAdjacentHTML(){},value:'',innerHTML:'',textContent:''})};formValues=()=>({ingredient:'1',product:'starter-product-cheese',quantity:50});nutritionSubstitutionEditor(r.id);`);
- await a.run("modal.submit({ingredient:'1',product:'starter-product-cheese',quantity:50,minutes:25,instructions:'Сварить макароны и приготовить грибы с сырным соусом.',checked:false})");assert.equal(a.value('data.recipes.length'),a.value('count'));
- await a.run("modal.submit({ingredient:'1',product:'starter-product-cheese',quantity:50,minutes:25,instructions:'Сварить макароны и приготовить грибы с сырным соусом.',checked:true})");
+ await a.run("modal.submit({ingredient:'1',product:'starter-product-cheese',quantity:50,minutes:25,activeMinutes:15,instructions:'Сварить макароны и приготовить грибы с сырным соусом.',checked:false})");assert.equal(a.value('data.recipes.length'),a.value('count'));
+ await a.run("modal.submit({ingredient:'1',product:'starter-product-cheese',quantity:50,minutes:25,activeMinutes:15,instructions:'Сварить макароны и приготовить грибы с сырным соусом.',checked:true})");
  assert.equal(a.value('data.recipes.length'),a.value('count')+1);assert.deepEqual(a.value('r'),a.value('before'));assert.equal(a.value('data.recipes.at(-1).libraryKey==null'),true);
  assert.equal(a.value('modal.title'),'Запланировать блюдо');assert.equal(a.value('data.recipes.at(-1).ingredients.find(i=>i.productId==="starter-product-cheese").quantity'),70);
 });
@@ -1327,4 +1327,26 @@ test('health separates planned purchases, paid checklist entries and direct expe
  a.run(`const row=currentPeriod().categoryBudgets.health.checkpoints.find(r=>r.id==='planned');changeCheckpoint(currentPeriod(),categoryById('health'),row,{...row,paid:true});`);
  assert.equal(a.value("categoryBudget(currentPeriod(),categoryById('health')).spent"),65);
  assert.doesNotMatch(a.run("checkpointList(currentPeriod(),categoryById('health'))").split('<h3>Оплаченные расходы')[0],/Покупка в планах/);
+});
+
+test('nutrition planning shows two optional starts and retains chosen meals in its day view',()=>{
+ const a=app();const intro=a.run('nutritionPlanningPanel(nutritionData(),selectedNutritionWeek())');assert.match(intro,/Есть пожелания/);assert.match(intro,/Из того, что дома/);
+ a.run(`const pw=selectedNutritionWeek();pw.planning={mode:'wishes',wishes:'ветчины с сыром',startDay:0,days:2,activeMinutes:25,avoidedProducts:[]};pw.days[0].breakfast={recipeId:nutritionData().recipes.find(r=>r.meal==='breakfast').id,servings:1};`);
+ const panel=a.run('nutritionPlanningPanel(nutritionData(),selectedNutritionWeek())');assert.equal((panel.match(/class="planning-day"/g)||[]).length,2);assert.match(panel,/Заменить блюдо/);assert.match(panel,/Уточнить продукты дома/);assert.match(panel,/Что докупить/);assert.match(panel,/Ветчина/);
+});
+
+test('bookmark toggle persists a saved recipe without changing the chosen meals',async()=>{
+ const a=app();a.run(`const bd=nutritionData(),br=bd.recipes[0],bw=selectedNutritionWeek();bw.days[0].breakfast={recipeId:br.id,servings:1};globalThis.menuBeforeBookmark=cloneState(bw.days);nutritionFeedbackToggle(bd,br,'liked');`);
+ await a.run('commit()');a.run('state=cloneState(saved.at(-1));');
+ assert.equal(a.value('nutritionData().recipePreferences[br.id]'),'liked');
+ assert.deepEqual(a.value('selectedNutritionWeek().days'),a.value('menuBeforeBookmark'));
+ a.run(`nutritionFeedbackToggle(nutritionData(),nutritionData().recipes.find(r=>r.id===br.id),'liked');`);
+ assert.equal(a.run('nutritionData().recipePreferences[br.id]'),undefined);
+});
+test('compact meal keeps full name accessible while detail view includes scaled quantities and preparation',()=>{
+ const a=app();a.run(`globalThis.detailData=nutritionData();globalThis.detailRecipe=detailData.recipes.find(r=>r.ingredients.length>0);`);
+ const compact=a.run(`nutritionMealRow(detailData,{recipeId:detailRecipe.id,servings:2},0,'breakfast')`);
+ assert.match(compact,/title="/);assert.doesNotMatch(compact,/nutrition-card-description|nutrition-card-macros/);
+ const detail=a.run('nutritionRecipeDetailsHtml(detailData,detailRecipe,2)');
+ assert.ok(detail.includes(a.value('detailRecipe.instructions')));assert.match(detail,/2 порц/);assert.match(detail,/<li>/);assert.match(detail,/ккал/);
 });

@@ -21,8 +21,10 @@ function stripImports(source) {
 const bundle = [
   "'use strict';",
   '// Generated fallback bundle for file:// and simple static hosting.',
-  '// Source files: model.js, nutrition.js, nutrition-starters.js, storage.js, app.js',
+  '// Source files: model.js, receipts.js, receipt-reader.js, groceries.js, nutrition.js, nutrition-starters.js, storage.js, app.js',
   stripExports(read('model.js')),
+  stripExports(read('receipts.js')),
+  stripExports(read('receipt-reader.js')),
   stripImports(stripExports(read('groceries.js'))),
   stripImports(stripExports(read('nutrition.js'))),
   stripExports(read('nutrition-starters.js')),

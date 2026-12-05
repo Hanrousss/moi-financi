@@ -1,3 +1,4 @@
+import { validateReceiptHistory } from './receipts.js';
 import { validateGrocerySettings, validateGroceryProduct, validateGroceryCatalogStatus } from './groceries.js';
 // Nutrition planning is deliberately separate from financial envelopes.
 const NUTRIENTS=['kcal','protein','fat','carbs'];
@@ -52,6 +53,7 @@ export function validateNutrition(value){
  const unique=rows=>Array.isArray(rows)&&rows.length<=2000&&rows.every(x=>object(x)&&id(x.id))&&new Set(rows.map(x=>x.id)).size===rows.length;
  const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&nutritionDate(x)===x;
  if(!object(value)||value.version!==1||!object(value.profile)||!unique(value.products)||!unique(value.recipes)||!object(value.weeks))return false;
+ if(value.receiptImports!=null&&!validateReceiptHistory(value.receiptImports))return false;
  if(value.groceryCatalogStatus!=null&&!validateGroceryCatalogStatus(value.groceryCatalogStatus))return false;
  if(value.grocery!=null&&!validateGrocerySettings(value.grocery)||!value.products.every(validateGroceryProduct))return false;
  const p=value.profile;if(!object(p.targets)||!NUTRIENTS.every(k=>nullable(p.targets[k]))||!nullable(p.budget)||!positive(p.people)||!nullable(p.prepMinutes)||!['allergies','preferences','shop'].every(k=>text(p[k])))return false;
@@ -71,7 +73,7 @@ export function nutritionDayStatus(data,day){
  const calorieDelta=totals.kcal==null||!(targets.kcal>0)?null:nutritionRound(totals.kcal-targets.kcal);
  const proteinMissing=totals.protein==null||!(targets.protein>0)?null:nutritionRound(Math.max(0,targets.protein-totals.protein));
  const known=NUTRIENTS.every(key=>totals[key]!=null);
- return {totals,complete,calorieDelta,proteinMissing,known,fits:complete&&known&&calorieDelta!=null&&Math.abs(calorieDelta)<=100&&proteinMissing===0};
+ return {totals,complete,calorieDelta,proteinMissing,known,fits:complete&&known&&nutritionMacroFit(totals,targets)};
 }
 function nutritionReplaceMeal(day,meal,extraIndex,entry){
  const copy={...day,extras:[...day.extras]};
@@ -112,6 +114,28 @@ function nutritionGoalScore(totals,targets){
  for(const key of ['fat','carbs'])if(targets[key]>0)score+=Math.abs(totals[key]-targets[key])/targets[key]*2;
  return score;
 }
+// A recommendation label means all configured macro targets fit, not just calories.
+export function nutritionMacroFit(totals,targets){
+ if(!(targets.kcal>0)||!(targets.protein>0)||!NUTRIENTS.every(k=>Number.isFinite(totals[k])))return false;
+ return Math.abs(nutritionRound(totals.kcal-targets.kcal))<=100&&totals.protein>=targets.protein&&['fat','carbs'].every(k=>targets[k]==null||Math.abs(totals[k]-targets[k])<=Math.max(.1,targets[k]*.1)+1e-8);
+}
+function nutritionReadyAfter(data,week,recipe,dayIndex,meal,extraIndex){
+ const slots=[];for(let d=dayIndex;d<7;d++){
+  const day=week.days[d];for(const k of ['breakfast','lunch','dinner'])if(d>dayIndex||(meal!=='extra'&&['breakfast','lunch','dinner'].indexOf(k)>=['breakfast','lunch','dinner'].indexOf(meal)))slots.push(day[k]);
+  day.extras.forEach((e,i)=>{if(d>dayIndex||meal!=='extra'||extraIndex!=null&&i>=extraIndex)slots.push(e);});
+ }
+ const scheduled=slots.some(e=>e?.recipeId===recipe.id);
+ return {ready:scheduled&&week.prepared.includes(recipe.id),base:scheduled&&recipe.prepBaseId&&(week.preparedBases||[]).includes(recipe.prepBaseId)};
+}
+function nutritionStockReasons(data,week,recipe,quantities,reuse,dayIndex,meal,extraIndex){
+ const pantry=[...quantities].flatMap(([id,need])=>{const product=data.products.find(p=>p.id===id),used=Math.min(need,Number(week.pantry[id])||0);return used>=10&&!/масло|сахар|чеснок|имбирь|корица|кофе|чай|соевый/i.test(product?.name||'')?[{productId:id,product,used:nutritionRound(used)}]:[];});
+ const leftovers=reuse.filter(l=>week.bought.includes(l.productId)&&l.used>=10),prepared=nutritionReadyAfter(data,week,recipe,dayIndex,meal,extraIndex);
+ const reasons=[];if(prepared.ready)reasons.push('Блюдо уже приготовлено');else if(prepared.base)reasons.push('Есть готовая заготовка');
+ if(pantry.length)reasons.push('Есть дома: '+pantry.slice(0,3).map(p=>p.product.name.toLocaleLowerCase('ru')).join(', '));
+ if(leftovers.length)reasons.push('Использует остатки купленных продуктов');
+ return {pantry,prepared,leftovers,reasons};
+}
+
 export function nutritionRecommendations(data,week,dayIndex,meal,extraIndex=null){
  const day=week.days[dayIndex],targets=data.profile.targets,base=nutritionReplaceMeal(day,meal,extraIndex,null);
  if(meal==='extra')base.extras=base.extras.filter(Boolean);
@@ -119,7 +143,7 @@ export function nutritionRecommendations(data,week,dayIndex,meal,extraIndex=null
  const options=data.recipes.filter(r=>nutritionRecipeAllowed(data,r)&&(meal==='extra'?['snack','drink'].includes(r.meal):r.meal===meal));
  const empty=['breakfast','lunch','dinner'].filter(key=>key!==meal&&!base[key]);
  const multipliers=[.5,.75,1,1.25,1.5,2];
- const completionOptions=empty.map(key=>data.recipes.filter(r=>r.meal===key&&nutritionRecipeAllowed(data,r)&&NUTRIENTS.every(k=>baseRecipeTotals.get(r.id)[k]!=null)).slice(0,8).flatMap(r=>multipliers.map(servings=>({recipeId:r.id,servings,meal:key}))));
+ const completionOptions=empty.map(key=>data.recipes.filter(r=>r.meal===key&&nutritionRecipeAllowed(data,r)&&NUTRIENTS.every(k=>baseRecipeTotals.get(r.id)[k]!=null)).flatMap(r=>multipliers.map(servings=>({recipeId:r.id,servings,meal:key}))));
  const completions=[];
  function combine(index,items){if(index===empty.length){completions.push(items);return;}for(const entry of completionOptions[index])combine(index+1,[...items,entry]);}
  if(empty.length<=2)combine(0,[]);if(!completions.length)completions.push([]);
@@ -136,21 +160,27 @@ export function nutritionRecommendations(data,week,dayIndex,meal,extraIndex=null
    const desired=targets.kcal>0&&unit.kcal>0&&other.kcal!=null?(targets.kcal-other.kcal)/unit.kcal:1;
    const portions=new Set([1,...multipliers]);
    if(lower<=upper){const floor=Math.ceil((lower-1e-8)*100)/100,ceiling=Math.floor((upper+1e-8)*100)/100;if(floor<=ceiling)portions.add(nutritionRound(Math.max(floor,Math.min(ceiling,desired))));}
+   let idealLower=lower,idealUpper=upper;
+   for(const key of ['fat','carbs'])if(targets[key]!=null&&other[key]!=null){const tolerance=Math.max(.1,targets[key]*.1);if(unit[key]>0){idealLower=Math.max(idealLower,(targets[key]-tolerance-other[key])/unit[key]);idealUpper=Math.min(idealUpper,(targets[key]+tolerance-other[key])/unit[key]);}else if(Math.abs(other[key]-targets[key])>tolerance)idealUpper=-1;}
+   if(idealLower<=idealUpper){const lo=Math.ceil((idealLower-1e-8)*100)/100,hi=Math.floor((idealUpper+1e-8)*100)/100;if(lo<=hi)portions.add(nutritionRound(Math.max(lo,Math.min(hi,desired))));}
    for(const servings of portions){
     const totals={};for(const k of Object.keys(other))totals[k]=other[k]==null||unit[k]==null?null:nutritionRound(other[k]+unit[k]*servings);
     const complete=empty.length===completion.length;
     const feasible=complete&&NUTRIENTS.every(k=>totals[k]!=null)&&targets.kcal>0&&targets.protein>0&&Math.abs(nutritionRound(totals.kcal-targets.kcal))<=100&&totals.protein>=targets.protein;
+    const macroFit=feasible&&nutritionMacroFit(totals,targets);
     const taste=nutritionRecipePreference(data,recipe);
     const score=nutritionGoalScore(totals,targets)+Math.abs(servings-1)*.15+(taste==='complex'?3:taste==='liked'?-1:0);
-    if(!best||Number(feasible)>Number(best.feasible)||feasible===best.feasible&&score<best.score)best={servings,totals,completion,feasible,score};
+    if(!best||Number(macroFit)>Number(best.macroFit)||macroFit===best.macroFit&&(Number(feasible)>Number(best.feasible)||feasible===best.feasible&&score<best.score))best={servings,totals,completion,feasible,macroFit,score};
    }
   }
   const quantities=new Map();for(const i of recipe.ingredients)quantities.set(i.productId,(quantities.get(i.productId)||0)+i.quantity/recipe.portions*best.servings);
   const reuse=leftovers.filter(l=>quantities.has(l.productId)).map(l=>({...l,used:nutritionRound(Math.min(l.quantity,quantities.get(l.productId)))}));
   // Prioritise useful meal ingredients over tiny spice/dry-coffee leftovers.
   const reuseScore=reuse.reduce((n,l)=>n+(l.used>=10?Math.min(1,l.used/l.quantity)*( /фарш|мяс|куриц|говяд|индей|рыб|творог|сыр|гриб/i.test(l.product?.name||'')?3:1):0),0);
-  return {recipe,...best,reuse,reuseScore};
- }).sort((a,b)=>Number(b.feasible)-Number(a.feasible)||(a.score-Math.min(1.5,a.reuseScore*.5))-(b.score-Math.min(1.5,b.reuseScore*.5))||a.recipe.title.localeCompare(b.recipe.title,'ru'));
+  const stock=nutritionStockReasons(data,week,recipe,quantities,reuse,dayIndex,meal,extraIndex);
+  const reasons=[...(best.macroFit?[best.completion.length?'Подходит по КБЖУ с дополнением дня':'Подходит по КБЖУ']:[]),...stock.reasons];
+  return {recipe,...best,reuse,reuseScore,stock,reasons,recommended:reasons.length>0};
+ }).sort((a,b)=>Number(b.recommended)-Number(a.recommended)||Number(b.macroFit)-Number(a.macroFit)||Number(b.feasible)-Number(a.feasible)||Number(b.stock.prepared.ready||b.stock.prepared.base)-Number(a.stock.prepared.ready||a.stock.prepared.base)||(a.score-Math.min(1.5,a.reuseScore*.5))-(b.score-Math.min(1.5,b.reuseScore*.5))||a.recipe.title.localeCompare(b.recipe.title,'ru'));
 }
 
 export function nutritionActiveMinutes(recipe){

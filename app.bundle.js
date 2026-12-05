@@ -2,7 +2,7 @@
 
 // Generated fallback bundle for file:// and simple static hosting.
 
-// Source files: model.js, nutrition.js, nutrition-starters.js, storage.js, app.js
+// Source files: model.js, receipts.js, receipt-reader.js, groceries.js, nutrition.js, nutrition-starters.js, storage.js, app.js
 
 const VERSION = 5;
 const MONTHS_RU = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
@@ -451,6 +451,154 @@ function validateState(v){
 }
 
 
+// Receipt parsing produces a draft only. Applying stock requires explicit approval.
+const RECEIPT_LIMIT=200;
+const receiptNormalize=s=>String(s||'').toLocaleLowerCase('ru').replaceAll('ё','е').replace(/\s+/g,' ').trim();
+const RECEIPT_ALIASES=[
+ ['Молоко 2.5%',/\bmilk\b|молоко/i,/овсян|миндал|кокос|растительн|соев/i],
+ ['Яйца',/яйц|\beggs?\b/i],['Шампиньоны',/шампин|champignon|mushroom/i,/маринован|консерв/i],
+ ['Сыр полутвёрдый',/сыр.*(?:российск|голландск|гауда|тильзит|полутверд)|\bcheese\b/i,/плавлен|творожн|сырок|соус/i],
+ ['Ветчина',/ветчин|\bham\b/i,/пицц|сэндвич|салат/i],['Картофель',/картоф|\bpotato/i,/чипс|пюре|фри/i],
+ ['Куриное филе',/(?:курин|куриц).*филе|филе.*(?:курин|куриц)|chicken breast/i,/фарш|котлет/i],
+ ['Фарш птицы, около 8% жира',/фарш.*(?:птиц|курин|индей)|(?:птиц|курин|индей).*фарш/i],
+ ['Творог рассыпчатый 5%',/творог/i,/сырок|масса|десерт/i],['Йогурт натуральный 2%',/йогурт.*(?:натурал|без сахар)|натурал.*йогурт/i,/питьев|клубнич|десерт/i],
+ ['Огурцы',/огурц/i,/маринован|солен/i],['Помидоры',/помидор|томаты свеж/i],['Капуста белокочанная',/капуст.*белокочан|белокочан.*капуст/i],
+ ['Морковь',/морков/i,/по-корейск/i],['Лук репчатый',/лук.*репчат|репчат.*лук/i],['Рис',/(?:^|\s)рис(?:\s|$|,)/i,/каша|готов|смесь/i],
+ ['Макароны',/макарон|спагетти|пенне|фузилли/i],['Мука',/мука.*пшенич|пшенич.*мука/i],['Лаваш тонкий',/лаваш/i,/рулет|начинк/i],
+ ['Хлеб для тостов',/хлеб.*тост|тост.*хлеб/i],['Брокколи замороженная',/брокколи/i,/суп|смесь|соус/i],['Нут консервированный без жидкости',/нут.*консерв|консерв.*нут/i],
+ ['Яблоки',/яблок/i,/сок|пюре|повидл|компот|пирог/i],['Банан без кожуры',/банан/i,/йогурт|сок|молок/i],['Груша',/груш/i,/сок|пюре|компот/i]
+];
+function receiptMatchProduct(name,products){
+ const text=receiptNormalize(name);
+ const exact=products.filter(p=>text===receiptNormalize(p.name)||text.startsWith(receiptNormalize(p.name)+' '));
+ if(exact.length===1&&!RECEIPT_ALIASES.some(([canonical,,reject])=>canonical===exact[0].name&&reject?.test(text)))return exact[0];
+ const aliases=RECEIPT_ALIASES.filter(([,pattern,reject])=>pattern.test(text)&&!reject?.test(text));
+ const candidates=products.filter(p=>aliases.some(([canonical])=>receiptNormalize(p.name)===receiptNormalize(canonical)));
+ return candidates.length===1?candidates[0]:null;
+}
+function receiptAmount(text,product){
+ if(/-\s*\d+(?:[.,]\d+)?\s*(?:кг|гр|г|мл|л|шт|kg|ml|g|l|pcs?)(?=\s|$|[^а-яa-z])|[xх×*]\s*-\d/i.test(text))return {quantity:null,unit:product?.unit||'g',warning:'Отрицательное количество: проверь возврат. Автоматического пополнения не будет.'};
+ const cleaned=text.replaceAll(',', '.'),mass=cleaned.match(/(\d+(?:\.\d+)?)\s*(кг|kg|г\.?|гр\.?|g|мл|ml|л|l)(?=\s|$|[^а-яa-z])/i);
+ const countMatch=cleaned.match(/(?:кг|гр|г|мл|л|шт\.?|pcs?|kg|ml|g|l)\s*[xх×*]\s*(\d{1,3})(?![.\d])/i)||cleaned.match(/(?:кол(?:ичество|[.-]во)?\s*[:=]?\s*)(\d{1,3})(?![.\d])/i);
+ const pieces=cleaned.match(/(\d{1,3})\s*(?:шт\.?|pcs?)(?=\s|$|[^a-zа-я])/i);
+ const count=countMatch?Number(countMatch[1]):mass&&pieces?Number(pieces[1]):1;
+ if(count<1||count>100)return {quantity:null,unit:product?.unit||'g',warning:'Проверь число упаковок'};
+ if(mass&&product?.name==='Банан без кожуры')return {quantity:null,unit:'g',warning:'В чеке обычно вес с кожурой. Укажи вес мякоти вручную.'};
+ if(mass&&product?.name==='Нут консервированный без жидкости'&&!/без жидкост|слит|drained/i.test(text))return {quantity:null,unit:'g',warning:'Нужен вес нута без жидкости, а не вес банки. Проверь упаковку и укажи вручную.'};
+ if(mass){const unit=mass[2].toLowerCase().replace('.',''),volume=['мл','ml','л','l'].includes(unit),basis=['кг','kg','л','l'].includes(unit)?1000:1,quantity=Math.round(Number(mass[1])*basis*count*100)/100;
+  if(product&&product.unit!==(volume?'ml':'g'))return {quantity:null,unit:product.unit,warning:'В чеке другая единица: укажи количество в единицах продукта'};
+  return {quantity:quantity>0&&quantity<=1e7?quantity:null,unit:volume?'ml':'g',warning:count>1?`Учтено упаковок: ${count}. Проверь общий вес / объём.`:''};
+ }
+ if(pieces&&product?.name==='Яйца')return {quantity:Number(pieces[1])*count*50,unit:'g',warning:'Оценка: одно яйцо ≈ 50 г без скорлупы. Проверь количество.'};
+ return {quantity:null,unit:product?.unit||'g',warning:'Вес или объём не распознан. Укажи вручную; цена не используется как вес.'};
+}
+function receiptDraftRow(rawName,products,index){
+ const product=receiptMatchProduct(rawName,products),amount=receiptAmount(rawName,product);
+ return {id:'row-'+index,rawName:rawName.slice(0,600),name:rawName.replace(/\s+\d.*$/,'').slice(0,200),productId:product?.id||'',...amount,selected:!!product&&amount.quantity>0};
+}
+function receiptParse(input,products){
+ if(typeof input!=='string'||input.length>200000)throw new Error('Слишком много текста. Загрузи один чек или часть списка.');
+ const trimmed=input.trim();if(!trimmed)return [];
+ if(/(?:^|\n)\s*(?:(?:кассовый\s+)?чек\s+возврата|возврат\s+прихода)/i.test(trimmed))throw new Error('Это чек возврата. Исправь остатки вручную; он не должен пополнять запасы.');
+ if(/^[\[{]/.test(trimmed)){
+  let parsed;try{parsed=JSON.parse(trimmed);}catch{throw new Error('Не удалось прочитать JSON чека');}
+  const items=Array.isArray(parsed)?parsed:parsed.items||parsed.products||parsed.positions;
+  if(!Array.isArray(items)||items.length>RECEIPT_LIMIT)throw new Error('В JSON нужен список items с name, quantity и unit.');
+  return items.filter(i=>i&&typeof (i.name||i.title)==='string').map((i,n)=>{
+   const title=i.name||i.title,unit=String(i.unit||''),q=Number(i.quantity),count=Number(i.count||1),pack=Number(i.packSize);
+   const text=title+(Number.isFinite(pack)&&pack>0?' '+pack+' '+unit:Number.isFinite(q)&&q>0&&unit?' '+q+' '+unit:'')+(count>1?' x '+count:'');
+   const row=receiptDraftRow(text,products,n);row.rawName=title;
+   if(!(Number.isFinite(q)&&q>0&&unit)&&!(pack>0&&unit)){row.quantity=null;row.selected=false;row.warning='Укажи вес или объём вручную';}return row;
+  });
+ }
+ const rawLines=trimmed.split(/\r?\n/);const separator=rawLines[0].includes(';')?';':rawLines[0].includes('\t')?'\t':',';
+ const csvCells=line=>{const out=[];let value='',quoted=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(quoted&&line[i+1]==='"'){value+='"';i++;}else quoted=!quoted;}else if(c===separator&&!quoted){out.push(value.trim());value='';}else value+=c;}out.push(value.trim());return out;};
+ const headers=csvCells(rawLines[0]).map(receiptNormalize),nameIndex=headers.findIndex(x=>['name','title','наименование','товар','продукт'].includes(x)),quantityIndex=headers.findIndex(x=>['quantity','количество','вес'].includes(x)),unitIndex=headers.findIndex(x=>['unit','единица','ед'].includes(x));
+ if(nameIndex>=0&&quantityIndex>=0&&unitIndex>=0){return receiptParse(JSON.stringify({items:rawLines.slice(1).filter(x=>x.trim()).map(line=>{const cells=csvCells(line);return {name:cells[nameIndex],quantity:Number(String(cells[quantityIndex]).replace(',','.')),unit:cells[unitIndex]};})}),products);}
+ const lines=trimmed.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,'').replace(/<\/(?:p|div|li|tr|h\d)>|<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/&amp;/g,'&').split(/\r?\n/).map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
+ const skip=/^(?:итого|всего|к оплате|кассир|скидка|бонус|адрес|телефон|инн|унп|чек|доставка|оплата|номер заказа|заказ\s*№|магазин|штрихкод|банковск|наличн|безналич|сдача|подытог|итог|total|subtotal|payment|www\.|https?:|[\d\s:./-]+$)/i;
+ const rows=[];
+ for(let i=0;i<lines.length;i++){
+  let line=lines[i];if(/^\d+(?:[.,]\d+)?\s*(?:BYN|BR|руб\.?|р\.?|ƃ|₽)\s*$/i.test(line))continue;if(skip.test(line)||!/[а-яa-z]{3}/i.test(line)||line.length<3)continue;
+  // Weight/count and fiscal arithmetic often sit on the following one or two lines.
+  for(let n=0;n<3&&i+1<lines.length;n++){const next=lines[i+1];if(/^(?:\d+(?:[.,]\d+)?\s*(?:кг|г|гр|мл|л|шт|kg|g|ml|l|pc)|[xх×*]\s*\d|кол(?:ичество|[.-]во)?\s*[:=])/i.test(next)){line+=' '+next;i++;}else break;}
+  rows.push(receiptDraftRow(line,products,rows.length));if(rows.length>RECEIPT_LIMIT)throw new Error('В списке больше 200 строк. Загрузи один чек.');
+ }
+ return rows;
+}
+function receiptValidDate(s){return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;}
+function validateReceiptHistory(history){return Array.isArray(history)&&history.length<=200&&history.every(r=>r&&Array.isArray(r.fingerprints)&&r.fingerprints.length>0&&r.fingerprints.length<=2&&r.fingerprints.every(f=>typeof f==='string'&&/^[a-f0-9]{64}$/.test(f))&&receiptValidDate(r.weekKey)&&new Date(r.weekKey).getUTCDay()===1&&receiptValidDate(r.date)&&Number.isInteger(r.count)&&r.count>0&&r.count<=200);}
+function receiptWasImported(data,fingerprints){return (data.receiptImports||[]).some(r=>r.fingerprints.some(f=>fingerprints.includes(f)));}
+async function receiptFingerprint(value){const bytes=typeof value==='string'?new TextEncoder().encode(receiptNormalize(value)):value;return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');}
+function receiptApply(data,weekKey,draft,{approved=false,allowDuplicate=false,fingerprints=[],date,idFactory}={}){
+ if(!approved)throw new Error('Сначала проверь строки и подтверди добавление.');
+ if(!Array.isArray(draft)||draft.length>200)throw new Error('Некорректный список покупок');
+ if(receiptWasImported(data,fingerprints)&&!allowDuplicate)throw new Error('Этот чек уже добавлялся. Подтверди повторное добавление отдельно.');
+ const rows=draft.filter(r=>r.selected);if(!rows.length)throw new Error('Выбери хотя бы один продукт');
+ const products=structuredClone(data.products),pantry={...(data.weeks[weekKey]?.pantry||{})};let sequence=0;
+ for(const row of rows){
+  if(!Number.isFinite(row.quantity)||row.quantity<=0||row.quantity>1e7||!['g','ml'].includes(row.unit))throw new Error('Проверь количество в каждой выбранной строке');
+  let product=products.find(p=>p.id===row.productId);
+  if(row.productId==='__new__'){
+   const name=String(row.name||'').trim();if(!name||name.length>200)throw new Error('Укажи название нового продукта');
+   product=products.find(p=>receiptNormalize(p.name)===receiptNormalize(name)&&p.unit===row.unit);
+   if(!product){let id;do{id=idFactory?idFactory():'receipt-product-'+Date.now()+'-'+sequence++;}while(products.some(p=>p.id===id));product={id,name,unit:row.unit,nutrition:{kcal:null,protein:null,fat:null,carbs:null},price:null,note:'Добавлен из покупки. КБЖУ нужно заполнить отдельно.'};products.push(product);}
+  }
+  if(!product||product.unit!==row.unit)throw new Error('Выбери продукт и проверь его единицу измерения');
+  pantry[product.id]=Math.round(((pantry[product.id]||0)+row.quantity)*100)/100;if(pantry[product.id]>1e9)throw new Error('Слишком большое количество');
+ }
+ if(products.length>2000)throw new Error('В книге уже слишком много продуктов');
+ const history=[...(data.receiptImports||[]),{fingerprints:[...new Set(fingerprints)],weekKey,date,count:rows.length}].slice(-200);
+ if(!validateReceiptHistory(history)||!data.weeks[weekKey])throw new Error('Проверь неделю и данные чека');
+ // Commit only after every selected row and the duplicate check have passed.
+ data.products=products;data.weeks[weekKey].pantry=pantry;data.receiptImports=history;
+ return rows.length;
+}
+
+
+// Files stay on the device. Only OCR/PDF program and language files are downloaded.
+let receiptOcrLibrary=null;
+async function receiptLoadOcr(){
+ if(globalThis.Tesseract)return globalThis.Tesseract;
+ if(!receiptOcrLibrary)receiptOcrLibrary=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';script.crossOrigin='anonymous';
+  const timer=setTimeout(()=>{script.remove();reject(new Error('Не удалось загрузить распознавание. Проверь интернет или вставь текст чека.'));},30000);
+  script.onload=()=>{clearTimeout(timer);globalThis.Tesseract?resolve(globalThis.Tesseract):reject(new Error('Распознавание недоступно'));};script.onerror=()=>{clearTimeout(timer);script.remove();reject(new Error('Не удалось загрузить распознавание. Можно вставить текст чека.'));};document.head.append(script);
+ }).catch(e=>{receiptOcrLibrary=null;throw e;});
+ return receiptOcrLibrary;
+}
+async function receiptImageCanvas(file,signal){
+ const url=URL.createObjectURL(file),img=new Image();
+ try{await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(new Error('Не удалось открыть изображение. Попробуй PNG или JPG.'));img.src=url;});signal?.throwIfAborted();
+  const scale=Math.min(3,2200/Math.max(img.naturalWidth,img.naturalHeight));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);return canvas;
+ }finally{URL.revokeObjectURL(url);}
+}
+async function receiptReadFile(file,{onProgress=()=>{},signal}={}){
+ if(!file||file.size>12*1024*1024)throw new Error('Выбери файл размером до 12 МБ');
+ let worker=null;const abort=()=>worker?.terminate();signal?.addEventListener('abort',abort);
+ const recognize=async image=>{signal?.throwIfAborted();if(!worker){onProgress('Загружаю распознавание…');const lib=await receiptLoadOcr();signal?.throwIfAborted();worker=await lib.createWorker(['rus','eng'],1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js',langPath:'https://tessdata.projectnaptha.com/4.0.0_fast',logger:m=>{if(m.status==='recognizing text')onProgress('Распознаю текст: '+Math.round(m.progress*100)+'%');}});if(signal?.aborted){await worker.terminate();signal.throwIfAborted();}}
+  const result=await worker.recognize(image);return result.data.text;
+ };
+ try{
+  signal?.throwIfAborted();
+  if(file.type.startsWith('image/'))return await recognize(await receiptImageCanvas(file,signal));
+  if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
+   onProgress('Открываю PDF…');const pdfjs=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.mjs';
+   const task=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false});const pdf=await task.promise;
+   try{if(pdf.numPages>8)throw new Error('В PDF больше 8 страниц. Загрузи чек отдельным файлом.');let text='';
+    for(let i=1;i<=pdf.numPages;i++){signal?.throwIfAborted();onProgress('Читаю страницу '+i+' из '+pdf.numPages);const page=await pdf.getPage(i),content=await page.getTextContent();let pageText='',lastY=null;
+     for(const item of content.items){if(!('str' in item))continue;const y=item.transform?.[5];if(lastY!=null&&Math.abs(y-lastY)>3)pageText+='\n';pageText+=item.str+' ';if(item.hasEOL)pageText+='\n';lastY=y;}
+     if(pageText.trim().length<30){const natural=page.getViewport({scale:1}),viewport=page.getViewport({scale:Math.min(2,2200/Math.max(natural.width,natural.height))}),canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;pageText=await recognize(canvas);canvas.width=canvas.height=1;}
+     text+=pageText+'\n';if(text.length>200000)throw new Error('В файле слишком много текста. Загрузи один чек.');page.cleanup();
+    }return text;
+   }finally{await pdf.destroy();}
+  }
+  if(/^text\//.test(file.type)||/\.(?:txt|csv|json|html?)$/i.test(file.name)){const text=await file.text();if(text.length>200000)throw new Error('В файле слишком много текста');return text;}
+  throw new Error('Поддерживаются изображения, PDF и текстовые чеки TXT, CSV, JSON, HTML.');
+ }finally{signal?.removeEventListener('abort',abort);if(worker)await worker.terminate().catch(()=>{});}
+}
+
+
 // Public catalogue estimates are independent of financial transactions and nutrition values.
 const GROCERY_STORES={edostavka:{name:'Е-доставка',home:'https://edostavka.by/'},green:{name:'Green',home:'https://green-dostavka.by/'}};
 const GROCERY_PRODUCT_NAMES={mushrooms:['шампиньоны'],cheese:['сыр полутвердый']};
@@ -540,6 +688,7 @@ function validateNutrition(value){
  const unique=rows=>Array.isArray(rows)&&rows.length<=2000&&rows.every(x=>object(x)&&id(x.id))&&new Set(rows.map(x=>x.id)).size===rows.length;
  const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&nutritionDate(x)===x;
  if(!object(value)||value.version!==1||!object(value.profile)||!unique(value.products)||!unique(value.recipes)||!object(value.weeks))return false;
+ if(value.receiptImports!=null&&!validateReceiptHistory(value.receiptImports))return false;
  if(value.groceryCatalogStatus!=null&&!validateGroceryCatalogStatus(value.groceryCatalogStatus))return false;
  if(value.grocery!=null&&!validateGrocerySettings(value.grocery)||!value.products.every(validateGroceryProduct))return false;
  const p=value.profile;if(!object(p.targets)||!NUTRIENTS.every(k=>nullable(p.targets[k]))||!nullable(p.budget)||!positive(p.people)||!nullable(p.prepMinutes)||!['allergies','preferences','shop'].every(k=>text(p[k])))return false;
@@ -559,7 +708,7 @@ function nutritionDayStatus(data,day){
  const calorieDelta=totals.kcal==null||!(targets.kcal>0)?null:nutritionRound(totals.kcal-targets.kcal);
  const proteinMissing=totals.protein==null||!(targets.protein>0)?null:nutritionRound(Math.max(0,targets.protein-totals.protein));
  const known=NUTRIENTS.every(key=>totals[key]!=null);
- return {totals,complete,calorieDelta,proteinMissing,known,fits:complete&&known&&calorieDelta!=null&&Math.abs(calorieDelta)<=100&&proteinMissing===0};
+ return {totals,complete,calorieDelta,proteinMissing,known,fits:complete&&known&&nutritionMacroFit(totals,targets)};
 }
 function nutritionReplaceMeal(day,meal,extraIndex,entry){
  const copy={...day,extras:[...day.extras]};
@@ -600,6 +749,28 @@ function nutritionGoalScore(totals,targets){
  for(const key of ['fat','carbs'])if(targets[key]>0)score+=Math.abs(totals[key]-targets[key])/targets[key]*2;
  return score;
 }
+// A recommendation label means all configured macro targets fit, not just calories.
+function nutritionMacroFit(totals,targets){
+ if(!(targets.kcal>0)||!(targets.protein>0)||!NUTRIENTS.every(k=>Number.isFinite(totals[k])))return false;
+ return Math.abs(nutritionRound(totals.kcal-targets.kcal))<=100&&totals.protein>=targets.protein&&['fat','carbs'].every(k=>targets[k]==null||Math.abs(totals[k]-targets[k])<=Math.max(.1,targets[k]*.1)+1e-8);
+}
+function nutritionReadyAfter(data,week,recipe,dayIndex,meal,extraIndex){
+ const slots=[];for(let d=dayIndex;d<7;d++){
+  const day=week.days[d];for(const k of ['breakfast','lunch','dinner'])if(d>dayIndex||(meal!=='extra'&&['breakfast','lunch','dinner'].indexOf(k)>=['breakfast','lunch','dinner'].indexOf(meal)))slots.push(day[k]);
+  day.extras.forEach((e,i)=>{if(d>dayIndex||meal!=='extra'||extraIndex!=null&&i>=extraIndex)slots.push(e);});
+ }
+ const scheduled=slots.some(e=>e?.recipeId===recipe.id);
+ return {ready:scheduled&&week.prepared.includes(recipe.id),base:scheduled&&recipe.prepBaseId&&(week.preparedBases||[]).includes(recipe.prepBaseId)};
+}
+function nutritionStockReasons(data,week,recipe,quantities,reuse,dayIndex,meal,extraIndex){
+ const pantry=[...quantities].flatMap(([id,need])=>{const product=data.products.find(p=>p.id===id),used=Math.min(need,Number(week.pantry[id])||0);return used>=10&&!/масло|сахар|чеснок|имбирь|корица|кофе|чай|соевый/i.test(product?.name||'')?[{productId:id,product,used:nutritionRound(used)}]:[];});
+ const leftovers=reuse.filter(l=>week.bought.includes(l.productId)&&l.used>=10),prepared=nutritionReadyAfter(data,week,recipe,dayIndex,meal,extraIndex);
+ const reasons=[];if(prepared.ready)reasons.push('Блюдо уже приготовлено');else if(prepared.base)reasons.push('Есть готовая заготовка');
+ if(pantry.length)reasons.push('Есть дома: '+pantry.slice(0,3).map(p=>p.product.name.toLocaleLowerCase('ru')).join(', '));
+ if(leftovers.length)reasons.push('Использует остатки купленных продуктов');
+ return {pantry,prepared,leftovers,reasons};
+}
+
 function nutritionRecommendations(data,week,dayIndex,meal,extraIndex=null){
  const day=week.days[dayIndex],targets=data.profile.targets,base=nutritionReplaceMeal(day,meal,extraIndex,null);
  if(meal==='extra')base.extras=base.extras.filter(Boolean);
@@ -607,7 +778,7 @@ function nutritionRecommendations(data,week,dayIndex,meal,extraIndex=null){
  const options=data.recipes.filter(r=>nutritionRecipeAllowed(data,r)&&(meal==='extra'?['snack','drink'].includes(r.meal):r.meal===meal));
  const empty=['breakfast','lunch','dinner'].filter(key=>key!==meal&&!base[key]);
  const multipliers=[.5,.75,1,1.25,1.5,2];
- const completionOptions=empty.map(key=>data.recipes.filter(r=>r.meal===key&&nutritionRecipeAllowed(data,r)&&NUTRIENTS.every(k=>baseRecipeTotals.get(r.id)[k]!=null)).slice(0,8).flatMap(r=>multipliers.map(servings=>({recipeId:r.id,servings,meal:key}))));
+ const completionOptions=empty.map(key=>data.recipes.filter(r=>r.meal===key&&nutritionRecipeAllowed(data,r)&&NUTRIENTS.every(k=>baseRecipeTotals.get(r.id)[k]!=null)).flatMap(r=>multipliers.map(servings=>({recipeId:r.id,servings,meal:key}))));
  const completions=[];
  function combine(index,items){if(index===empty.length){completions.push(items);return;}for(const entry of completionOptions[index])combine(index+1,[...items,entry]);}
  if(empty.length<=2)combine(0,[]);if(!completions.length)completions.push([]);
@@ -624,21 +795,27 @@ function nutritionRecommendations(data,week,dayIndex,meal,extraIndex=null){
    const desired=targets.kcal>0&&unit.kcal>0&&other.kcal!=null?(targets.kcal-other.kcal)/unit.kcal:1;
    const portions=new Set([1,...multipliers]);
    if(lower<=upper){const floor=Math.ceil((lower-1e-8)*100)/100,ceiling=Math.floor((upper+1e-8)*100)/100;if(floor<=ceiling)portions.add(nutritionRound(Math.max(floor,Math.min(ceiling,desired))));}
+   let idealLower=lower,idealUpper=upper;
+   for(const key of ['fat','carbs'])if(targets[key]!=null&&other[key]!=null){const tolerance=Math.max(.1,targets[key]*.1);if(unit[key]>0){idealLower=Math.max(idealLower,(targets[key]-tolerance-other[key])/unit[key]);idealUpper=Math.min(idealUpper,(targets[key]+tolerance-other[key])/unit[key]);}else if(Math.abs(other[key]-targets[key])>tolerance)idealUpper=-1;}
+   if(idealLower<=idealUpper){const lo=Math.ceil((idealLower-1e-8)*100)/100,hi=Math.floor((idealUpper+1e-8)*100)/100;if(lo<=hi)portions.add(nutritionRound(Math.max(lo,Math.min(hi,desired))));}
    for(const servings of portions){
     const totals={};for(const k of Object.keys(other))totals[k]=other[k]==null||unit[k]==null?null:nutritionRound(other[k]+unit[k]*servings);
     const complete=empty.length===completion.length;
     const feasible=complete&&NUTRIENTS.every(k=>totals[k]!=null)&&targets.kcal>0&&targets.protein>0&&Math.abs(nutritionRound(totals.kcal-targets.kcal))<=100&&totals.protein>=targets.protein;
+    const macroFit=feasible&&nutritionMacroFit(totals,targets);
     const taste=nutritionRecipePreference(data,recipe);
     const score=nutritionGoalScore(totals,targets)+Math.abs(servings-1)*.15+(taste==='complex'?3:taste==='liked'?-1:0);
-    if(!best||Number(feasible)>Number(best.feasible)||feasible===best.feasible&&score<best.score)best={servings,totals,completion,feasible,score};
+    if(!best||Number(macroFit)>Number(best.macroFit)||macroFit===best.macroFit&&(Number(feasible)>Number(best.feasible)||feasible===best.feasible&&score<best.score))best={servings,totals,completion,feasible,macroFit,score};
    }
   }
   const quantities=new Map();for(const i of recipe.ingredients)quantities.set(i.productId,(quantities.get(i.productId)||0)+i.quantity/recipe.portions*best.servings);
   const reuse=leftovers.filter(l=>quantities.has(l.productId)).map(l=>({...l,used:nutritionRound(Math.min(l.quantity,quantities.get(l.productId)))}));
   // Prioritise useful meal ingredients over tiny spice/dry-coffee leftovers.
   const reuseScore=reuse.reduce((n,l)=>n+(l.used>=10?Math.min(1,l.used/l.quantity)*( /фарш|мяс|куриц|говяд|индей|рыб|творог|сыр|гриб/i.test(l.product?.name||'')?3:1):0),0);
-  return {recipe,...best,reuse,reuseScore};
- }).sort((a,b)=>Number(b.feasible)-Number(a.feasible)||(a.score-Math.min(1.5,a.reuseScore*.5))-(b.score-Math.min(1.5,b.reuseScore*.5))||a.recipe.title.localeCompare(b.recipe.title,'ru'));
+  const stock=nutritionStockReasons(data,week,recipe,quantities,reuse,dayIndex,meal,extraIndex);
+  const reasons=[...(best.macroFit?[best.completion.length?'Подходит по КБЖУ с дополнением дня':'Подходит по КБЖУ']:[]),...stock.reasons];
+  return {recipe,...best,reuse,reuseScore,stock,reasons,recommended:reasons.length>0};
+ }).sort((a,b)=>Number(b.recommended)-Number(a.recommended)||Number(b.macroFit)-Number(a.macroFit)||Number(b.feasible)-Number(a.feasible)||Number(b.stock.prepared.ready||b.stock.prepared.base)-Number(a.stock.prepared.ready||a.stock.prepared.base)||(a.score-Math.min(1.5,a.reuseScore*.5))-(b.score-Math.min(1.5,b.reuseScore*.5))||a.recipe.title.localeCompare(b.recipe.title,'ru'));
 }
 
 function nutritionActiveMinutes(recipe){
@@ -1747,7 +1924,7 @@ const STARTER_FOOD_RECIPES=[
   },
   {
     "key": "b3",
-    "title": "Омлет с грибами и сыром на тосте",
+    "title": "Омлет с грибами и сыром",
     "meal": "breakfast",
     "ingredients": [
       {
@@ -1756,31 +1933,27 @@ const STARTER_FOOD_RECIPES=[
       },
       {
         "productKey": "mushrooms",
-        "quantity": 80
+        "quantity": 120
       },
       {
         "productKey": "cheese",
-        "quantity": 15
-      },
-      {
-        "productKey": "bread",
-        "quantity": 40
+        "quantity": 25
       },
       {
         "productKey": "tomato",
-        "quantity": 100
+        "quantity": 150
       },
       {
         "productKey": "oil",
         "quantity": 5
       }
     ],
-    "instructions": "Нарезать грибы тонкими пластинками. На сковороде с 5 г масла жарить 6–8 минут, пока испарится жидкость. Залить двумя взбитыми яйцами, посыпать сыром и готовить под крышкой на слабом огне 4–6 минут до схватывания. Хлеб подсушить в тостере или на сухой сковороде, выложить омлет. Помидор подать рядом.",
-    "minutes": 20,
+    "instructions": "Нарезать грибы тонкими пластинками. На небольшой антипригарной сковороде с маслом обжарить 8–10 минут, пока испарится жидкость. Два яйца размешать вилкой, посолить и вылить к грибам. Убавить огонь, посыпать тёртым сыром, накрыть и готовить 5–7 минут до полностью схватившейся середины. Лопаткой сложить омлет пополам и переложить на тарелку. Помидор нарезать и подать рядом.",
+    "minutes": 25,
     "quick": false,
-    "catalogRevision": 3,
+    "catalogRevision": 6,
     "batchRecommended": false,
-    "notes": "Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе."
+    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — сухие. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль, перец и специи — по вкусу. Время включает подготовку и разогрев духовки. Работа руками — около 10 мин. Грибы можно обжарить заранее, сам омлет готовить перед едой."
   },
   {
     "key": "b4",
@@ -2034,7 +2207,7 @@ const STARTER_FOOD_RECIPES=[
   },
   {
     "key": "l4",
-    "title": "Боул с говядиной, рисом и хрустящими овощами",
+    "title": "Тушёная говядина с рисом",
     "meal": "lunch",
     "ingredients": [
       {
@@ -2046,28 +2219,32 @@ const STARTER_FOOD_RECIPES=[
         "quantity": 40
       },
       {
-        "productKey": "cucumber",
-        "quantity": 150
+        "productKey": "onion",
+        "quantity": 40
       },
       {
         "productKey": "carrot",
         "quantity": 50
       },
       {
-        "productKey": "soy",
-        "quantity": 15
+        "productKey": "passata",
+        "quantity": 120
       },
       {
-        "productKey": "ginger",
+        "productKey": "oil",
         "quantity": 5
+      },
+      {
+        "productKey": "cucumber",
+        "quantity": 100
       }
     ],
-    "instructions": "Говядину залить водой, довести до кипения и варить при слабом кипении 1,5–2 часа до мягкости. В конце отдельно сварить рис по упаковке. Мясо нарезать поперёк волокон и выложить на рис. Добавить свежие огурец и морковь тонкой соломкой. Соевый соус смешать с натёртым имбирём и 1–2 ложками воды, полить боул.",
-    "minutes": 150,
+    "instructions": "Говядину для тушения нарезать кубиками 2–3 см, обсушить. В небольшом сотейнике с маслом подрумянить мясо 5–7 минут. Добавить нарезанные лук и морковь, готовить ещё 3–4 минуты. Влить протёртые томаты и около 200 мл горячей воды, посолить. Тушить под крышкой при слабом кипении 1,5–2 часа до мягкости мяса; если жидкость выкипает, подливать воду. В конце при необходимости снять крышку и немного уварить соус. Рис сварить отдельно по упаковке, подать с говядиной и соусом. Огурец нарезать перед подачей.",
+    "minutes": 160,
     "quick": false,
-    "catalogRevision": 4,
+    "catalogRevision": 6,
     "batchRecommended": true,
-    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Отварить говядину сразу на несколько порций и сохранить немного бульона, чтобы мясо не пересыхало. Рис держать отдельно. Перед едой прогреть порцию, добавить овощи и соус; сборка с готовой основой займёт 7–10 минут. Рис и блюда с рисом быстро охладить, желательно в течение часа, и убрать в холодильник (0–5 °C). Использовать за 24 часа или заморозить порциями после охлаждения. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи хранить отдельно. "
+    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — сухие. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль, перец и специи — по вкусу. Время включает подготовку и разогрев духовки. Работа руками — около 15 мин. Можно сделать заготовки. На несколько порций умножить состав, взять достаточно широкую форму или готовить партиями. Перед едой прогреть нужную порцию тушёного мяса с соусом. Рис можно сварить отдельно; с готовым рисом сборка занимает около 7 минут. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Если рис тоже приготовлен заранее, быстро охладить его и использовать за 24 часа или заморозить. Свежие овощи хранить отдельно."
   },
   {
     "key": "l5",
@@ -2321,7 +2498,7 @@ const STARTER_FOOD_RECIPES=[
   },
   {
     "key": "d5",
-    "title": "Тёплый салат с говядиной, картофелем и огурцом",
+    "title": "Тушёная говядина с картофелем",
     "meal": "dinner",
     "ingredients": [
       {
@@ -2330,27 +2507,31 @@ const STARTER_FOOD_RECIPES=[
       },
       {
         "productKey": "potato",
-        "quantity": 170
+        "quantity": 200
       },
       {
-        "productKey": "cucumber",
-        "quantity": 150
+        "productKey": "onion",
+        "quantity": 40
       },
       {
-        "productKey": "yogurt",
-        "quantity": 50
+        "productKey": "carrot",
+        "quantity": 60
       },
       {
-        "productKey": "garlic",
+        "productKey": "passata",
+        "quantity": 80
+      },
+      {
+        "productKey": "oil",
         "quantity": 5
       }
     ],
-    "instructions": "Говядину залить водой и варить при слабом кипении 1,5–2 часа до мягкости. За 25 минут до конца отварить картофель. Тёплое мясо нарезать поперёк волокон, картофель — кубиками, свежий огурец — ломтиками. Йогурт смешать с чесноком и заправить салат перед подачей.",
-    "minutes": 150,
+    "instructions": "Говядину для тушения нарезать кубиками 2–3 см и обсушить. В сотейнике с маслом подрумянить 5–7 минут. Добавить нарезанные лук и морковь, готовить 3–4 минуты. Влить протёртые томаты и около 250 мл горячей воды, посолить. Тушить под крышкой при слабом кипении 1,5–2 часа, пока мясо не станет почти мягким; воду подливать по необходимости. Добавить картофель кубиками около 2 см и тушить ещё 25–35 минут до мягкости картофеля и мяса. В конце соуса должно остаться достаточно, чтобы покрывать дно; если его слишком много, немного уварить без крышки.",
+    "minutes": 180,
     "quick": false,
-    "catalogRevision": 4,
+    "catalogRevision": 6,
     "batchRecommended": true,
-    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Говядину и картофель отварить заранее и хранить раздельно. Перед едой прогреть порцию мяса и картофеля, нарезать свежий огурец и смешать соус. Сборка — около 7–10 минут. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи и соус хранить отдельно. "
+    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — сухие. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль, перец и специи — по вкусу. Время включает подготовку и разогрев духовки. Работа руками — около 15 мин. Можно сделать заготовки. На несколько порций умножить состав, взять достаточно широкую форму или готовить партиями. Перед едой прогреть порцию рагу под крышкой с 1–2 ложками воды. Можно заранее потушить только мясо, а картофель добавить при следующем приготовлении. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Если рис тоже приготовлен заранее, быстро охладить его и использовать за 24 часа или заморозить. Свежие овощи хранить отдельно."
   },
   {
     "key": "d6",
@@ -2432,8 +2613,6 @@ const STARTER_FOOD_RECIPES=[
     "notes": "Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки."
   }
 ];
-// Cooking reference: https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures
-// Cooking reference: https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures
 const EXPANDED_FOOD_RECIPES=[
   {
     "key": "b7",
@@ -2695,9 +2874,9 @@ const EXPANDED_FOOD_RECIPES=[
   },
   {
     "key": "b14",
-    "title": "Блин с ветчиной и сыром",
+    "title": "Блинчики с ветчиной и сыром",
     "meal": "breakfast",
-    "minutes": 20,
+    "minutes": 25,
     "quick": false,
     "catalogVersion": 2,
     "ingredients": [
@@ -2711,7 +2890,7 @@ const EXPANDED_FOOD_RECIPES=[
       },
       {
         "productKey": "milk",
-        "quantity": 70
+        "quantity": 100
       },
       {
         "productKey": "ham",
@@ -2730,10 +2909,10 @@ const EXPANDED_FOOD_RECIPES=[
         "quantity": 5
       }
     ],
-    "instructions": "Одно яйцо размешать с молоком и мукой; если тесто густое, добавить 1–2 столовые ложки воды. Антипригарную сковороду диаметром 22 см смазать 5 г масла. Вылить тесто и распределить тонким слоем. Печь на умеренном огне 2–3 минуты, перевернуть и допечь ещё 1–2 минуты. На половину положить ветчину и сыр, сложить и прогреть под крышкой до расплавления сыра. Подать с помидором.",
-    "catalogRevision": 4,
+    "instructions": "Одно яйцо размешать с молоком, всыпать муку и щепотку соли, перемешать до гладкого жидкого теста. Антипригарную сковороду диаметром около 22 см слегка смазывать отмеренными 5 г масла. Испечь 2–3 тонких блинчика: наливать только столько теста, чтобы покрыть дно, и жарить по 1–2 минуты с каждой стороны. Разделить ветчину и тёртый сыр между блинчиками, свернуть конвертами. Прогреть на слабом огне под крышкой 2–3 минуты до расплавления сыра. Все блинчики — одна порция; помидор подать отдельно.",
+    "catalogRevision": 6,
     "batchRecommended": true,
-    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Блины испечь без начинки заранее. Перед едой добавить ветчину и сыр и прогреть под крышкой около 5 минут. Помидор нарезать при подаче. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи и соус хранить отдельно. "
+    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — сухие. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль, перец и специи — по вкусу. Время включает подготовку и разогрев духовки. Работа руками — около 15 мин. Можно сделать заготовки. На несколько порций умножить состав, взять достаточно широкую форму или готовить партиями. Перед едой взять заранее испечённые блинчики, добавить начинку и прогреть под крышкой. Сборка — около 5 минут. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Если рис тоже приготовлен заранее, быстро охладить его и использовать за 24 часа или заморозить. Свежие овощи хранить отдельно."
   },
   {
     "key": "b15",
@@ -2877,10 +3056,10 @@ const EXPANDED_FOOD_RECIPES=[
   },
   {
     "key": "l9",
-    "title": "Боул с нутом, яйцом и овощами",
+    "title": "Салат с нутом и яйцом",
     "meal": "lunch",
-    "minutes": 15,
-    "quick": true,
+    "minutes": 20,
+    "quick": false,
     "catalogVersion": 2,
     "ingredients": [
       {
@@ -2893,25 +3072,21 @@ const EXPANDED_FOOD_RECIPES=[
       },
       {
         "productKey": "cucumber",
-        "quantity": 150
+        "quantity": 100
       },
       {
         "productKey": "tomato",
-        "quantity": 150
-      },
-      {
-        "productKey": "bread",
-        "quantity": 40
+        "quantity": 100
       },
       {
         "productKey": "oil",
         "quantity": 5
       }
     ],
-    "instructions": "Консервированный нут промыть и взвесить без жидкости. Огурец и помидор нарезать. На сковороде с 5 г масла приготовить два яйца до схватывания белка и желтка. Выложить нут и овощи в миску, сверху добавить яйца, подать с хлебом.",
-    "catalogRevision": 3,
+    "instructions": "Два яйца залить водой, довести до кипения и варить 9–10 минут, затем охладить и очистить. Консервированный нут промыть и хорошо слить воду. Огурец и помидор нарезать небольшими кусочками. Смешать нут и овощи с маслом, солью и перцем. Яйца разрезать на четвертинки и разложить сверху. Это одна большая порция салата; заправлять непосредственно перед едой.",
+    "catalogRevision": 6,
     "batchRecommended": false,
-    "notes": "Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе."
+    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — сухие. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль, перец и специи — по вкусу. Время включает подготовку и разогрев духовки. Работа руками — около 10 мин. Яйца можно сварить заранее, нут держать отдельно от нарезанных овощей."
   },
   {
     "key": "l10",
@@ -2957,9 +3132,9 @@ const EXPANDED_FOOD_RECIPES=[
   },
   {
     "key": "l11",
-    "title": "Фрикадельки в томатном соусе",
+    "title": "Тефтели в грибном соусе",
     "meal": "lunch",
-    "minutes": 50,
+    "minutes": 55,
     "quick": false,
     "catalogVersion": 2,
     "ingredients": [
@@ -2972,26 +3147,30 @@ const EXPANDED_FOOD_RECIPES=[
         "quantity": 45
       },
       {
-        "productKey": "passata",
-        "quantity": 150
+        "productKey": "mushrooms",
+        "quantity": 120
       },
       {
         "productKey": "onion",
-        "quantity": 40
+        "quantity": 30
       },
       {
-        "productKey": "carrot",
-        "quantity": 80
+        "productKey": "milk",
+        "quantity": 120
+      },
+      {
+        "productKey": "flour",
+        "quantity": 5
       },
       {
         "productKey": "oil",
         "quantity": 5
       }
     ],
-    "instructions": "Включить духовку на 190 °C. Лук мелко нарезать, морковь натереть. Смешать овощи с протёртыми томатами, маслом и 100 мл горячей воды прямо в небольшой форме. Фарш посолить и двумя ложками выложить 6–8 небольших порций диаметром до 3 см в соус; оставить кусочки рыхлыми. Накрыть фольгой и запекать 30–35 минут, до мягкости овощей и 74 °C в центре фрикаделек. Рис сварить отдельно по упаковке.",
-    "catalogRevision": 4,
+    "instructions": "Включить духовку на 190 °C. Половину лука мелко натереть, смешать с фаршем и солью, вымешать около минуты до липкости. Влажными руками сформировать 5–6 небольших тефтелей. Остальной лук нарезать, грибы — тонкими пластинками. На сковороде с маслом готовить лук и грибы 8–10 минут до испарения жидкости. Муку размешать в холодном молоке, влить к грибам и, помешивая, довести до лёгкого загустения. Переложить соус и тефтели в небольшую форму, накрыть фольгой. Запекать 25–30 минут до 74 °C в центре тефтелей. Рис сварить отдельно по упаковке.",
+    "catalogRevision": 6,
     "batchRecommended": true,
-    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Фрикадельки запечь с соусом на несколько порций. Рис можно сварить отдельно перед едой. Прогреть порцию фрикаделек в соусе под крышкой до горячей середины. Рис и блюда с рисом быстро охладить, желательно в течение часа, и убрать в холодильник (0–5 °C). Использовать за 24 часа или заморозить порциями после охлаждения. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи хранить отдельно. "
+    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — сухие. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль, перец и специи — по вкусу. Время включает подготовку и разогрев духовки. Работа руками — около 15 мин. Можно сделать заготовки. На несколько порций умножить состав, взять достаточно широкую форму или готовить партиями. Перед едой прогреть порцию тефтелей в соусе под крышкой. Если соус загустел, добавить немного воды; рис приготовить отдельно. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Если рис тоже приготовлен заранее, быстро охладить его и использовать за 24 часа или заморозить. Свежие овощи хранить отдельно."
   },
   {
     "key": "l12",
@@ -3121,9 +3300,9 @@ const EXPANDED_FOOD_RECIPES=[
   },
   {
     "key": "l15",
-    "title": "Фарш с помидорами под сыром",
+    "title": "Тефтели в томатном соусе под сыром",
     "meal": "lunch",
-    "minutes": 50,
+    "minutes": 55,
     "quick": false,
     "catalogVersion": 2,
     "ingredients": [
@@ -3156,10 +3335,10 @@ const EXPANDED_FOOD_RECIPES=[
         "quantity": 5
       }
     ],
-    "instructions": "Включить духовку на 190 °C. Фарш смешать с мелко нарезанным луком, солью и маслом. В небольшой форме распределить его рыхлыми кусочками слоем около 1 см. Сверху разложить нарезанные помидоры и залить протёртыми томатами с 40 мл воды. Накрыть фольгой и запекать 30–35 минут, до 74 °C в центре фарша. Посыпать сыром и вернуть без фольги на 5 минут. Пока блюдо запекается, сварить рис по упаковке.",
-    "catalogRevision": 4,
+    "instructions": "Включить духовку на 190 °C. Лук мелко натереть и смешать с фаршем и солью, вымешать около минуты до липкости. Влажными руками сформировать 6 небольших тефтелей. Помидоры нарезать мелкими кубиками, смешать в небольшой форме с протёртыми томатами, маслом и 50 мл горячей воды, слегка посолить. Выложить тефтели в соус, накрыть фольгой и запекать 30–35 минут до 74 °C в центре. Посыпать тёртым сыром и вернуть без фольги ещё на 5 минут. Пока тефтели запекаются, сварить рис по упаковке. Подать с соусом.",
+    "catalogRevision": 6,
     "batchRecommended": true,
-    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Мясную основу с помидорами полностью запечь заранее. Перед едой прогреть нужную порцию с соусом; рис можно сварить отдельно. Рис и блюда с рисом быстро охладить, желательно в течение часа, и убрать в холодильник (0–5 °C). Использовать за 24 часа или заморозить порциями после охлаждения. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи хранить отдельно. "
+    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — сухие. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль, перец и специи — по вкусу. Время включает подготовку и разогрев духовки. Работа руками — около 12 мин. Можно сделать заготовки. На несколько порций умножить состав, взять достаточно широкую форму или готовить партиями. Перед едой прогреть порцию готовых тефтелей с соусом под крышкой. Рис приготовить отдельно; сыр можно добавить при разогреве. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Если рис тоже приготовлен заранее, быстро охладить его и использовать за 24 часа или заморозить. Свежие овощи хранить отдельно."
   },
   {
     "key": "l16",
@@ -3418,16 +3597,12 @@ const EXPANDED_FOOD_RECIPES=[
     "catalogVersion": 2,
     "ingredients": [
       {
-        "productKey": "cabbage",
-        "quantity": 240
-      },
-      {
         "productKey": "mince",
         "quantity": 170
       },
       {
         "productKey": "rice",
-        "quantity": 30
+        "quantity": 50
       },
       {
         "productKey": "passata",
@@ -3446,16 +3621,16 @@ const EXPANDED_FOOD_RECIPES=[
         "quantity": 5
       }
     ],
-    "instructions": "Рис сварить по упаковке. Лук мелко нарезать, морковь натереть. В глубокой сковороде смешать протёртые томаты, масло, лук, половину моркови и 100 мл воды, довести до кипения. Добавить фарш, разбить лопаткой на мелкие кусочки, накрыть и тушить при слабом кипении 20–25 минут, до мягкости овощей и 74 °C внутри фарша; периодически перемешивать. Капусту тонко нашинковать с оставшейся морковью, посолить и помять. Подать рис с горячим соусом и свежей капустой отдельно.",
-    "catalogRevision": 4,
+    "instructions": "Рис сварить по упаковке. Лук мелко нарезать, морковь натереть. На глубокой сковороде с маслом готовить овощи 5–7 минут на умеренном огне. Добавить фарш и готовить 7–10 минут, разбивая комочки лопаткой. Влить протёртые томаты и около 80 мл воды, посолить и тушить 12–15 минут до мягкости овощей и 74 °C внутри мяса. Если соус густеет слишком сильно, подлить немного воды. Подать рис с горячим мясным соусом.",
+    "catalogRevision": 6,
     "batchRecommended": true,
-    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 12 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Мясной соус приготовить сразу на 3 порции. Перед едой прогреть порцию и сварить рис; салат нарезать при подаче. Часть соуса можно использовать с макаронами, заменив гарнир в составе рецепта для пересчёта КБЖУ. Рис и блюда с рисом быстро охладить, желательно в течение часа, и убрать в холодильник (0–5 °C). Использовать за 24 часа или заморозить порциями после охлаждения. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи хранить отдельно. "
+    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — сухие. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль, перец и специи — по вкусу. Время включает подготовку и разогрев духовки. Работа руками — около 15 мин. Можно сделать заготовки. На несколько порций умножить состав, взять достаточно широкую форму или готовить партиями. Перед едой прогреть порцию мясного соуса. Рис можно сварить отдельно; с готовым рисом потребуется около 5–7 минут. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Если рис тоже приготовлен заранее, быстро охладить его и использовать за 24 часа или заморозить. Свежие овощи хранить отдельно."
   },
   {
     "key": "d13",
-    "title": "Курица с брокколи и сыром в духовке",
+    "title": "Курица с картофелем и брокколи под сыром",
     "meal": "dinner",
-    "minutes": 45,
+    "minutes": 60,
     "quick": false,
     "catalogVersion": 2,
     "ingredients": [
@@ -3464,32 +3639,40 @@ const EXPANDED_FOOD_RECIPES=[
         "quantity": 180
       },
       {
-        "productKey": "broccoli",
-        "quantity": 220
+        "productKey": "potato",
+        "quantity": 150
       },
       {
-        "productKey": "yogurt",
-        "quantity": 80
+        "productKey": "broccoli",
+        "quantity": 180
+      },
+      {
+        "productKey": "milk",
+        "quantity": 100
+      },
+      {
+        "productKey": "flour",
+        "quantity": 5
       },
       {
         "productKey": "cheese",
         "quantity": 25
       },
       {
-        "productKey": "bread",
-        "quantity": 40
+        "productKey": "oil",
+        "quantity": 5
       }
     ],
-    "instructions": "Включить духовку на 190 °C. Брокколи прогреть по упаковке и тщательно слить воду. Курицу нарезать кусочками до 2 см. Разложить в небольшой форме одним слоем, сверху добавить брокколи, йогурт и сыр. Запекать 25–30 минут до 74 °C внутри курицы. Если верх быстро румянится, прикрыть фольгой. Подать с хлебом.",
-    "catalogRevision": 4,
+    "instructions": "Включить духовку на 200 °C. Картофель нарезать кубиками около 1 см, смешать с маслом в небольшой форме, добавить 3 столовые ложки воды. Накрыть фольгой и запекать 20 минут. Брокколи разморозить по упаковке и хорошо слить воду. Курицу нарезать кусочками до 2 см. Муку размешать в холодном молоке, посолить. К картофелю добавить курицу и брокколи, залить молоком с мукой, перемешать. Снова накрыть и запекать 20–25 минут. Посыпать сыром и допечь без фольги 5–10 минут, до мягкости картофеля и 74 °C внутри курицы.",
+    "catalogRevision": 6,
     "batchRecommended": true,
-    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Запечь целиком несколько порций в широкой форме, не увеличивая толщину слоя. Перед едой прогреть нужную порцию до горячей середины, хлеб подать отдельно. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи и соус хранить отдельно. "
+    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — сухие. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль, перец и специи — по вкусу. Время включает подготовку и разогрев духовки. Работа руками — около 12 мин. Можно сделать заготовки. На несколько порций умножить состав, взять достаточно широкую форму или готовить партиями. Перед едой прогреть нужную порцию под крышкой с ложкой воды. Соус не кипятить долго при разогреве. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Если рис тоже приготовлен заранее, быстро охладить его и использовать за 24 часа или заморозить. Свежие овощи хранить отдельно."
   },
   {
     "key": "d14",
     "title": "Пюре с мясным томатным соусом",
     "meal": "dinner",
-    "minutes": 40,
+    "minutes": 45,
     "quick": false,
     "catalogVersion": 2,
     "ingredients": [
@@ -3526,10 +3709,10 @@ const EXPANDED_FOOD_RECIPES=[
         "quantity": 5
       }
     ],
-    "instructions": "Картофель нарезать небольшими кубиками и отварить 15–20 минут до мягкости. Пока он варится, мелко нарезать лук и натереть морковь. В глубокую сковороду положить овощи, фарш, масло, протёртые томаты и 80 мл воды. Разбить фарш лопаткой, накрыть и тушить при слабом кипении 20–25 минут до мягкости овощей и 74 °C внутри мяса, периодически перемешивать. Картофель слить и размять с горячим молоком. Подать с мясным соусом и тёртым сыром.",
-    "catalogRevision": 4,
+    "instructions": "Картофель нарезать небольшими кубиками и отварить 15–20 минут до мягкости. Пока он варится, мелко нарезать лук и натереть морковь. На глубокой сковороде с маслом готовить овощи 5–7 минут. Добавить фарш, разбивать комочки и готовить ещё 7–10 минут. Влить протёртые томаты и 80 мл воды, посолить и тушить 12–15 минут до мягкости овощей и 74 °C внутри мяса. Картофель слить и размять с горячим молоком. Подать пюре с мясным соусом, сверху добавить тёртый сыр.",
+    "catalogRevision": 6,
     "batchRecommended": true,
-    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 12 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Мясной соус приготовить на несколько порций. Пюре можно сделать заранее и хранить отдельно. Перед едой прогреть нужную порцию пюре с ложкой воды, соус разогреть отдельно, сыр добавить в тарелку. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи и соус хранить отдельно. "
+    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — сухие. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль, перец и специи — по вкусу. Время включает подготовку и разогрев духовки. Работа руками — около 15 мин. Можно сделать заготовки. На несколько порций умножить состав, взять достаточно широкую форму или готовить партиями. Перед едой прогреть порцию мясного соуса; пюре подогреть отдельно с ложкой молока или воды до мягкости. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Если рис тоже приготовлен заранее, быстро охладить его и использовать за 24 часа или заморозить. Свежие овощи хранить отдельно."
   },
   {
     "key": "d15",
@@ -3552,12 +3735,8 @@ const EXPANDED_FOOD_RECIPES=[
         "quantity": 30
       },
       {
-        "productKey": "egg",
-        "quantity": 50
-      },
-      {
         "productKey": "onion",
-        "quantity": 40
+        "quantity": 30
       },
       {
         "productKey": "cabbage",
@@ -3576,16 +3755,16 @@ const EXPANDED_FOOD_RECIPES=[
         "quantity": 5
       }
     ],
-    "instructions": "Включить духовку на 200 °C. Хлеб разломить и размочить в молоке 3–5 минут. Смешать с фаршем, одним яйцом и мелко нарезанным луком. На пергамент распределить 5 г масла. Ложкой выложить 3–4 плоские котлеты толщиной около 1,5 см, запекать 25–30 минут до 74 °C в центре. Капусту и морковь нашинковать и заправить йогуртом.",
-    "catalogRevision": 4,
+    "instructions": "Включить духовку на 200 °C. Хлеб разломить и размочить в молоке 3–5 минут. Лук мелко натереть. Смешать хлеб, молоко, лук и фарш, посолить и вымешать до липкости; яйцо не требуется. На пергамент распределить масло. Влажными руками сформировать 3 плоские котлеты толщиной около 1,5 см. Если фарш очень мягкий, выложить котлеты ложкой и разровнять. Запекать 25–30 минут до 74 °C в центре. Капусту тонко нашинковать и помять с солью, морковь натереть. Заправить йогуртом и подать с котлетами.",
+    "catalogRevision": 6,
     "batchRecommended": true,
-    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 15 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Котлеты полностью запечь на несколько порций, часть после охлаждения заморозить. Перед едой прогреть нужную порцию под крышкой с ложкой воды до горячей середины; салат приготовить отдельно. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи и соус хранить отдельно. "
+    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — сухие. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль, перец и специи — по вкусу. Время включает подготовку и разогрев духовки. Работа руками — около 12 мин. Можно сделать заготовки. На несколько порций умножить состав, взять достаточно широкую форму или готовить партиями. Перед едой прогреть порцию котлет под крышкой с ложкой воды; салат нарезать и заправить отдельно. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Если рис тоже приготовлен заранее, быстро охладить его и использовать за 24 часа или заморозить. Свежие овощи хранить отдельно."
   },
   {
     "key": "d16",
     "title": "Рисовая запеканка с грибами и мясом",
     "meal": "dinner",
-    "minutes": 70,
+    "minutes": 75,
     "quick": false,
     "catalogVersion": 2,
     "ingredients": [
@@ -3622,10 +3801,10 @@ const EXPANDED_FOOD_RECIPES=[
         "quantity": 5
       }
     ],
-    "instructions": "Включить духовку на 190 °C. Рис сварить по упаковке, слить воду и дать постоять 5 минут. Грибы нарезать мелкими кусочками, лук натереть. Смешать рис с сырым фаршем, грибами, луком, одним яйцом и молоком. Выложить в смазанную 5 г масла форму слоем до 3 см. Накрыть фольгой и запекать 30–35 минут, затем посыпать сыром и запекать без фольги ещё 5–10 минут до 74 °C в центре.",
-    "catalogRevision": 4,
+    "instructions": "Включить духовку на 190 °C. Рис сварить по упаковке и дать немного остыть. Грибы и лук мелко нарезать, готовить на сковороде с маслом 8–10 минут до испарения жидкости. Дать остыть до тёплого состояния. Смешать рис, грибы, лук, сырой фарш, одно яйцо и молоко, посолить. Выложить в форму с пергаментом слоем до 3 см. Накрыть фольгой и запекать 30–35 минут. Посыпать сыром и запекать без фольги ещё 5–10 минут до 74 °C в центре мясной запеканки. Дать постоять 5 минут перед нарезкой.",
+    "catalogRevision": 6,
     "batchRecommended": true,
-    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 12 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Запечь сразу несколько порций в широкой форме, не увеличивая толщину слоя. Быстро охладить и разделить. Перед едой прогреть нужную порцию с ложкой воды под крышкой до горячей середины. Рис и блюда с рисом быстро охладить, желательно в течение часа, и убрать в холодильник (0–5 °C). Использовать за 24 часа или заморозить порциями после охлаждения. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи хранить отдельно. "
+    "notes": "Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — сухие. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль, перец и специи — по вкусу. Время включает подготовку и разогрев духовки. Работа руками — около 15 мин. Можно сделать заготовки. На несколько порций умножить состав, взять достаточно широкую форму или готовить партиями. Перед едой прогреть порцию запеканки под крышкой с ложкой воды. Рисовую запеканку быстро охладить и использовать за 24 часа или заморозить порциями. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Если рис тоже приготовлен заранее, быстро охладить его и использовать за 24 часа или заморозить. Свежие овощи хранить отдельно."
   },
   {
     "key": "s2",
@@ -4203,6 +4382,7 @@ function installNutritionStarters(data){
 const REPLACED_COTTAGE_TITLES={"b2":"Сырники с ягодами и йогуртом","b9":"Горячие тосты с сыром и помидором","b10":"Лаваш с творогом и огурцом","b12":"Картофельные оладьи с творогом","b15":"Запечённый картофель с творожной начинкой","b16":"Рисовая каша с творогом и ягодами","l9":"Творожный боул с яйцом и овощами","d7":"Омлет с брокколи и творогом","d9":"Паста с творожным соусом и помидорами","s2":"Йогурт с творогом и ягодами","s5":"Шоколадный творожный крем с бананом","s7":"Банановое овсяное печенье"};
 const PREVIOUS_SIMPLE_RECIPES={"b2":{"key":"b2","title":"Оладьи на йогурте с ягодами","meal":"breakfast","ingredients":[{"productKey":"yogurt","quantity":100},{"productKey":"egg","quantity":50},{"productKey":"flour","quantity":60},{"productKey":"sugar","quantity":5},{"productKey":"oil","quantity":5},{"productKey":"berries","quantity":70}],"instructions":"Отделить белок одного яйца и взбить вилкой до пены. Желток смешать со 100 г йогурта, мукой и сахаром; аккуратно вмешать белок. На антипригарной сковороде распределить 5 г масла. Жарить небольшие тонкие оладьи на среднем огне по 2–3 минуты с каждой стороны до пропекания. Подать с размороженными ягодами.","minutes":25,"quick":false,"catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов."},"b5":{"key":"b5","title":"Тосты с солёным творогом и ветчиной","meal":"breakfast","ingredients":[{"productKey":"cottage","quantity":130},{"productKey":"bread","quantity":60},{"productKey":"ham","quantity":40},{"productKey":"cucumber","quantity":150}],"instructions":"Подсушить два ломтика хлеба. Творог размять вилкой с щепоткой соли и 1–2 чайными ложками воды до удобной намазки. Распределить по тостам, сверху положить ветчину. Огурец нарезать и подать рядом.","minutes":10,"quick":true,"catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки."},"b6":{"key":"b6","title":"Картофельная сковородка с яйцами и сыром","meal":"breakfast","ingredients":[{"productKey":"potato","quantity":150},{"productKey":"egg","quantity":100},{"productKey":"cheese","quantity":20},{"productKey":"tomato","quantity":150},{"productKey":"oil","quantity":5}],"instructions":"Картофель очистить, нарезать кубиками около 1,5 см и отварить 10–12 минут до мягкости. Слить воду, обсушить и подрумянить на сковороде с 5 г масла. Добавить два яйца, посыпать сыром и готовить под крышкой до полного схватывания белка и желтка. Подать с помидором.","minutes":30,"quick":false,"catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Готовые заготовки сокращают время сборки примерно до 10–15 минут."},"b8":{"key":"b8","title":"Творожная миска с йогуртом и ягодами","meal":"breakfast","minutes":10,"quick":true,"catalogVersion":2,"ingredients":[{"productKey":"cottage","quantity":180},{"productKey":"yogurt","quantity":80},{"productKey":"berries","quantity":100},{"productKey":"apple","quantity":100}],"instructions":"Ягоды разморозить заранее в холодильнике или короткими импульсами в микроволновке, остудить. Яблоко нарезать мелкими кусочками. Смешать творог с йогуртом, сверху выложить яблоко и ягоды. Если на упаковке ягод требуется нагрев, выполнить её указания и затем остудить ягоды.","catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки."},"b11":{"key":"b11","title":"Яичные маффины с ветчиной и грибами","meal":"breakfast","minutes":40,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"egg","quantity":100},{"productKey":"ham","quantity":50},{"productKey":"mushrooms","quantity":100},{"productKey":"cheese","quantity":20},{"productKey":"milk","quantity":30},{"productKey":"bread","quantity":40},{"productKey":"tomato","quantity":100}],"instructions":"Включить духовку на 180 °C. Грибы мелко нарезать и прогреть на сухой антипригарной сковороде 6–8 минут, чтобы выпарить влагу; остудить. Смешать два яйца, молоко, нарезанную ветчину, грибы и сыр. Разлить в 3–4 силиконовые формочки, заполнив не выше двух третей. Запекать 20–25 минут до полностью схватившейся середины. Подать с хлебом и помидором.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов."},"b12":{"key":"b12","title":"Картофельные оладьи с йогуртом","meal":"breakfast","minutes":30,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"potato","quantity":180},{"productKey":"egg","quantity":50},{"productKey":"flour","quantity":15},{"productKey":"yogurt","quantity":80},{"productKey":"cucumber","quantity":100},{"productKey":"oil","quantity":5}],"instructions":"Картофель натереть и хорошо отжать. Смешать с одним яйцом, мукой и солью. На антипригарной сковороде распределить 5 г масла, выкладывать тонкие оладьи толщиной до 5 мм. Жарить на среднем огне по 3–4 минуты с каждой стороны до мягкости картофеля. Подать с йогуртом и огурцом.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов."},"b14":{"key":"b14","title":"Овсяноблин с ветчиной и сыром","meal":"breakfast","minutes":25,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"oats","quantity":35},{"productKey":"egg","quantity":50},{"productKey":"milk","quantity":70},{"productKey":"ham","quantity":50},{"productKey":"cheese","quantity":20},{"productKey":"tomato","quantity":150},{"productKey":"oil","quantity":5}],"instructions":"Хлопья измельчить, смешать с одним яйцом и молоком, оставить на 5 минут. Сковороду диаметром 20–22 см смазать 5 г масла. Вылить тесто и готовить на умеренном огне 3–4 минуты, перевернуть и допечь. Выложить ветчину и сыр на половину блина, сложить и прогреть под крышкой. Подать с помидором.","catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе."},"b15":{"key":"b15","title":"Картофель с ветчиной и сыром","meal":"breakfast","minutes":55,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"potato","quantity":250},{"productKey":"ham","quantity":100},{"productKey":"yogurt","quantity":50},{"productKey":"cucumber","quantity":120},{"productKey":"cheese","quantity":25}],"instructions":"Включить духовку на 200 °C. Картофель разрезать вдоль на половинки и положить срезом вниз на пергамент. Запекать 35–45 минут до мягкости. Ложкой размять середину, смешать её с ветчиной и йогуртом, вернуть в половинки и посыпать сыром. Запекать ещё 5 минут, подать с огурцом.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов."},"l1":{"key":"l1","title":"Курица терияки с рисом и огурцом","meal":"lunch","ingredients":[{"productKey":"chicken","quantity":150},{"productKey":"rice","quantity":45},{"productKey":"cucumber","quantity":150},{"productKey":"carrot","quantity":50},{"productKey":"soy","quantity":15},{"productKey":"sugar","quantity":5},{"productKey":"oil","quantity":5},{"productKey":"garlic","quantity":5},{"productKey":"ginger","quantity":5}],"instructions":"Рис сварить по упаковке, обычно 15–20 минут. Курицу нарезать кубиками 2 см и обжарить на 5 г масла 8–10 минут. Добавить мелко натёртые чеснок и имбирь, соевый соус, сахар и 40 мл воды. Потушить 3–5 минут, до 74 °C внутри курицы. Подать с рисом и тонко нарезанными огурцом и морковью.","minutes":35,"quick":false,"catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"l2":{"key":"l2","title":"Суп с говядиной, лапшой, грибами и яйцом","meal":"lunch","ingredients":[{"productKey":"beef","quantity":160},{"productKey":"noodles","quantity":35},{"productKey":"egg","quantity":50},{"productKey":"mushrooms","quantity":50},{"productKey":"carrot","quantity":30},{"productKey":"onion","quantity":20},{"productKey":"soy","quantity":10},{"productKey":"ginger","quantity":5}],"instructions":"Говядину нарезать кубиками 2–3 см, залить 600 мл холодной воды, довести до кипения и снять пену. Варить при слабом кипении 1,5–2 часа до мягкости, при необходимости подливая воду. Добавить нарезанные грибы, морковь, лук, имбирь и соевый соус, варить 10–15 минут. Лапшу сварить отдельно по упаковке, яйцо — вкрутую 9–10 минут. Перед подачей соединить; для одной большой порции оставить около 350–400 мл бульона с мясом и овощами.","minutes":150,"quick":false,"catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов."},"l3":{"key":"l3","title":"Паста с курицей и грибами в сырном соусе","meal":"lunch","ingredients":[{"productKey":"chicken","quantity":150},{"productKey":"pasta","quantity":40},{"productKey":"mushrooms","quantity":100},{"productKey":"yogurt","quantity":50},{"productKey":"cheese","quantity":15},{"productKey":"onion","quantity":20},{"productKey":"oil","quantity":5}],"instructions":"Макароны отварить по упаковке, сохранить немного воды. Курицу нарезать кусочками 1–2 см, грибы — пластинками, лук — мелко. На 5 г масла приготовить курицу, затем добавить грибы и лук и готовить до испарения жидкости и 74 °C внутри мяса. Соединить с макаронами и 2–3 столовыми ложками воды от варки, прогреть с сыром. Снять с огня, дать перестать кипеть и вмешать йогурт.","minutes":35,"quick":false,"catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"l4":{"key":"l4","title":"Боул с говядиной, рисом и хрустящими овощами","meal":"lunch","ingredients":[{"productKey":"beef","quantity":170},{"productKey":"rice","quantity":40},{"productKey":"cucumber","quantity":150},{"productKey":"carrot","quantity":50},{"productKey":"soy","quantity":15},{"productKey":"ginger","quantity":5}],"instructions":"Говядину залить водой, довести до кипения и варить при слабом кипении 1,5–2 часа до мягкости. В конце отдельно сварить рис по упаковке. Мясо нарезать поперёк волокон и выложить на рис. Добавить свежие огурец и морковь тонкой соломкой. Соевый соус смешать с натёртым имбирём и 1–2 ложками воды, полить боул.","minutes":150,"quick":false,"catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. С заранее отваренной говядиной и готовым гарниром сборка занимает около 10 минут."},"l5":{"key":"l5","title":"Ленивые голубцы в томатном соусе","meal":"lunch","ingredients":[{"productKey":"mince","quantity":170},{"productKey":"rice","quantity":35},{"productKey":"cabbage","quantity":180},{"productKey":"passata","quantity":100},{"productKey":"onion","quantity":30},{"productKey":"yogurt","quantity":40},{"productKey":"oil","quantity":5}],"instructions":"Рис проварить 8–10 минут и слить воду. Капусту очень тонко нашинковать, залить кипятком на 5 минут и отжать; лук мелко нарезать. Смешать с фаршем и рисом, сформировать 3 небольшие котлеты и положить в небольшую форму. Томаты смешать с 100 мл воды и 5 г масла, залить котлеты. Накрыть фольгой и запекать при 190 °C 35–40 минут, до 74 °C в центре. Подать с йогуртом.","minutes":60,"quick":false,"catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"l6":{"key":"l6","title":"Курица с грибами и рисом в одной сковороде","meal":"lunch","ingredients":[{"productKey":"chicken","quantity":170},{"productKey":"rice","quantity":45},{"productKey":"mushrooms","quantity":100},{"productKey":"onion","quantity":30},{"productKey":"yogurt","quantity":40},{"productKey":"oil","quantity":5}],"instructions":"Курицу нарезать кубиками около 2 см, грибы и лук — мелко. В глубокой сковороде с 5 г масла готовить 7–10 минут. Добавить промытый рис и 120 мл горячей воды, накрыть и тушить на слабом огне 18–25 минут, до мягкости риса и 74 °C внутри курицы. По необходимости подливать воду. Дать постоять 5 минут и подать с йогуртом.","minutes":40,"quick":false,"catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"l11":{"key":"l11","title":"Куриные фрикадельки с рисом","meal":"lunch","minutes":40,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"mince","quantity":160},{"productKey":"rice","quantity":45},{"productKey":"passata","quantity":150},{"productKey":"onion","quantity":40},{"productKey":"carrot","quantity":80},{"productKey":"oil","quantity":5}],"instructions":"Рис отварить по упаковке. Лук и морковь мелко нарезать, прогреть на 5 г масла 5 минут, добавить протёртые томаты и 150 мл воды. Из фарша сформировать 6–8 маленьких фрикаделек. Опустить в слабо кипящий соус, накрыть и тушить 15–20 минут, до 74 °C в центре фрикадельки. Подать с рисом.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"l14":{"key":"l14","title":"Куриные рулетики с сыром и салатом","meal":"lunch","minutes":45,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"chicken","quantity":180},{"productKey":"cheese","quantity":25},{"productKey":"cabbage","quantity":160},{"productKey":"carrot","quantity":60},{"productKey":"yogurt","quantity":60},{"productKey":"bread","quantity":35},{"productKey":"oil","quantity":5}],"instructions":"Включить духовку на 190 °C. Филе разрезать вдоль на 2–3 тонких пласта, отбить до толщины около 5 мм. Разложить сыр, свернуть рулетиками, закрепить зубочистками и смазать 5 г масла. Запекать 25–30 минут, до 74 °C внутри. Удалить зубочистки. Капусту и морковь нашинковать, заправить йогуртом. Подать с хлебом.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"l15":{"key":"l15","title":"Помидоры с фаршем и рисом в духовке","meal":"lunch","minutes":55,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"tomato","quantity":400},{"productKey":"mince","quantity":160},{"productKey":"rice","quantity":35},{"productKey":"onion","quantity":40},{"productKey":"cheese","quantity":20},{"productKey":"oil","quantity":5}],"instructions":"Включить духовку на 190 °C. Рис проварить 8–10 минут и слить воду. У 2–3 крупных помидоров срезать верхушки и вынуть мякоть. Смешать фарш, рис, мелко нарезанный лук и часть мякоти. Неплотно наполнить помидоры; если начинка остаётся, положить её рядом в форму. Смазать 5 г масла, влить 50 мл воды, накрыть фольгой и запекать 30–35 минут. Проверить 74 °C в центре начинки, посыпать сыром и прогреть ещё 5 минут.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"d1":{"key":"d1","title":"Домашняя шаурма с чесночным соусом","meal":"dinner","ingredients":[{"productKey":"chicken","quantity":130},{"productKey":"lavash","quantity":80},{"productKey":"cucumber","quantity":100},{"productKey":"cabbage","quantity":80},{"productKey":"yogurt","quantity":50},{"productKey":"cheese","quantity":15},{"productKey":"oil","quantity":5},{"productKey":"garlic","quantity":5}],"instructions":"Подготовить кусок лаваша примерно 25 × 30 см, ориентир 80 г. Курицу нарезать тонкими полосками и приготовить на 5 г масла 8–12 минут, до 74 °C внутри. Капусту тонко нашинковать и слегка помять, огурец нарезать соломкой. Йогурт смешать с чесноком. На середину лаваша выложить начинку, соус и сыр, подвернуть края и свернуть. Прогреть швом вниз на сухой сковороде.","minutes":30,"quick":false,"catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. Размер и вес листов лаваша различаются. Возьми достаточно большой кусок для начинки, взвесь его и при необходимости исправь граммовку в составе: КБЖУ и покупки пересчитаются. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре. Готовые заготовки сокращают время сборки примерно до 10–15 минут."},"d2":{"key":"d2","title":"Ленивая лазанья из лаваша","meal":"dinner","ingredients":[{"productKey":"mince","quantity":170},{"productKey":"lavash","quantity":60},{"productKey":"passata","quantity":100},{"productKey":"cheese","quantity":15},{"productKey":"yogurt","quantity":30},{"productKey":"onion","quantity":20}],"instructions":"Включить духовку на 190 °C. Лук мелко нарезать и прогреть с фаршем в антипригарной сковороде, добавив 2–3 ложки воды. Влить томаты и тушить 10–12 минут, до 74 °C внутри фарша; соус должен оставаться влажным. Кусок лаваша ориентировочно 60 г разрезать на 3 пласта по размеру небольшой формы. Чередовать лаваш, мясной соус и йогурт, сверху посыпать сыром. Запекать 20–25 минут.","minutes":50,"quick":false,"catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. Размер и вес листов лаваша различаются. Возьми достаточно большой кусок для начинки, взвесь его и при необходимости исправь граммовку в составе: КБЖУ и покупки пересчитаются. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"d3":{"key":"d3","title":"Картофель с мясной начинкой, грибами и сыром","meal":"dinner","ingredients":[{"productKey":"potato","quantity":250},{"productKey":"mince","quantity":140},{"productKey":"mushrooms","quantity":80},{"productKey":"cheese","quantity":10},{"productKey":"onion","quantity":20},{"productKey":"yogurt","quantity":30},{"productKey":"oil","quantity":5}],"instructions":"Включить духовку на 200 °C. Картофель разрезать на половинки и запекать на пергаменте 35–45 минут до мягкости. Мелко нарезанные грибы и лук приготовить на 5 г масла, добавить фарш и готовить до 74 °C внутри. Размять середину картофеля, выложить начинку сверху и вокруг, посыпать сыром и запекать ещё 5 минут. Подать с йогуртом.","minutes":60,"quick":false,"catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"d4":{"key":"d4","title":"Курица с брокколи в чесночном соусе и рисом","meal":"dinner","ingredients":[{"productKey":"chicken","quantity":170},{"productKey":"broccoli","quantity":180},{"productKey":"rice","quantity":40},{"productKey":"yogurt","quantity":60},{"productKey":"oil","quantity":5},{"productKey":"garlic","quantity":5}],"instructions":"Рис сварить по упаковке. Курицу нарезать кусочками 2 см и готовить на сковороде с 5 г масла 10–12 минут, до 74 °C внутри. Брокколи приготовить по упаковке до мягкости и слить воду. Йогурт смешать с мелко натёртым чесноком и подать как соус к курице, брокколи и рису.","minutes":35,"quick":false,"catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"d5":{"key":"d5","title":"Тёплый салат с говядиной, картофелем и огурцом","meal":"dinner","ingredients":[{"productKey":"beef","quantity":180},{"productKey":"potato","quantity":170},{"productKey":"cucumber","quantity":150},{"productKey":"yogurt","quantity":50},{"productKey":"garlic","quantity":5}],"instructions":"Говядину залить водой и варить при слабом кипении 1,5–2 часа до мягкости. За 25 минут до конца отварить картофель. Тёплое мясо нарезать поперёк волокон, картофель — кубиками, свежий огурец — ломтиками. Йогурт смешать с чесноком и заправить салат перед подачей.","minutes":150,"quick":false,"catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. С заранее отваренной говядиной и готовым гарниром сборка занимает около 10 минут."},"d6":{"key":"d6","title":"Пицца на лаваше с курицей и грибами","meal":"dinner","ingredients":[{"productKey":"lavash","quantity":60},{"productKey":"chicken","quantity":150},{"productKey":"mushrooms","quantity":80},{"productKey":"passata","quantity":70},{"productKey":"cheese","quantity":25},{"productKey":"oil","quantity":5}],"instructions":"Включить духовку на 200 °C. Курицу нарезать небольшими кусочками, грибы — пластинками. На 5 г масла готовить начинку 10–12 минут, до испарения жидкости и 74 °C внутри курицы. Лаваш ориентировочно 60 г положить на пергамент, смазать томатами, распределить начинку и сыр. Запекать 5–8 минут, следить, чтобы края не подгорели.","minutes":40,"quick":false,"catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. Размер и вес листов лаваша различаются. Возьми достаточно большой кусок для начинки, взвесь его и при необходимости исправь граммовку в составе: КБЖУ и покупки пересчитаются. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Готовность птицы проверяй термометром: 74 °C в центре. Готовые заготовки сокращают время сборки примерно до 10–15 минут."},"d10":{"key":"d10","title":"Лаваш с яйцом, капустой и сыром","meal":"dinner","minutes":25,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"lavash","quantity":80},{"productKey":"egg","quantity":100},{"productKey":"cabbage","quantity":100},{"productKey":"cheese","quantity":25},{"productKey":"yogurt","quantity":40},{"productKey":"oil","quantity":5}],"instructions":"Подготовить кусок лаваша примерно 25 × 30 см, ориентир 80 г. Капусту очень тонко нашинковать. На сковороде с 5 г масла и 2 ложками воды тушить 5–7 минут до мягкости. Добавить два яйца, перемешивать до схватывания. Выложить начинку в середину лаваша, добавить сыр и йогурт, подвернуть края и свернуть. Подрумянить швом вниз на сухой сковороде.","catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. Размер и вес листов лаваша различаются. Возьми достаточно большой кусок для начинки, взвесь его и при необходимости исправь граммовку в составе: КБЖУ и покупки пересчитаются. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе."},"d11":{"key":"d11","title":"Курица в йогурте с картофелем","meal":"dinner","minutes":55,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"chicken","quantity":180},{"productKey":"yogurt","quantity":80},{"productKey":"garlic","quantity":5},{"productKey":"potato","quantity":220},{"productKey":"cucumber","quantity":150},{"productKey":"oil","quantity":5}],"instructions":"Включить духовку на 200 °C. Картофель нарезать дольками толщиной до 1,5 см и смешать с 5 г масла. Выложить на противень с пергаментом и запекать 15 минут. Курицу нарезать кусочками 3 см, смешать с йогуртом и чесноком, выложить рядом с картофелем. Запекать ещё 20–25 минут до мягкости картофеля и 74 °C внутри курицы. Подать со свежим огурцом.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"d12":{"key":"d12","title":"Капустные конвертики с фаршем","meal":"dinner","minutes":70,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"cabbage","quantity":240},{"productKey":"mince","quantity":170},{"productKey":"rice","quantity":30},{"productKey":"passata","quantity":150},{"productKey":"onion","quantity":40},{"productKey":"carrot","quantity":60},{"productKey":"oil","quantity":5}],"instructions":"Рис проварить 8–10 минут. С капусты снять 3–4 листа, опустить в кипящую воду на 3–5 минут и срезать толстые жилки. Если листья рвутся, сложить по два. Смешать фарш, рис и половину мелко нарезанного лука, завернуть в листья. Остальной лук и морковь прогреть на 5 г масла, добавить томаты и 200 мл воды. Положить конвертики швом вниз и тушить под крышкой 35–45 минут, до мягкости капусты и 74 °C в центре начинки.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"d13":{"key":"d13","title":"Курица с брокколи и сыром в духовке","meal":"dinner","minutes":45,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"chicken","quantity":180},{"productKey":"broccoli","quantity":220},{"productKey":"yogurt","quantity":80},{"productKey":"cheese","quantity":25},{"productKey":"bread","quantity":40}],"instructions":"Включить духовку на 190 °C. Брокколи прогреть по упаковке и тщательно слить воду. Курицу нарезать кусочками до 2 см. Разложить в небольшой форме одним слоем, сверху добавить брокколи, йогурт и сыр. Запекать 25–30 минут до 74 °C внутри курицы. Если верх быстро румянится, прикрыть фольгой. Подать с хлебом.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"d14":{"key":"d14","title":"Картофельная запеканка с фаршем птицы","meal":"dinner","minutes":55,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"mince","quantity":170},{"productKey":"potato","quantity":220},{"productKey":"onion","quantity":40},{"productKey":"carrot","quantity":80},{"productKey":"milk","quantity":70},{"productKey":"cheese","quantity":20},{"productKey":"oil","quantity":5}],"instructions":"Включить духовку на 190 °C. Картофель нарезать и отварить 15–20 минут, слить воду и размять с тёплым молоком. Лук и морковь мелко нарезать, готовить на 5 г масла 5 минут, затем добавить фарш и жарить до 74 °C внутри, разбивая комочки. В форму выложить фарш с овощами, сверху пюре и сыр. Запекать 15–20 минут до румяной верхушки.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"d15":{"key":"d15","title":"Куриные котлеты с овсянкой и салатом","meal":"dinner","minutes":35,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"mince","quantity":170},{"productKey":"oats","quantity":25},{"productKey":"egg","quantity":50},{"productKey":"onion","quantity":40},{"productKey":"cabbage","quantity":160},{"productKey":"carrot","quantity":60},{"productKey":"yogurt","quantity":60},{"productKey":"oil","quantity":5}],"instructions":"Смешать фарш, овсяные хлопья, одно яйцо и мелко нарезанный лук, оставить на 10 минут. Сформировать 3–4 плоские котлеты толщиной до 1,5 см. На антипригарной сковороде с 5 г масла обжарить по 3–4 минуты с каждой стороны, затем добавить 2–3 ложки воды и довести под крышкой до 74 °C в центре. Капусту и морковь нашинковать, заправить йогуртом.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"d16":{"key":"d16","title":"Рисовая запеканка с грибами и мясом","meal":"dinner","minutes":60,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"rice","quantity":45},{"productKey":"mince","quantity":170},{"productKey":"mushrooms","quantity":150},{"productKey":"onion","quantity":40},{"productKey":"egg","quantity":50},{"productKey":"cheese","quantity":20},{"productKey":"oil","quantity":5}],"instructions":"Включить духовку на 180 °C. Рис отварить по упаковке. Грибы и лук мелко нарезать, готовить на 5 г масла до испарения жидкости, затем добавить фарш и приготовить до 74 °C внутри. Дать начинке немного остыть. Смешать с рисом и одним яйцом, выложить в небольшую форму с пергаментом, посыпать сыром. Запекать 20–25 минут до полного схватывания яйца.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов. Готовность птицы проверяй термометром: 74 °C в центре."},"s2":{"key":"s2","title":"Йогурт с ягодами и овсянкой","meal":"snack","minutes":15,"quick":true,"catalogVersion":2,"ingredients":[{"productKey":"yogurt","quantity":200},{"productKey":"berries","quantity":70},{"productKey":"oats","quantity":20}],"instructions":"Ягоды разморозить и остудить; если на упаковке требуется нагрев, выполнить её указания. Для холодной подачи взять хлопья, на которых разрешено приготовление без варки. Смешать с йогуртом и ягодами, дать постоять 5–10 минут. Обычные хлопья предварительно сварить на воде по упаковке и остудить.","catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки."},"s4":{"key":"s4","title":"Рулетики из ветчины с сыром и огурцом","meal":"snack","minutes":10,"quick":true,"catalogVersion":2,"ingredients":[{"productKey":"ham","quantity":70},{"productKey":"cheese","quantity":25},{"productKey":"cucumber","quantity":120}],"instructions":"Огурец нарезать тонкой соломкой, сыр — узкими полосками. Ветчину взять в виде тонких широких ломтиков. Разложить начинку небольшими порциями и свернуть рулетиками. Если ломтики узкие или рвутся, нарезать всё и подать как закуску на тарелке.","catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки."},"s7":{"key":"s7","title":"Банановое овсяное печенье","meal":"snack","minutes":35,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"banana","quantity":100},{"productKey":"oats","quantity":45},{"productKey":"peanut","quantity":15},{"productKey":"cinnamon","quantity":1}],"instructions":"Включить духовку на 180 °C. Спелый банан размять, смешать с овсяными хлопьями, арахисовой пастой и корицей, оставить на 5–10 минут. На пергамент выложить 4 плоских печенья толщиной около 5 мм. Выпекать 18–22 минуты, затем остудить 5 минут. Печенье останется мягким внутри.","catalogRevision":3,"batchRecommended":true,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. Можно готовить несколько порций: умножь состав на их количество. Время не умножается линейно; при большой партии готовь в несколько заходов."},"t10":{"key":"t10","title":"Овсяное какао","meal":"drink","minutes":25,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"milk","quantity":200},{"productKey":"oats","quantity":10},{"productKey":"cocoa","quantity":5},{"productKey":"sugar","quantity":3}],"instructions":"Овсяные хлопья залить молоком в небольшом сотейнике. Довести до слабого кипения и варить 10–15 минут или по упаковке, часто помешивая. Добавить какао и сахар, прогреть ещё 1–2 минуты. Немного остудить и взбить погружным блендером. Не процеживать: хлопья входят в состав напитка.","catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки."}};
 const PREVIOUS_FAVORITE_RECIPES={"b6":{"key":"b6","title":"Картофельная сковородка с яйцами и сыром","meal":"breakfast","ingredients":[{"productKey":"potato","quantity":150},{"productKey":"egg","quantity":100},{"productKey":"cheese","quantity":20},{"productKey":"tomato","quantity":150},{"productKey":"oil","quantity":5}],"instructions":"Картофель очистить, нарезать кубиками около 1,5 см и отварить 10–12 минут до мягкости. Слить воду, обсушить и подрумянить на сковороде с 5 г масла. Добавить два яйца, посыпать сыром и готовить под крышкой до полного схватывания белка и желтка. Подать с помидором.","minutes":30,"quick":false,"catalogRevision":4,"batchRecommended":true,"notes":"Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Картофель отварить и нарезать заранее. Перед едой подрумянить его на отмеренном масле, добавить яйца и сыр и довести под крышкой до готовности, около 10 минут. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи и соус хранить отдельно. "},"b9":{"key":"b9","title":"Горячие тосты с сыром и помидором","meal":"breakfast","minutes":15,"quick":true,"catalogVersion":2,"ingredients":[{"productKey":"bread","quantity":60},{"productKey":"cheese","quantity":40},{"productKey":"tomato","quantity":150}],"instructions":"На два ломтика хлеба разложить тонко нарезанный помидор и сыр. Прогреть на сухой сковороде под крышкой на слабом огне 5–7 минут, пока сыр не расплавится. Либо запечь в разогретой до 180 °C духовке 7–10 минут.","catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки."},"l10":{"key":"l10","title":"Сковорода из яиц, брокколи и ветчины","meal":"lunch","minutes":20,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"egg","quantity":100},{"productKey":"broccoli","quantity":180},{"productKey":"ham","quantity":70},{"productKey":"cheese","quantity":20},{"productKey":"bread","quantity":40},{"productKey":"oil","quantity":5}],"instructions":"Брокколи приготовить по упаковке до мягкости и слить воду. На сковороде с 5 г масла прогреть нарезанную ветчину, добавить брокколи и два яйца. Готовить под крышкой на слабом огне до полного схватывания яиц, посыпать сыром. Подать с хлебом.","catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе."},"d3":{"key":"d3","title":"Запеканка с фаршем и грибами","meal":"dinner","ingredients":[{"productKey":"potato","quantity":220},{"productKey":"mince","quantity":140},{"productKey":"mushrooms","quantity":80},{"productKey":"cheese","quantity":15},{"productKey":"onion","quantity":20},{"productKey":"passata","quantity":120},{"productKey":"oil","quantity":5}],"instructions":"Включить духовку на 190 °C. Картофель нарезать очень тонкими пластинками 1–2 мм, грибы — тонкими ломтиками, лук — мелко. Смазать небольшую форму маслом. Разложить половину картофеля, затем фарш небольшими плоскими кусочками с луком и грибами и оставшийся картофель; общая толщина слоя — до 4 см. Томаты смешать со 120 мл горячей воды и залить форму. Плотно закрыть фольгой и запекать 50–55 минут, до мягкости картофеля и 74 °C в центре мясного слоя. Посыпать сыром и запекать без фольги ещё 5 минут.","minutes":75,"quick":false,"catalogRevision":4,"batchRecommended":true,"notes":"Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 12 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Запечь целиком несколько порций в широкой форме, сохраняя слой до 4 см. Разделить после охлаждения. Перед едой прогреть порцию под крышкой с ложкой воды до горячей середины. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи и соус хранить отдельно. "},"d8":{"key":"d8","title":"Тёплый салат с грибами и ветчиной","meal":"dinner","minutes":20,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"mushrooms","quantity":180},{"productKey":"ham","quantity":100},{"productKey":"cucumber","quantity":150},{"productKey":"cheese","quantity":20},{"productKey":"yogurt","quantity":60},{"productKey":"bread","quantity":40},{"productKey":"oil","quantity":5}],"instructions":"Грибы нарезать и готовить на 5 г масла 7–10 минут, пока испарится жидкость. Добавить нарезанную ветчину и прогреть 2 минуты. Снять с огня, дать немного остыть. Соединить с огурцом, сыром и йогуртом, подать тёплым с хлебом.","catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе."},"d9":{"key":"d9","title":"Паста с томатами и сыром","meal":"dinner","minutes":25,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"pasta","quantity":60},{"productKey":"tomato","quantity":180},{"productKey":"cheese","quantity":40},{"productKey":"yogurt","quantity":60},{"productKey":"garlic","quantity":3}],"instructions":"Макароны отварить по упаковке, сохранить немного воды. Помидоры нарезать, чеснок измельчить. Прогреть их на антипригарной сковороде с 2–3 ложками воды 5–7 минут. Добавить макароны и сыр, перемешать до расплавления. Снять с огня, дать перестать кипеть и вмешать йогурт.","catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки."}};
+const PREVIOUS_AUDITED_RECIPES={"b3":{"key":"b3","title":"Омлет с грибами и сыром на тосте","meal":"breakfast","ingredients":[{"productKey":"egg","quantity":100},{"productKey":"mushrooms","quantity":80},{"productKey":"cheese","quantity":15},{"productKey":"bread","quantity":40},{"productKey":"tomato","quantity":100},{"productKey":"oil","quantity":5}],"instructions":"Нарезать грибы тонкими пластинками. На сковороде с 5 г масла жарить 6–8 минут, пока испарится жидкость. Залить двумя взбитыми яйцами, посыпать сыром и готовить под крышкой на слабом огне 4–6 минут до схватывания. Хлеб подсушить в тостере или на сухой сковороде, выложить омлет. Помидор подать рядом.","minutes":20,"quick":false,"catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе."},"b14":{"key":"b14","title":"Блин с ветчиной и сыром","meal":"breakfast","minutes":20,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"flour","quantity":35},{"productKey":"egg","quantity":50},{"productKey":"milk","quantity":70},{"productKey":"ham","quantity":50},{"productKey":"cheese","quantity":20},{"productKey":"tomato","quantity":150},{"productKey":"oil","quantity":5}],"instructions":"Одно яйцо размешать с молоком и мукой; если тесто густое, добавить 1–2 столовые ложки воды. Антипригарную сковороду диаметром 22 см смазать 5 г масла. Вылить тесто и распределить тонким слоем. Печь на умеренном огне 2–3 минуты, перевернуть и допечь ещё 1–2 минуты. На половину положить ветчину и сыр, сложить и прогреть под крышкой до расплавления сыра. Подать с помидором.","catalogRevision":4,"batchRecommended":true,"notes":"Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Блины испечь без начинки заранее. Перед едой добавить ветчину и сыр и прогреть под крышкой около 5 минут. Помидор нарезать при подаче. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи и соус хранить отдельно. "},"l4":{"key":"l4","title":"Боул с говядиной, рисом и хрустящими овощами","meal":"lunch","ingredients":[{"productKey":"beef","quantity":170},{"productKey":"rice","quantity":40},{"productKey":"cucumber","quantity":150},{"productKey":"carrot","quantity":50},{"productKey":"soy","quantity":15},{"productKey":"ginger","quantity":5}],"instructions":"Говядину залить водой, довести до кипения и варить при слабом кипении 1,5–2 часа до мягкости. В конце отдельно сварить рис по упаковке. Мясо нарезать поперёк волокон и выложить на рис. Добавить свежие огурец и морковь тонкой соломкой. Соевый соус смешать с натёртым имбирём и 1–2 ложками воды, полить боул.","minutes":150,"quick":false,"catalogRevision":4,"batchRecommended":true,"notes":"Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Отварить говядину сразу на несколько порций и сохранить немного бульона, чтобы мясо не пересыхало. Рис держать отдельно. Перед едой прогреть порцию, добавить овощи и соус; сборка с готовой основой займёт 7–10 минут. Рис и блюда с рисом быстро охладить, желательно в течение часа, и убрать в холодильник (0–5 °C). Использовать за 24 часа или заморозить порциями после охлаждения. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи хранить отдельно. "},"d5":{"key":"d5","title":"Тёплый салат с говядиной, картофелем и огурцом","meal":"dinner","ingredients":[{"productKey":"beef","quantity":180},{"productKey":"potato","quantity":170},{"productKey":"cucumber","quantity":150},{"productKey":"yogurt","quantity":50},{"productKey":"garlic","quantity":5}],"instructions":"Говядину залить водой и варить при слабом кипении 1,5–2 часа до мягкости. За 25 минут до конца отварить картофель. Тёплое мясо нарезать поперёк волокон, картофель — кубиками, свежий огурец — ломтиками. Йогурт смешать с чесноком и заправить салат перед подачей.","minutes":150,"quick":false,"catalogRevision":4,"batchRecommended":true,"notes":"Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Говядину и картофель отварить заранее и хранить раздельно. Перед едой прогреть порцию мяса и картофеля, нарезать свежий огурец и смешать соус. Сборка — около 7–10 минут. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи и соус хранить отдельно. "},"l9":{"key":"l9","title":"Боул с нутом, яйцом и овощами","meal":"lunch","minutes":15,"quick":true,"catalogVersion":2,"ingredients":[{"productKey":"chickpeas","quantity":150},{"productKey":"egg","quantity":100},{"productKey":"cucumber","quantity":150},{"productKey":"tomato","quantity":150},{"productKey":"bread","quantity":40},{"productKey":"oil","quantity":5}],"instructions":"Консервированный нут промыть и взвесить без жидкости. Огурец и помидор нарезать. На сковороде с 5 г масла приготовить два яйца до схватывания белка и желтка. Выложить нут и овощи в миску, сверху добавить яйца, подать с хлебом.","catalogRevision":3,"batchRecommended":false,"notes":"Вес мяса, картофеля и овощей указан до приготовления и без несъедобных частей; крупы, хлопья и макароны — сухие. Яйцо в составе: 50 г без скорлупы ≈ 1 среднее яйцо. Соль, специи и вода — по вкусу. Время ориентировочное, для приготовления с нуля, включая подготовку и разогрев духовки. 5 г растительного масла — примерно 1 чайная ложка. Используй антипригарную сковороду; дополнительное масло нужно учитывать в составе."},"l11":{"key":"l11","title":"Фрикадельки в томатном соусе","meal":"lunch","minutes":50,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"mince","quantity":160},{"productKey":"rice","quantity":45},{"productKey":"passata","quantity":150},{"productKey":"onion","quantity":40},{"productKey":"carrot","quantity":80},{"productKey":"oil","quantity":5}],"instructions":"Включить духовку на 190 °C. Лук мелко нарезать, морковь натереть. Смешать овощи с протёртыми томатами, маслом и 100 мл горячей воды прямо в небольшой форме. Фарш посолить и двумя ложками выложить 6–8 небольших порций диаметром до 3 см в соус; оставить кусочки рыхлыми. Накрыть фольгой и запекать 30–35 минут, до мягкости овощей и 74 °C в центре фрикаделек. Рис сварить отдельно по упаковке.","catalogRevision":4,"batchRecommended":true,"notes":"Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Фрикадельки запечь с соусом на несколько порций. Рис можно сварить отдельно перед едой. Прогреть порцию фрикаделек в соусе под крышкой до горячей середины. Рис и блюда с рисом быстро охладить, желательно в течение часа, и убрать в холодильник (0–5 °C). Использовать за 24 часа или заморозить порциями после охлаждения. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи хранить отдельно. "},"l15":{"key":"l15","title":"Фарш с помидорами под сыром","meal":"lunch","minutes":50,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"mince","quantity":170},{"productKey":"tomato","quantity":200},{"productKey":"onion","quantity":30},{"productKey":"passata","quantity":80},{"productKey":"cheese","quantity":20},{"productKey":"rice","quantity":40},{"productKey":"oil","quantity":5}],"instructions":"Включить духовку на 190 °C. Фарш смешать с мелко нарезанным луком, солью и маслом. В небольшой форме распределить его рыхлыми кусочками слоем около 1 см. Сверху разложить нарезанные помидоры и залить протёртыми томатами с 40 мл воды. Накрыть фольгой и запекать 30–35 минут, до 74 °C в центре фарша. Посыпать сыром и вернуть без фольги на 5 минут. Пока блюдо запекается, сварить рис по упаковке.","catalogRevision":4,"batchRecommended":true,"notes":"Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Мясную основу с помидорами полностью запечь заранее. Перед едой прогреть нужную порцию с соусом; рис можно сварить отдельно. Рис и блюда с рисом быстро охладить, желательно в течение часа, и убрать в холодильник (0–5 °C). Использовать за 24 часа или заморозить порциями после охлаждения. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи хранить отдельно. "},"d12":{"key":"d12","title":"Рис с мясным томатным соусом","meal":"dinner","minutes":40,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"cabbage","quantity":240},{"productKey":"mince","quantity":170},{"productKey":"rice","quantity":30},{"productKey":"passata","quantity":150},{"productKey":"onion","quantity":40},{"productKey":"carrot","quantity":60},{"productKey":"oil","quantity":5}],"instructions":"Рис сварить по упаковке. Лук мелко нарезать, морковь натереть. В глубокой сковороде смешать протёртые томаты, масло, лук, половину моркови и 100 мл воды, довести до кипения. Добавить фарш, разбить лопаткой на мелкие кусочки, накрыть и тушить при слабом кипении 20–25 минут, до мягкости овощей и 74 °C внутри фарша; периодически перемешивать. Капусту тонко нашинковать с оставшейся морковью, посолить и помять. Подать рис с горячим соусом и свежей капустой отдельно.","catalogRevision":4,"batchRecommended":true,"notes":"Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 12 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Мясной соус приготовить сразу на 3 порции. Перед едой прогреть порцию и сварить рис; салат нарезать при подаче. Часть соуса можно использовать с макаронами, заменив гарнир в составе рецепта для пересчёта КБЖУ. Рис и блюда с рисом быстро охладить, желательно в течение часа, и убрать в холодильник (0–5 °C). Использовать за 24 часа или заморозить порциями после охлаждения. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи хранить отдельно. "},"d14":{"key":"d14","title":"Пюре с мясным томатным соусом","meal":"dinner","minutes":40,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"mince","quantity":170},{"productKey":"potato","quantity":220},{"productKey":"onion","quantity":40},{"productKey":"carrot","quantity":80},{"productKey":"passata","quantity":120},{"productKey":"milk","quantity":70},{"productKey":"cheese","quantity":20},{"productKey":"oil","quantity":5}],"instructions":"Картофель нарезать небольшими кубиками и отварить 15–20 минут до мягкости. Пока он варится, мелко нарезать лук и натереть морковь. В глубокую сковороду положить овощи, фарш, масло, протёртые томаты и 80 мл воды. Разбить фарш лопаткой, накрыть и тушить при слабом кипении 20–25 минут до мягкости овощей и 74 °C внутри мяса, периодически перемешивать. Картофель слить и размять с горячим молоком. Подать с мясным соусом и тёртым сыром.","catalogRevision":4,"batchRecommended":true,"notes":"Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 12 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Мясной соус приготовить на несколько порций. Пюре можно сделать заранее и хранить отдельно. Перед едой прогреть нужную порцию пюре с ложкой воды, соус разогреть отдельно, сыр добавить в тарелку. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи и соус хранить отдельно. "},"d15":{"key":"d15","title":"Куриные котлеты в духовке","meal":"dinner","minutes":45,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"mince","quantity":170},{"productKey":"bread","quantity":30},{"productKey":"milk","quantity":30},{"productKey":"egg","quantity":50},{"productKey":"onion","quantity":40},{"productKey":"cabbage","quantity":160},{"productKey":"carrot","quantity":60},{"productKey":"yogurt","quantity":60},{"productKey":"oil","quantity":5}],"instructions":"Включить духовку на 200 °C. Хлеб разломить и размочить в молоке 3–5 минут. Смешать с фаршем, одним яйцом и мелко нарезанным луком. На пергамент распределить 5 г масла. Ложкой выложить 3–4 плоские котлеты толщиной около 1,5 см, запекать 25–30 минут до 74 °C в центре. Капусту и морковь нашинковать и заправить йогуртом.","catalogRevision":4,"batchRecommended":true,"notes":"Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 15 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Котлеты полностью запечь на несколько порций, часть после охлаждения заморозить. Перед едой прогреть нужную порцию под крышкой с ложкой воды до горячей середины; салат приготовить отдельно. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи и соус хранить отдельно. "},"d16":{"key":"d16","title":"Рисовая запеканка с грибами и мясом","meal":"dinner","minutes":70,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"rice","quantity":45},{"productKey":"mince","quantity":170},{"productKey":"mushrooms","quantity":150},{"productKey":"onion","quantity":40},{"productKey":"egg","quantity":50},{"productKey":"milk","quantity":40},{"productKey":"cheese","quantity":20},{"productKey":"oil","quantity":5}],"instructions":"Включить духовку на 190 °C. Рис сварить по упаковке, слить воду и дать постоять 5 минут. Грибы нарезать мелкими кусочками, лук натереть. Смешать рис с сырым фаршем, грибами, луком, одним яйцом и молоком. Выложить в смазанную 5 г масла форму слоем до 3 см. Накрыть фольгой и запекать 30–35 минут, затем посыпать сыром и запекать без фольги ещё 5–10 минут до 74 °C в центре.","catalogRevision":4,"batchRecommended":true,"notes":"Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 12 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Запечь сразу несколько порций в широкой форме, не увеличивая толщину слоя. Быстро охладить и разделить. Перед едой прогреть нужную порцию с ложкой воды под крышкой до горячей середины. Рис и блюда с рисом быстро охладить, желательно в течение часа, и убрать в холодильник (0–5 °C). Использовать за 24 часа или заморозить порциями после охлаждения. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи хранить отдельно. "},"d13":{"key":"d13","title":"Курица с брокколи и сыром в духовке","meal":"dinner","minutes":45,"quick":false,"catalogVersion":2,"ingredients":[{"productKey":"chicken","quantity":180},{"productKey":"broccoli","quantity":220},{"productKey":"yogurt","quantity":80},{"productKey":"cheese","quantity":25},{"productKey":"bread","quantity":40}],"instructions":"Включить духовку на 190 °C. Брокколи прогреть по упаковке и тщательно слить воду. Курицу нарезать кусочками до 2 см. Разложить в небольшой форме одним слоем, сверху добавить брокколи, йогурт и сыр. Запекать 25–30 минут до 74 °C внутри курицы. Если верх быстро румянится, прикрыть фольгой. Подать с хлебом.","catalogRevision":4,"batchRecommended":true,"notes":"Все количества — на одну порцию. Вес мяса, картофеля и овощей указан до приготовления, без несъедобных частей; рис, мука и макароны — в сухом виде. 50 г яйца без скорлупы — примерно одно среднее яйцо. Соль и специи — по вкусу. Время ориентировочное, включает подготовку и разогрев духовки. Работа руками — около 10 мин. Можно сделать заготовки. На 3 порции умножить каждый ингредиент на 3; для большой партии может понадобиться больше времени, форму или сковороду не переполнять. Запечь целиком несколько порций в широкой форме, не увеличивая толщину слоя. Перед едой прогреть нужную порцию до горячей середины, хлеб подать отдельно. Готовую основу разделить по небольшим контейнерам и убрать в холодильник (0–5 °C) в течение 1–2 часов. Использовать за 48 часов, лишние порции заморозить. Разогревать только нужную порцию один раз, до горячей середины. Свежие овощи и соус хранить отдельно. "}};
 function ensureNutritionStarters(data){
  const installed=installNutritionStarters(data);
  let changed=false;
@@ -4210,9 +4390,9 @@ function ensureNutritionStarters(data){
  for(const recipe of data.recipes){
   const template=templates.get(recipe.libraryKey);
   if(!template||recipe.catalogRevision>=template.catalogRevision)continue;
-  const favorite=PREVIOUS_FAVORITE_RECIPES[recipe.libraryKey],simple=PREVIOUS_SIMPLE_RECIPES[recipe.libraryKey];
-  const previous=favorite&&recipe.catalogRevision===favorite.catalogRevision?favorite:(simple||favorite);
-  if(recipe.title!==template.title&&recipe.title!==favorite?.title&&recipe.title!==simple?.title&&recipe.title!==REPLACED_COTTAGE_TITLES[recipe.libraryKey])continue;
+  const favorite=PREVIOUS_FAVORITE_RECIPES[recipe.libraryKey],simple=PREVIOUS_SIMPLE_RECIPES[recipe.libraryKey],audited=PREVIOUS_AUDITED_RECIPES[recipe.libraryKey];
+  const previous=audited&&recipe.catalogRevision===audited.catalogRevision?audited:favorite&&recipe.catalogRevision===favorite.catalogRevision?favorite:(simple||favorite);
+  if(recipe.title!==template.title&&recipe.title!==audited?.title&&recipe.title!==favorite?.title&&recipe.title!==simple?.title&&recipe.title!==REPLACED_COTTAGE_TITLES[recipe.libraryKey])continue;
   // Preserve personal edits in each known saved catalog revision.
   if(previous&&recipe.catalogRevision===previous.catalogRevision){
    const unchanged=recipe.portions===1&&recipe.meal===previous.meal&&recipe.title===previous.title&&recipe.instructions===previous.instructions&&recipe.notes===previous.notes&&recipe.minutes===previous.minutes&&recipe.ingredients.length===previous.ingredients.length&&recipe.ingredients.every((ingredient,index)=>{
@@ -4315,7 +4495,9 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.82';
+const APP_BUILD='1.4.83';
+// Receipt import stays in development until image/PDF recognition is verified in a browser.
+const RECEIPT_IMPORT_ENABLED=false;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
   const canvas=document.createElement('canvas');
@@ -5534,7 +5716,7 @@ let modalSubmitHandler=null, modalExtraHandler=null, modalSubmitting=false;
 function openModal(title,fields,onSubmit,{submitLabel='Сохранить',extraAction=null}={}){
   $('#modalBackdrop').classList.remove('expense-picker-modal','nutrition-picker-modal');$('#modalBody').onclick=null;$('#modalBody').onchange=null;$('#modalBody').oninput=null;$('#modalSubmit').hidden=false;$('#modalSubmit').disabled=false;
   $('#modalTitle').textContent=title;$('#modalBody').innerHTML=fields.map(fieldHtml).join('')+(extraAction?`<button type="button" id="modalExtra" class="danger-button">${esc(extraAction.label)}</button>`:'');$('#modalSubmit').textContent=submitLabel;$('#modalBackdrop').hidden=false;document.body.classList.add('modal-open');modalSubmitHandler=onSubmit;modalExtraHandler=extraAction?.handler||null;setTimeout(()=>{if(!$('#modalBackdrop').classList.contains('nutrition-picker-modal'))$('#modalBody input:not([type="checkbox"]), #modalBody select')?.focus();},40);}
-function closeModal(){if(diaryDirty&&!confirm('Закрыть запись без сохранения изменений?'))return;diaryDirty=false;$('#modalBackdrop').classList.remove('diary-modal','expense-picker-modal','nutrition-picker-modal');$('#modalBackdrop').hidden=true;document.body.classList.remove('modal-open');modalSubmitHandler=null;modalExtraHandler=null;}
+function closeModal(){receiptImportController?.abort();receiptImportController=null;if(receiptPreviewUrl){URL.revokeObjectURL(receiptPreviewUrl);receiptPreviewUrl=null;}if(diaryDirty&&!confirm('Закрыть запись без сохранения изменений?'))return;diaryDirty=false;$('#modalBackdrop').classList.remove('diary-modal','expense-picker-modal','nutrition-picker-modal');$('#modalBackdrop').hidden=true;document.body.classList.remove('modal-open');modalSubmitHandler=null;modalExtraHandler=null;}
 function formValues(form){const result={};form.querySelectorAll('[name]').forEach(el=>{if(el.type==='radio'){if(el.checked)result[el.name]=el.value;return;}result[el.name]=el.hasAttribute('data-money-optional')&&!el.value.trim()?null:el.hasAttribute('data-money')?parseMoney(el.value):el.type==='checkbox'?el.checked:el.type==='file'?el.files?.[0]||null:el.value;});form.querySelectorAll('[data-rich-editor]').forEach(el=>{result[el.dataset.richEditor]=cleanDiaryHtml(el.innerHTML);});return result;}
 async function updateCropPreview(root,name){
   const preview=root.querySelector(`[data-crop-preview="${name}"]`);
@@ -6787,10 +6969,11 @@ function nutritionIllustrationKey(recipe){
  return patterns.find(([,pattern])=>pattern.test(title))?.[0]||'generic';
 }
 function nutritionSketch(recipe,className=''){
- return `<img class="cookbook-sketch ${className}" src="./assets/cookbook/${nutritionIllustrationKey(recipe)}.webp?v=colored-pencil-1" width="72" height="64" loading="lazy" decoding="async" alt="">`;
+ const key=nutritionIllustrationKey(recipe),file=key==='b3'&&!/тост/i.test(recipe.title)?'b3-omelette.png':key+'.webp';
+ return `<img class="cookbook-sketch ${className}" src="./assets/cookbook/${file}?v=colored-pencil-1" width="72" height="64" loading="lazy" decoding="async" alt="">`;
 }
 function nutritionIsQuick(recipe){return recipe?.minutes>0&&recipe.minutes<=15;}
-const NUTRITION_SHORT_TITLES={"b1":"Лаваш с ветчиной","b2":"Оладьи с ягодами","b3":"Омлет на тосте","b4":"Рис с курицей и яйцом","b5":"Тосты с начинкой","b6":"Картофель с яйцами","l1":"Курица терияки","l2":"Суп с говядиной","l3":"Паста с курицей","l4":"Боул с говядиной","l5":"Капустная запеканка","l6":"Курица с грибами","d1":"Домашняя шаурма","d2":"Лазанья из лаваша","d3":"Картофель с ветчиной","d4":"Курица с брокколи","d5":"Салат с говядиной","d6":"Пицца на лаваше","b7":"Болтунья с ветчиной","b8":"Лаваш с яблоком","b9":"Тосты с грибами","b11":"Омлет в духовке","b12":"Картофельные лепёшки","b13":"Запеканка с яблоком","b14":"Блин с ветчиной","b15":"Картофель с ветчиной","b16":"Рисовая каша","l7":"Кесадилья с сыром","l8":"Острый суп с лапшой","l9":"Боул с нутом","l10":"Картофель с грибами","l11":"Фрикадельки в соусе","l12":"Куриный суп","l13":"Макароны по-флотски","l14":"Курица в сырном соусе","l15":"Фарш с помидорами","l16":"Говядина с лапшой","d7":"Омлет с брокколи","d8":"Грибы под сыром","d9":"Паста с ветчиной","d10":"Лаваш с яйцом","d11":"Курица с картофелем","d12":"Рис с мясным соусом","d13":"Курица с брокколи","d14":"Пюре с мясным соусом","d15":"Куриные котлеты","d16":"Рисовая запеканка","s4":"Ветчина, сыр и огурец","s5":"Шоколадный йогурт","s6":"Яблоко с творогом","s7":"Банановый пудинг","s8":"Творожные маффины","s9":"Хрустящий нут","s10":"Запеканка с ягодами","s11":"Картофельные дольки","t4":"Банановый смузи","t8":"Груша с имбирём","t9":"Яблочный коктейль","b10":"Лаваш с ветчиной","s2":"Йогурт с ягодами","t10":"Какао с корицей"};
+const NUTRITION_SHORT_TITLES={"b1":"Лаваш с ветчиной","b2":"Оладьи с ягодами","b3":"Омлет с грибами","b4":"Рис с курицей и яйцом","b5":"Тосты с начинкой","b6":"Картофель с яйцами","l1":"Курица терияки","l2":"Суп с говядиной","l3":"Паста с курицей","l4":"Говядина с рисом","l5":"Капустная запеканка","l6":"Курица с грибами","d1":"Домашняя шаурма","d2":"Лазанья из лаваша","d3":"Картофель с ветчиной","d4":"Курица с брокколи","d5":"Говядина с картофелем","d6":"Пицца на лаваше","b7":"Болтунья с ветчиной","b8":"Лаваш с яблоком","b9":"Тосты с грибами","b11":"Омлет в духовке","b12":"Картофельные лепёшки","b13":"Запеканка с яблоком","b14":"Блинчики с начинкой","b15":"Картофель с ветчиной","b16":"Рисовая каша","l7":"Кесадилья с сыром","l8":"Острый суп с лапшой","l9":"Салат с нутом","l10":"Картофель с грибами","l11":"Тефтели с грибами","l12":"Куриный суп","l13":"Макароны по-флотски","l14":"Курица в сырном соусе","l15":"Тефтели под сыром","l16":"Говядина с лапшой","d7":"Омлет с брокколи","d8":"Грибы под сыром","d9":"Паста с ветчиной","d10":"Лаваш с яйцом","d11":"Курица с картофелем","d12":"Рис с мясным соусом","d13":"Курица с овощами","d14":"Пюре с мясным соусом","d15":"Куриные котлеты","d16":"Рисовая запеканка","s4":"Ветчина, сыр и огурец","s5":"Шоколадный йогурт","s6":"Яблоко с творогом","s7":"Банановый пудинг","s8":"Творожные маффины","s9":"Хрустящий нут","s10":"Запеканка с ягодами","s11":"Картофельные дольки","t4":"Банановый смузи","t8":"Груша с имбирём","t9":"Яблочный коктейль","b10":"Лаваш с ветчиной","s2":"Йогурт с ягодами","t10":"Какао с корицей"};
 function nutritionCardTitle(recipe){return recipe.libraryKey?NUTRITION_SHORT_TITLES[recipe.libraryKey]||recipe.title:recipe.title;}
 function nutritionBatchRecommended(recipe){return recipe.batchRecommended===true;}
 function nutritionCardTime(recipe){return [recipe.minutes>0?nutritionNumber(recipe.minutes)+' мин':'',nutritionBatchRecommended(recipe)?'можно сделать заготовки':''].filter(Boolean).join(' · ');}
@@ -6804,7 +6987,7 @@ function renderNutrition(){
  if(nutritionView==='recipes')nutritionView='week';
  const first=new Date(nutritionSelectedWeek+'T12:00:00'),last=new Date(nutritionDate(nutritionSelectedWeek,6)+'T12:00:00');
  const range=`${first.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})} — ${last.toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'})}`;
- root.innerHTML=`<div class="nutrition-book-heading"><h2>Кулинарная книга</h2></div><div class="nutrition-assistant-actions"><button type="button" class="small-button" data-nutrition-find>Что приготовить?</button><button type="button" class="text-button" data-nutrition-preferences>Мои предпочтения</button></div><div class="nutrition-toolbar"><div class="nutrition-week-switch"><button type="button" data-nutrition-shift="-7" aria-label="Предыдущая неделя">‹</button><b>${esc(range)}</b><button type="button" data-nutrition-shift="7" aria-label="Следующая неделя">›</button></div><button type="button" data-nutrition-profile class="nutrition-settings" aria-label="Настройки питания">КБЖУ</button></div><nav class="nutrition-tabs" aria-label="Питание">${Object.entries({week:'Неделя',shopping:'Покупки',prep:'Заготовки'}).map(([id,label])=>`<button type="button" data-nutrition-view="${id}" aria-pressed="${nutritionView===id}">${label}</button>`).join('')}</nav><div id="nutritionPanel"></div>`;
+ root.innerHTML=`<div class="nutrition-book-heading"><h2>Кулинарная книга</h2></div><div class="nutrition-assistant-actions"><button type="button" class="small-button" data-nutrition-find>Что приготовить?</button><button type="button" class="text-button" data-nutrition-preferences>Мои предпочтения</button></div><div class="nutrition-toolbar"><div class="nutrition-week-switch"><button type="button" data-nutrition-shift="-7" aria-label="Предыдущая неделя">‹</button><b>${esc(range)}</b><button type="button" data-nutrition-shift="7" aria-label="Следующая неделя">›</button></div><button type="button" data-nutrition-profile class="nutrition-settings" aria-label="Настройки питания">КБЖУ</button></div><nav class="nutrition-tabs" aria-label="Питание">${Object.entries({week:'Неделя',shopping:'Покупки',pantry:'Есть дома',prep:'Заготовки'}).map(([id,label])=>`<button type="button" data-nutrition-view="${id}" aria-pressed="${nutritionView===id}">${label}</button>`).join('')}</nav><div id="nutritionPanel"></div>`;
  const panel=$('#nutritionPanel');
  if(nutritionView==='week'){
   const target=data.profile.targets;
@@ -6815,6 +6998,8 @@ function renderNutrition(){
  }else if(nutritionView==='recipes'){
   const recipes=data.recipes.filter(r=>r.meal===nutritionMealFilter);
   panel.innerHTML=`<div class="section-row"><div class="nutrition-filter"><select data-nutrition-filter aria-label="Приём пищи">${Object.entries(nutritionMealLabels).map(([id,label])=>`<option value="${id}" ${id===nutritionMealFilter?'selected':''}>${label}</option>`).join('')}</select></div><button type="button" class="small-button" data-nutrition-recipe-new>+ Блюдо</button></div><div class="nutrition-recipes">${recipes.map(r=>`<button type="button" class="nutrition-recipe" data-nutrition-recipe="${esc(r.id)}"><b>${esc(r.title)}</b>${r.draft?'<small>Черновик</small>':''}<p>${esc(nutritionMetrics(nutritionRecipeTotals(data,r)))}</p><span>${r.minutes!=null?`${nutritionNumber(r.minutes)} мин · `:''}${nutritionRecipeTotals(data,r).cost==null?'Цена не задана':`≈ ${formatByn(nutritionRecipeTotals(data,r).cost)} / порция`}</span></button>`).join('')||'<p class="nutrition-empty">Здесь будут твои блюда.</p>'}</div><details class="nutrition-products"><summary>Продукты · ${data.products.length}</summary><button type="button" class="text-button" data-nutrition-product-new>+ Продукт</button>${data.products.map(p=>`<button type="button" class="nutrition-product" data-nutrition-product="${esc(p.id)}"><span>${esc(p.name)}</span><small>${esc(nutritionQuantity(100,p))} · ${nutritionNumber(p.nutrition.kcal)} ккал</small></button>`).join('')}</details>`;
+ }else if(nutritionView==='pantry'){
+  panel.innerHTML=nutritionPantryHtml(data,week);
  }else if(nutritionView==='shopping'){
   panel.innerHTML=groceryShoppingHtml(data,week);
  }else{
@@ -6847,7 +7032,14 @@ function nutritionDayFeedback(day){
  if(!check.known)return '<small class="nutrition-day-status">Не хватает данных КБЖУ</small>';
  if(check.calorieDelta!=null){if(Math.abs(check.calorieDelta)<=100)parts.push('Калории в пределах ±100');else parts.push(`${check.calorieDelta>0?'Выше':'Ниже'} цели на ${nutritionNumber(Math.abs(check.calorieDelta))} ккал`);}
  if(check.proteinMissing!=null)parts.push(check.proteinMissing>0?`Белка не хватает ${nutritionNumber(check.proteinMissing,2)} г`:`Белок набран: ${nutritionNumber(check.totals.protein,1)} г`);
+ for(const [key,label] of [['fat','Жиры'],['carbs','Углеводы']]){const target=nutritionData().profile.targets[key];if(target!=null&&Math.abs(check.totals[key]-target)>Math.max(.1,target*.1))parts.push(label+' вне диапазона ±10% от цели');}
  return parts.length?`<small class="nutrition-day-status ${check.fits?'nutrition-day-fit':''}">${esc(parts.join(' · '))}</small>`:'';
+}
+function nutritionPickerOptionsHtml(data,items,selectedId){
+ let group='';
+ return items.map(item=>{const next=item.recommended?'recommended':'other',heading=next!==group?`<p class="nutrition-picker-heading">${next==='recommended'?'Рекомендовано':'Другие блюда'}</p>`:'';group=next;const t=nutritionRecipeTotals(data,item.recipe,item.servings);
+ return `${heading}<button type="button" class="nutrition-choice" data-picker-recipe="${esc(item.recipe.id)}" aria-pressed="${selectedId===item.recipe.id}">${nutritionSketch(item.recipe)}<b title="${esc(item.recipe.title)}">${esc(nutritionCardTitle(item.recipe))}</b><span class="nutrition-card-macros">${esc(nutritionMetrics(t))}</span><small>${esc(nutritionCardTime(item.recipe))}</small>${item.recommended?`<span class="nutrition-recommendation-badge">Рекомендовано · ${nutritionNumber(item.servings,2)} порц.</span><span class="nutrition-recommendation-reasons">${esc(item.reasons.join(' · '))}</span>`:''}</button>`;
+ }).join('');
 }
 function nutritionPick(dayIndex,meal,extraIndex='',preferredRecipeId=null){
  const data=nutritionData(),week=selectedNutritionWeek(),day=week.days[dayIndex],extra=extraIndex===''?null:Number(extraIndex);
@@ -6866,7 +7058,7 @@ function nutritionPick(dayIndex,meal,extraIndex='',preferredRecipeId=null){
  $('#modalBackdrop').classList.add('nutrition-picker-modal');
  const body=$('#modalBody');
  const header=document.createElement('div');header.className='nutrition-picker-header';
- header.innerHTML=`<input type="search" id="nutritionRecipeSearch" aria-label="Найти блюдо" placeholder="Найти блюдо"><button type="button" class="nutrition-quick-filter" data-picker-quick aria-pressed="false">Быстрые · до 15 мин</button>${data.profile.targets.kcal>0&&data.profile.targets.protein>0?`<p class="nutrition-picker-target">${nutritionNumber(data.profile.targets.kcal)} ккал ±100 · белок от ${nutritionNumber(data.profile.targets.protein,1)} г в день</p>`:''}`;
+ header.innerHTML=`<input type="search" id="nutritionRecipeSearch" aria-label="Найти блюдо" placeholder="Найти блюдо"><button type="button" class="nutrition-quick-filter" data-picker-quick aria-pressed="false">Быстрые · до 15 мин</button>${data.profile.targets.kcal>0&&data.profile.targets.protein>0?`<p class="nutrition-picker-target">${nutritionNumber(data.profile.targets.kcal)} ккал ±100 · белок от ${nutritionNumber(data.profile.targets.protein,1)} г в день. Жиры и углеводы — в пределах ±10% от заданных целей. Рекомендации учитывают указанное число порций и уже выбранную еду.</p>`:''}`;
  body.prepend(header);
  const list=document.createElement('div');list.id='nutritionPickerList';body.insertBefore(list,header.nextSibling);
  const preview=document.createElement('div');preview.id='nutritionPickerPreview';body.append(preview);
@@ -6880,12 +7072,7 @@ function nutritionPick(dayIndex,meal,extraIndex='',preferredRecipeId=null){
   extras.querySelector('[data-picker-substitute]').disabled=!selected;
   extras.querySelector('[data-picker-shopping]').disabled=!selected;
   $('#nutritionPickerFeedback').innerHTML=selected?nutritionFeedbackButtons(selected.recipe):'';
-  let shownHeader=false;
-  list.innerHTML=items.map((item,index)=>{
-   const suggested=item.feasible&&(index<4||item.reuseScore>0),t=nutritionRecipeTotals(data,item.recipe,item.servings);
-   let heading='';if(suggested&&!shownHeader){shownHeader=true;heading='<p class="nutrition-picker-heading">Рекомендуем</p>';}
-   return `${heading}<button type="button" class="nutrition-choice" data-picker-recipe="${esc(item.recipe.id)}" aria-pressed="${selected?.recipe.id===item.recipe.id}">${nutritionSketch(item.recipe)}<b title="${esc(item.recipe.title)}">${esc(nutritionCardTitle(item.recipe))}</b><span class="nutrition-card-macros">${esc(nutritionMetrics(t))}</span><small>${esc(nutritionCardTime(item.recipe))}</small></button>`;
-  }).join('')||`<p class="nutrition-empty">${recommendations.length?'Ничего не найдено.':'Пока нет блюд для этого приёма пищи.'}</p>${!recommendations.length?'<button type="button" class="text-button" data-nutrition-import>Загрузить своё меню</button>':''}`;
+  list.innerHTML=nutritionPickerOptionsHtml(data,items,selected?.recipe.id)||`<p class="nutrition-empty">${recommendations.length?'Ничего не найдено.':'Пока нет блюд для этого приёма пищи.'}</p>${!recommendations.length?'<button type="button" class="text-button" data-nutrition-import>Загрузить своё меню</button>':''}`;
  }
  function updatePreview(){
   if(!selected){preview.innerHTML='';return;}
@@ -6896,7 +7083,7 @@ function nutritionPick(dayIndex,meal,extraIndex='',preferredRecipeId=null){
   for(const item of selected.completion)if(!completed[item.meal])completed[item.meal]={recipeId:item.recipeId,servings:item.servings};
   const completionCheck=nutritionDayStatus(data,completed);
   if(!(data.profile.targets.kcal>0)&&!(data.profile.targets.protein>0)){preview.innerHTML='';return;}
-  preview.innerHTML=`<p>День с этим блюдом: ${esc(nutritionMetrics(check.totals))}</p>${nutritionDayFeedback(projected)}${!check.complete&&completionCheck.fits&&selected.completion.length?`<details><summary>Чем дополнить до цели</summary>${selected.completion.map(item=>`<p>${esc(NUTRITION_MEALS[item.meal])}: ${esc(data.recipes.find(r=>r.id===item.recipeId)?.title||'')} · ${nutritionNumber(item.servings,2)} порц.</p>`).join('')}<small>С этими блюдами: ${esc(nutritionMetrics(completionCheck.totals))}. Белок набран, калории в пределах ±100.</small></details>`:''}`;
+  preview.innerHTML=`<p>День с этим блюдом: ${esc(nutritionMetrics(check.totals))}</p>${nutritionDayFeedback(projected)}${!check.complete&&completionCheck.fits&&selected.completion.length?`<details><summary>Чем дополнить до цели</summary>${selected.completion.map(item=>`<p>${esc(NUTRITION_MEALS[item.meal])}: ${esc(data.recipes.find(r=>r.id===item.recipeId)?.title||'')} · ${nutritionNumber(item.servings,2)} порц.</p>`).join('')}<small>С этими блюдами: ${esc(nutritionMetrics(completionCheck.totals))}. Заданные цели КБЖУ соблюдены.</small></details>`:''}`;
  }
  body.onclick=async e=>{
   const feedback=e.target.closest('[data-nutrition-feedback]');
@@ -7047,6 +7234,63 @@ function nutritionPrepPlanEditor(baseId){
  $('#modalBody').onchange=preview;$('#modalBody').oninput=preview;preview();
 }
 
+let receiptImportController=null,receiptPreviewUrl=null;
+function nutritionPantryHtml(data,week){
+ const stock=data.products.filter(p=>(Number(week.pantry[p.id])||0)>0).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+ return `<section class="nutrition-pantry-panel"><h3>Есть дома</h3><p class="nutrition-meta">Запасы для выбранной недели. Указывай съедобный вес в граммах или объём в миллилитрах. ${RECEIPT_IMPORT_ENABLED?'Чек добавляет количество к этим остаткам после твоего подтверждения.':''}</p><div class="pantry-actions"><button type="button" class="small-button" data-pantry-add>+ Продукт</button>${RECEIPT_IMPORT_ENABLED?'<button type="button" class="small-button" data-receipt-upload>Загрузить чек / скрин</button><button type="button" class="text-button" data-receipt-paste>Вставить текст покупки</button>':''}</div>${RECEIPT_IMPORT_ENABLED?'<input type="file" id="receiptImportFile" accept="image/*,application/pdf,text/plain,text/csv,application/json,text/html,.txt,.csv,.json,.html,.pdf" hidden><p class="nutrition-meta">Файл распознаётся на устройстве. Для первого распознавания изображений и PDF нужен интернет. Ничего не добавится без проверки.</p>':''}${stock.map(p=>`<article class="pantry-stock-row"><b>${esc(p.name)}</b><label><span>${p.unit==='ml'?'мл':'г'}</span><input aria-label="Запас: ${esc(p.name)}" type="text" inputmode="decimal" data-nutrition-pantry="${esc(p.id)}" value="${nutritionNumber(week.pantry[p.id],2)}"></label></article>`).join('')||'<p class="nutrition-empty">Пока пусто. Добавь продукт вручную или загрузи покупку.</p>'}</section>`;
+}
+function nutritionPantryAdd(){
+ const data=nutritionData(),weekKey=nutritionSelectedWeek;
+ openModal('Добавить в запасы',[
+  {name:'productId',label:'Продукт',type:'select',options:data.products.map(p=>({value:p.id,label:p.name}))},
+  {name:'quantity',label:'Добавить количество, г / мл',type:'money',required:true,value:'',help:'Количество добавится к остатку. Для яйца ориентир — 50 г без скорлупы.'}
+ ],async v=>{if(!(v.quantity>0)||v.quantity>1e7||!data.products.some(p=>p.id===v.productId)){toast('Проверь продукт и количество');return;}const week=data.weeks[weekKey];week.pantry[v.productId]=Math.round(((week.pantry[v.productId]||0)+v.quantity)*100)/100;await commit();closeModal();});
+}
+function receiptPasteModal(){
+ openModal('Текст покупки',[{name:'receiptText',label:'Вставь строки из электронного чека или списка покупок',type:'textarea',value:'',help:'Например: «Шампиньоны 250 г × 2». Цена не заменяет вес.'}],async v=>{
+  try{const rows=receiptParse(v.receiptText,nutritionData().products),fingerprint=await receiptFingerprint(v.receiptText);if(!rows.length){toast('Не нашла строки продуктов. Добавь названия и количество.');return;}receiptReviewModal(rows,[fingerprint],nutritionSelectedWeek,v.receiptText);}catch(error){toast(error.message);}
+ },{submitLabel:'Разобрать покупку'});
+}
+async function receiptImportFile(file){
+ receiptImportController?.abort();const controller=new AbortController();receiptImportController=controller;
+ const weekKey=nutritionSelectedWeek;
+ openModal('Распознавание покупки',[],()=>closeModal());$('#modalSubmit').hidden=true;
+ $('#modalBody').innerHTML='<p id="receiptReadProgress" role="status">Читаю файл…</p><p class="nutrition-meta">Дождись черновика, затем проверь продукты и количество. Файл остаётся на устройстве.</p>';
+ try{
+  const fileHash=await receiptFingerprint(new Uint8Array(await file.arrayBuffer()));
+  const text=await receiptReadFile(file,{signal:controller.signal,onProgress:message=>{const el=$('#receiptReadProgress');if(el)el.textContent=message;}});
+  controller.signal.throwIfAborted();const rows=receiptParse(text,nutritionData().products);if(!rows.length)throw new Error('Не нашла продукты. Попробуй более чёткий снимок или вставь текст покупки.');
+  const textHash=await receiptFingerprint(text);controller.signal.throwIfAborted();receiptImportController=null;
+  if(file.type.startsWith('image/'))receiptPreviewUrl=URL.createObjectURL(file);
+  receiptReviewModal(rows,[fileHash,textHash],weekKey,text);
+ }catch(error){if(!controller.signal.aborted){toast(error.message||'Не удалось прочитать файл. Можно вставить текст покупки.');closeModal();}}
+ finally{if(receiptImportController===controller)receiptImportController=null;}
+}
+function receiptReviewModal(rows,fingerprints,weekKey,text){
+ const data=nutritionData(),duplicate=receiptWasImported(data,fingerprints);
+ openModal('Проверь покупку',[
+  ...(duplicate?[{name:'duplicateApproved',label:'Этот чек уже добавлялся. Хочу добавить выбранные количества ещё раз',type:'checkbox',value:false}]:[]),
+  {name:'receiptApproved',label:'Я проверила выбранные продукты и количество',type:'checkbox',value:false}
+ ],async v=>{
+  try{const next=structuredClone(data);const count=receiptApply(next,weekKey,rows,{approved:v.receiptApproved,allowDuplicate:v.duplicateApproved===true,fingerprints,date:todayISO(),idFactory:()=> 'product-'+uid()});if(!validateNutrition(next))throw new Error('Не удалось сохранить покупку. Проверь строки.');
+   const before={products:data.products,weeks:data.weeks,receiptImports:data.receiptImports};Object.assign(data,{products:next.products,weeks:next.weeks,receiptImports:next.receiptImports});
+   try{await commit();}catch(error){Object.assign(data,before);throw error;}nutritionView='pantry';closeModal();renderNutrition();toast('В запасы добавлено позиций: '+count);
+  }catch(error){toast(error.message);}
+ },{submitLabel:'Подтвердить и добавить'});
+ const intro=document.createElement('div');intro.className='receipt-review-intro';intro.innerHTML=`<p class="nutrition-meta">Неделя с ${esc(weekKey)}. Добавится только отмеченное. Укажи общий вес всех упаковок; строки без веса или выбранного продукта не подтверждай.</p>${duplicate?'<p role="alert">Этот файл или текст уже использован. Проверь, не получится ли двойной запас.</p>':''}${receiptPreviewUrl?`<details><summary>Посмотреть исходный снимок</summary><img class="receipt-source-preview" src="${receiptPreviewUrl}" alt="Загруженная покупка"></details>`:''}<details><summary>Проверить распознанный текст</summary><pre class="receipt-source-text">${esc(text.slice(0,200000))}</pre></details><div id="receiptReviewRows"></div><button type="button" class="text-button" data-receipt-add-row>+ Пропущенная строка</button><p id="receiptReviewSummary" role="status"></p>`;
+ $('#modalBody').prepend(intro);
+ function renderRows(){
+  $('#receiptReviewRows').innerHTML=rows.map((r,i)=>`<article class="receipt-review-row"><label class="receipt-line-check"><input type="checkbox" data-receipt-index="${i}" data-receipt-field="selected" ${r.selected?'checked':''}><span>${esc(r.rawName||'Новая строка')}</span></label><label>Продукт<select aria-label="Продукт в строке ${i+1}" data-receipt-index="${i}" data-receipt-field="productId"><option value="">Нужно выбрать продукт</option>${data.products.map(p=>`<option value="${esc(p.id)}" ${r.productId===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}<option value="__new__" ${r.productId==='__new__'?'selected':''}>+ Создать новый продукт</option></select></label>${r.productId==='__new__'?`<label>Название нового продукта<input aria-label="Название в строке ${i+1}" data-receipt-index="${i}" data-receipt-field="name" value="${esc(r.name)}"></label>`:''}<div class="receipt-quantity-fields"><label>Общее количество<input type="text" inputmode="decimal" aria-label="Количество в строке ${i+1}" data-receipt-index="${i}" data-receipt-field="quantity" value="${r.quantity??''}" placeholder="Укажи вручную"></label><label>Единица<select aria-label="Единица в строке ${i+1}" data-receipt-index="${i}" data-receipt-field="unit" ${r.productId&&r.productId!=='__new__'?'disabled':''}><option value="g" ${r.unit==='g'?'selected':''}>г</option><option value="ml" ${r.unit==='ml'?'selected':''}>мл</option></select></label></div>${r.warning?`<small>${esc(r.warning)}</small>`:''}</article>`).join('');update();
+ }
+ function update(){const selected=rows.filter(r=>r.selected),valid=selected.length>0&&selected.every(r=>r.quantity>0&&Number.isFinite(r.quantity)&&r.productId&&(r.productId!=='__new__'||r.name.trim()));$('#receiptReviewSummary').textContent='Выбрано строк: '+selected.length+(valid?' · проверь и подтверди добавление':' · заполни продукт и количество в отмеченных строках');$('#modalSubmit').disabled=!valid||!$('#field-receiptApproved').checked||duplicate&&!$('#field-duplicateApproved').checked;}
+ function change(e){const el=e.target,index=el.dataset.receiptIndex;if(index!=null){const row=rows[Number(index)],key=el.dataset.receiptField;
+   if(key==='selected')row.selected=el.checked;else if(key==='quantity')row.quantity=el.value.trim()?parseMoney(el.value):null;else row[key]=el.value;
+   if(key==='productId'){const p=data.products.find(p=>p.id===row.productId);if(p&&row.unit!==p.unit){row.unit=p.unit;row.quantity=null;row.warning='Единица изменилась: проверь количество';}row.selected=!!row.productId;renderRows();return;}
+  }update();}
+ $('#modalBody').onchange=change;$('#modalBody').oninput=change;$('#modalBody').onclick=e=>{if(e.target.closest('[data-receipt-add-row]')&&rows.length<200){rows.push({id:'manual-'+rows.length,rawName:'Добавлено вручную',name:'',productId:'',quantity:null,unit:'g',selected:false,warning:''});renderRows();}};
+ renderRows();
+}
+
 function grocerySettings(){return nutritionData().grocery||{store:'',address:'',greenCard:false};}
 function grocerySettingsEditor(){
  const g=grocerySettings();
@@ -7102,7 +7346,10 @@ function groceryShoppingHtml(data,week){
 
 function bindNutrition(){
  document.addEventListener('click',async e=>{
-  const el=e.target.closest('[data-grocery-settings],[data-grocery-refresh],[data-grocery-offer],[data-nutrition-find],[data-nutrition-preferences],[data-nutrition-feedback],[data-nutrition-plan-recipe],[data-nutrition-substitute],[data-nutrition-prep-plan],[data-nutrition-view],[data-nutrition-shift],[data-nutrition-profile],[data-nutrition-copy],[data-nutrition-pick],[data-nutrition-recipe],[data-nutrition-recipe-new],[data-nutrition-product],[data-nutrition-product-new],[data-nutrition-import],[data-nutrition-export]');if(!el)return;
+  const el=e.target.closest('[data-pantry-add],[data-receipt-upload],[data-receipt-paste],[data-grocery-settings],[data-grocery-refresh],[data-grocery-offer],[data-nutrition-find],[data-nutrition-preferences],[data-nutrition-feedback],[data-nutrition-plan-recipe],[data-nutrition-substitute],[data-nutrition-prep-plan],[data-nutrition-view],[data-nutrition-shift],[data-nutrition-profile],[data-nutrition-copy],[data-nutrition-pick],[data-nutrition-recipe],[data-nutrition-recipe-new],[data-nutrition-product],[data-nutrition-product-new],[data-nutrition-import],[data-nutrition-export]');if(!el)return;
+  if(el.hasAttribute('data-pantry-add')){nutritionPantryAdd();return;}
+  if(el.hasAttribute('data-receipt-upload')){$('#receiptImportFile').click();return;}
+  if(el.hasAttribute('data-receipt-paste')){receiptPasteModal();return;}
   if(el.hasAttribute('data-grocery-settings')){grocerySettingsEditor();return;}
   if(el.hasAttribute('data-grocery-refresh')){await groceryRefresh();return;}
   if(el.dataset.groceryOffer){groceryOfferEditor(el.dataset.groceryOffer);return;}
@@ -7132,6 +7379,7 @@ function bindNutrition(){
  });
  document.addEventListener('change',async e=>{
   const el=e.target;if(el.matches('[data-nutrition-filter]')){nutritionMealFilter=el.value;renderNutrition();return;}
+  if(el.id==='receiptImportFile'){const file=el.files?.[0];if(file){if(file.size>12*1024*1024){toast('Выбери файл размером до 12 МБ');el.value='';return;}el.value='';await receiptImportFile(file);}return;}
   if(el.id==='nutritionImportFile'){
    const file=el.files?.[0];if(!file)return;
    try{

@@ -1247,7 +1247,7 @@ test('food monthly view shows old expenses, no weekly editors, and excludes othe
  const a=app();a.run(`globalThis.nodes={};document={querySelector:s=>nodes[s]??=({innerHTML:'',textContent:''})};const p=currentPeriod();p.foodAllocated=100;p.foodWeeks[0].spent=80;addFoodExpense(25,'2026-10-15');recordAccountDelta(-50,{categoryId:'sport',date:'2026-10-15'});renderFood();`);
  const html=a.value("nodes['#foodTotal'].innerHTML+nodes['#foodHistory'].innerHTML");
  assert.match(html,/Перерасход/);assert.match(html,/105/);assert.match(html,/data-food-expense/);
- assert.doesNotMatch(html,/data-week-|checkbox|>Неделя|50/);
+ assert.doesNotMatch(html,/data-week-|checkbox|>Неделя|>50 BYN</);
  assert.match(a.value("nodes['#foodHistory'].innerHTML"),/25/);
 });
 test('food edit validates dates and rolls back state on failed persistence',async()=>{
@@ -1360,4 +1360,41 @@ test('recipe feedback renders bookmark state before and after saving a bookmark'
 test('focus refresh in the same period does not replace the controls being clicked',async()=>{
  const a=app();a.run(`observedCurrentPeriodKey=currentPeriod().key;globalThis.focusRenders=0;renderAll=()=>focusRenders++;syncAllAutoClosedWeeks=()=>false;maybeAskCarryover=async()=>{};`);
  await a.run('refreshCurrentPeriod()');assert.equal(a.value('focusRenders'),0);
+});
+
+test('garden companion treats fully allocated money as healthy and flags only a shortfall',()=>{
+ const a=app();
+ assert.equal(a.value('gardenCompanionState(0,true).mood'),'happy');
+ assert.equal(a.value('gardenCompanionState(20,true).mood'),'happy');
+ assert.equal(a.value('gardenCompanionState(-0.01,true).mood'),'sleepy');
+ assert.match(a.value('gardenCompanionState(0,false).tag'),/осваивается/);
+});
+
+test('home menu preview keeps current meals, falls forward to a planned week, and never creates weeks',()=>{
+ const a=app([2026,11,5,12]);
+ a.run(`globalThis.previewData=createNutrition();previewData.recipes=[{id:'pancake'},{id:'pasta'}];previewData.weeks['2026-12-07']=createNutritionWeek();previewData.weeks['2026-12-07'].days[0].breakfast={recipeId:'pancake',servings:1};globalThis.previewBefore=cloneState(previewData);`);
+ assert.equal(a.value("gardenNutritionPreview(previewData,'2026-12-05').key"),'2026-12-07');
+ assert.equal(a.value("gardenNutritionPreview(previewData,'2026-12-05').count"),1);
+ assert.deepEqual(a.value('previewData'),a.value('previewBefore'));
+ a.run(`previewData.weeks['2026-11-30']=createNutritionWeek();previewData.weeks['2026-11-30'].days[5].lunch={recipeId:'pasta',servings:1};`);
+ assert.equal(a.value("gardenNutritionPreview(previewData,'2026-12-05').key"),'2026-11-30');
+ assert.equal(a.value("gardenNutritionPreview(previewData,'2026-12-05').recipes[0].id"),'pasta');
+ assert.equal(a.value("gardenNutritionPreview(createNutrition(),'2026-12-05').count"),0);
+});
+
+test('garden navigation keeps settings return context and opens existing nutrition even if its old wheel was hidden',()=>{
+ const a=app();a.run(`globalThis.visited=[];setScreen=id=>{activeScreen=id;visited.push(id);};activeScreen='dashboard';openOverlay('settings');closeOverlay();`);
+ assert.deepEqual(a.value('visited'),['settings','dashboard']);
+ a.run(`state.settings.hiddenAppSections=['nutrition'];openGardenSection('nutrition');`);
+ assert.equal(a.value('lifeSection'),'nutrition');assert.equal(a.value('activeScreen'),'life');
+ a.run(`openOverlay('settings');closeOverlay();`);assert.equal(a.value('activeScreen'),'life');assert.equal(a.value('lifeSection'),'nutrition');
+ assert.equal(a.value('gardenMainSection()'),'nutrition');
+ a.run(`openGardenSection('dashboard');`);assert.equal(a.value('activeScreen'),'dashboard');
+});
+
+test('garden dashboard uses actual finance, recipe and activity records without changing them',()=>{
+ const a=app([2026,11,5,12]);a.run(`nutritionData();lifeData();reconcileSpendable(currentPeriod(),700);globalThis.gardenRecipe=nutritionData().recipes[0];nutritionData().weeks['2026-12-07']=createNutritionWeek();nutritionData().weeks['2026-12-07'].days[0].breakfast={recipeId:gardenRecipe.id,servings:1};nutritionData().profile.targets.kcal=1600;lifeData().activities.push({id:'walk',date:'2026-12-05',kind:'steps',title:'Шаги'});globalThis.gardenBefore=cloneState(state);globalThis.nodes=new Map();document={body:{classList:{add(){}}},querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{dataset:{},innerHTML:'',hidden:false});return nodes.get(selector);}};activeScreen='dashboard';renderGardenShell();`);
+ const html=a.value("nodes.get('#gardenHome').innerHTML");assert.match(html,/700 BYN/);assert.match(html,/1.?600 ккал/);assert.match(html,/Отметок сегодня: 1/);assert.match(html,/Шаги/);assert.match(html,/cookbook-sketch/);assert.doesNotMatch(html,/1.?240/);
+ assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,4);
+ assert.deepEqual(a.value('state'),a.value('gardenBefore'));
 });

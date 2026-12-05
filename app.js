@@ -20,7 +20,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.5.0';
+const APP_BUILD='1.5.1';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -3051,6 +3051,24 @@ function groceryShoppingHtml(data,week){
  }).join('')}`;
 }
 
+let nutritionCopyingWeek=false;
+async function nutritionRepeatPreviousWeek(){
+ if(nutritionCopyingWeek)return false;
+ const data=nutritionData(),key=nutritionSelectedWeek,previous=data.weeks[nutritionDate(key,-7)],before=data.weeks[key];
+ if(!previous||!nutritionEntries(previous).length){toast('За прошлую неделю меню ещё нет');return false;}
+ const prompt=nutritionEntries(before||createNutritionWeek()).length?`Заменить меню недели с ${dateLabel(key)} меню прошлой недели?`:`Скопировать меню прошлой недели на неделю с ${dateLabel(key)}?`;
+ if(!confirm(`${prompt} Продукты дома и отметки «куплено» и «приготовлено» этой недели сохранятся.`))return false;
+ const next=structuredClone(before||createNutritionWeek());
+ next.days=structuredClone(previous.days);
+ nutritionCopyingWeek=true;
+ data.weeks[key]=next;
+ try{
+  await commit();toast('Меню повторено. Запасы и отметки сохранены');return true;
+ }catch{
+  if(before)data.weeks[key]=before;else delete data.weeks[key];
+  renderAll();return false;
+ }finally{nutritionCopyingWeek=false;}
+}
 function bindNutrition(){
  document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-nutrition-bookmarks],[data-nutrition-planning],[data-planning-mode],[data-planning-settings],[data-planning-pantry],[data-planning-pick],[data-shopping-ingredient],[data-pantry-add],[data-receipt-upload],[data-receipt-paste],[data-grocery-settings],[data-grocery-refresh],[data-grocery-offer],[data-nutrition-find],[data-nutrition-preferences],[data-nutrition-feedback],[data-nutrition-plan-recipe],[data-nutrition-substitute],[data-nutrition-prep-plan],[data-nutrition-view],[data-nutrition-shift],[data-nutrition-profile],[data-nutrition-copy],[data-nutrition-pick],[data-nutrition-recipe],[data-nutrition-recipe-new],[data-nutrition-product],[data-nutrition-product-new],[data-nutrition-import],[data-nutrition-export]');if(!el)return;
@@ -3077,9 +3095,7 @@ function bindNutrition(){
   if(el.dataset.nutritionShift){nutritionSelectedWeek=nutritionDate(nutritionSelectedWeek,Number(el.dataset.nutritionShift));renderNutrition();}
   if(el.hasAttribute('data-nutrition-profile'))nutritionProfileEditor();
   if(el.hasAttribute('data-nutrition-copy')){
-   const previous=nutritionData().weeks[nutritionDate(nutritionSelectedWeek,-7)];if(!previous){toast('За прошлую неделю меню ещё нет');return;}
-   if(nutritionEntries(selectedNutritionWeek()).length&&!confirm('Заменить меню этой недели меню прошлой?'))return;
-   nutritionData().weeks[nutritionSelectedWeek]={...createNutritionWeek(),days:structuredClone(previous.days)};await commit();
+   await nutritionRepeatPreviousWeek();return;
   }
   if(el.dataset.nutritionPick)nutritionPick(Number(el.dataset.day),el.dataset.nutritionPick,el.dataset.extra??'');
   if(el.hasAttribute('data-nutrition-recipe-new'))nutritionRecipeEditor();

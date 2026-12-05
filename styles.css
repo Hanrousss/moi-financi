@@ -825,3 +825,5 @@ body:has(#home.active) .receipt-period #monthTitle{width:auto;height:auto;min-he
 
 .purchase-order-actions{grid-column:1/-1;display:flex;justify-content:flex-end;gap:4px;padding-top:6px;border-top:1px solid var(--line)}.purchase-order-actions .mini-icon{min-width:40px;min-height:40px}.purchase-order-actions .mini-icon:disabled{opacity:.3}
 .purchase-card{flex-wrap:wrap}.purchase-card>.purchase-order-actions{flex-basis:100%}
+
+.health-purchases{margin-top:16px}.health-purchases h3{margin:18px 0 10px;font-size:14px}.health-expense{display:flex;justify-content:space-between;align-items:start;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}.health-expense span{min-width:0;overflow-wrap:anywhere}.health-expense small{display:block;color:var(--muted);font-size:11px;margin-top:3px}.health-expense b{white-space:nowrap}

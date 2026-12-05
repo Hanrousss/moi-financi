@@ -19,7 +19,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.87';
+const APP_BUILD='1.4.88';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -718,6 +718,7 @@ function renderHome(){
   $('#dailyActions').hidden=!isCurrent;
   const salaryNote=$('#receiptSalaryNote');salaryNote.hidden=!isCurrent;salaryNote.textContent='До зарплаты — '+pluralDays(daysToNextSalary(new Date(),state.settings.salaryDay));
   $('#dailySummary').hidden=!isCurrent;
+  $('#carryoverBtn').hidden=!(isCurrent&&state.settings.carryoverStartPeriod&&p.key>state.settings.carryoverStartPeriod&&!p.carryoverConfirmed);
   $('#editBalanceBtn').hidden=!isCurrent;
   $('#freeValue').textContent=formatByn(free);
   const balanceInput=$('#receiptBalanceInput');
@@ -896,7 +897,15 @@ function homeInfoModal(){
 function checkpointList(period,category){
   if(!['monthly','pet'].includes(category.kind))return '';
   const rows=period.categoryBudgets[category.id]?.checkpoints||[];
-  return `<details class="checkpoint-list" data-checkpoints="${esc(category.id)}"><summary>Список трат${rows.length?'':' · добавить'}</summary>${rows.map(r=>`<div class="checkpoint-row"><input type="checkbox" aria-label="Оплачено: ${esc(r.title)}" data-check-paid="${esc(r.id)}" ${r.paid?'checked':''}><button type="button" class="text-button checkpoint-title" data-check-edit="${esc(r.id)}">${esc(r.title)}</button><label class="inline-money-input"><input class="number-field compact" data-check-amount="${esc(r.id)}" ${moneyInputAttributes(0.01)} value="${r.amount}" aria-label="Стоимость: ${esc(r.title)}"><span>BYN</span></label></div>`).join('')}<button type="button" data-check-add class="text-button">+ Добавить трату</button></details>`;
+  const rowHtml=r=>`<div class="checkpoint-row"><input type="checkbox" aria-label="Оплачено: ${esc(r.title)}" data-check-paid="${esc(r.id)}" ${r.paid?'checked':''}><button type="button" class="text-button checkpoint-title" data-check-edit="${esc(r.id)}">${esc(r.title)}</button><label class="inline-money-input"><input class="number-field compact" data-check-amount="${esc(r.id)}" ${moneyInputAttributes(0.01)} value="${r.amount}" aria-label="Стоимость: ${esc(r.title)}"><span>BYN</span></label></div>`;
+  if(category.id==='health'){
+    const planned=rows.filter(r=>!r.paid),paid=rows.filter(r=>r.paid);
+    const operations=state.account.transactions.filter(t=>t.categoryId===category.id&&!t.checkpointId&&accountTransactionPeriodKey(state,t)===period.key).slice().sort((a,b)=>b.date.localeCompare(a.date));
+    const spent=num(categoryBudget(period,category).spent);
+    const earlier=roundMoney(spent-checkpointTotal(paid)-operations.reduce((sum,t)=>sum-num(t.deltaByn),0));
+    return `<section class="health-purchases" data-checkpoints="${esc(category.id)}"><h3>Запланированные покупки · ${formatByn(checkpointTotal(planned))}</h3>${planned.map(rowHtml).join('')||'<p class="empty-state">Покупок в планах пока нет</p>'}<button type="button" data-check-add class="text-button">+ Запланировать покупку</button><h3>Оплаченные расходы · ${formatByn(spent)}</h3>${paid.map(rowHtml).join('')}${operations.map(t=>`<div class="health-expense"><span>${esc(t.note||'Расход')}<small>${dateLabel(t.date)}</small></span><b>${t.deltaByn>0?'−':''}${formatByn(Math.abs(t.deltaByn))}</b></div>`).join('')}${earlier>0?`<div class="health-expense"><span>Ранее учтённые расходы</span><b>${formatByn(earlier)}</b></div>`:''}${!paid.length&&!operations.length&&earlier<=0?'<p class="empty-state">Оплаченных расходов пока нет</p>':''}</section>`;
+  }
+  return `<details class="checkpoint-list" data-checkpoints="${esc(category.id)}"><summary>Список трат${rows.length?'':' · добавить'}</summary>${rows.map(rowHtml).join('')}<button type="button" data-check-add class="text-button">+ Добавить трату</button></details>`;
 }
 let categoryLayer=null;
 function showCategoryLayer(category,period){
@@ -1354,14 +1363,16 @@ function saveCarryover(period, amount){
   recordAccountDelta(value,{type:'carryover',date:toISODate(periodStart(period.key,state.settings.salaryDay)),periodKey:period.key,note:`Перенос с прошлого месяца · ${periodTitle(shiftPeriodKey(period.key,-1))}`});
   period.carryoverConfirmed=true;
 }
-async function maybeAskCarryover(){
+async function maybeAskCarryover({force=false}={}){
   const period=currentPeriod();
   if(!state.settings.carryoverStartPeriod){
     state.settings.carryoverStartPeriod=period.key;
     await commit(false,{undoable:false});
     return;
   }
-  if(period.key<=state.settings.carryoverStartPeriod||period.carryoverConfirmed||!$('#modalBackdrop').hidden)return;
+  if(period.key<=state.settings.carryoverStartPeriod||period.carryoverConfirmed||(!force&&period.carryoverPrompted)||!$('#modalBackdrop').hidden)return;
+  const firstPrompt=!period.carryoverPrompted;
+  period.carryoverPrompted=true;
   const previous=state.periods[shiftPeriodKey(period.key,-1)];
   const hint=previous?`В прошлом бюджете осталось ${formatByn(accountBalanceAfterSpending(state,previous))}. `:'';
   openModal('Сколько перенести с прошлого месяца?',[
@@ -1370,6 +1381,7 @@ async function maybeAskCarryover(){
     saveCarryover(period,values.amount);
     await commit();closeModal();
   },{submitLabel:'Начать период'});
+  if(firstPrompt)try{await commit(false,{undoable:false});}catch{/* Keep the prompt dismissed for this session if storage is unavailable. */}
 }
 
 function openBalanceEditor(){
@@ -1918,6 +1930,7 @@ function bindStaticEvents(){
   $$('.bottom-nav button[data-nav]').forEach(b=>b.addEventListener('click',()=>setScreen(b.dataset.nav)));
   $('#settingsBtn').addEventListener('click',()=>openOverlay('settings'));$('#closeOverlayBtn').addEventListener('click',closeOverlay);
   $('#editHomeInfoBtn').addEventListener('click',homeInfoModal);$('#editQuickActionsBtn').addEventListener('click',quickActionsModal);$('#undoLastBtn').addEventListener('click',undoLastAction);
+  $('#carryoverBtn').addEventListener('click',()=>maybeAskCarryover({force:true}));
   $('#editBalanceBtn').addEventListener('click',openBalanceEditor);$('#weekCard').addEventListener('click',()=>showCategoryLayer(state.categories.find(c=>c.kind==='food'),selectedPeriod()));
   $('#monthTitle').addEventListener('click',openMonthCalendar);$('#prevMonth').addEventListener('click',()=>{selectedPeriodKey=shiftPeriodKey(selectedPeriodKey,-1);ensurePeriod(state,selectedPeriodKey);renderAll()});$('#nextMonth').addEventListener('click',()=>{selectedPeriodKey=shiftPeriodKey(selectedPeriodKey,1);ensurePeriod(state,selectedPeriodKey);renderAll()});
   $('#foodPrevMonth').addEventListener('click',()=>{foodPeriodKey=shiftPeriodKey(foodPeriodKey,-1);ensurePeriod(state,foodPeriodKey);renderFood()});$('#foodNextMonth').addEventListener('click',()=>{foodPeriodKey=shiftPeriodKey(foodPeriodKey,1);ensurePeriod(state,foodPeriodKey);renderFood()});

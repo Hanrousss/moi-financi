@@ -1,0 +1,3 @@
+Built-in image_gen edit. Reference: b3.webp. Transparent background requested.
+
+Edit target: this existing cookbook icon. Remove the entire slice of toast underneath the omelette, replacing it only with the visible white plate. Keep a plain folded omelette with sliced champignon mushrooms and melted cheese sitting directly on the same white plate. Preserve the same hand-drawn colored-pencil texture, warm yellow egg colors, grey pencil plate outline, three-quarter angle, framing and small standalone cookbook-icon composition. Keep the plate and omelette fully visible. Transparent background outside the plate. No bread, toast, sandwich, additional sides, text, letters, logos, shadows outside the plate, or watermark. Change only what is needed to remove the toast.

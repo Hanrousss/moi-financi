@@ -1258,3 +1258,26 @@ test('food edit validates dates and rolls back state on failed persistence',asyn
  await a.run("modal.submit({amount:20,date:'2026-10-16'})");
  assert.deepEqual(a.value('state'),a.value('beforeFoodEdit'));
 });
+
+test('wishlist order persists without moving other sections or changing financial state',()=>{
+ const a=app();a.run(`state.purchases=[{id:'a',priority:'wish',completed:false},{id:'other',priority:'required',completed:false},{id:'done',priority:'wish',completed:true},{id:'b',priority:'wish',completed:false},{id:'c',priority:'wish',completed:false}];globalThis.moneyBefore=cloneState({account:state.account,savings:state.savings,safety:state.safety});`);
+ assert.equal(a.run("movePurchase('c',-1)"),true);
+ assert.deepEqual(a.value('state.purchases.map(p=>p.id)'),['a','other','done','c','b']);
+ a.run('state=cloneState(state);');
+ assert.equal(a.run("movePurchase('a',-1)"),false);
+ assert.equal(a.run("movePurchase('b',1)"),false);
+ assert.equal(a.run("movePurchase('done',-1)"),false);
+ assert.equal(a.run("movePurchase('missing',1)"),false);
+ assert.equal(a.run("movePurchase('a',2)"),false);
+ assert.deepEqual(a.value('{account:state.account,savings:state.savings,safety:state.safety}'),a.value('moneyBefore'));
+ assert.equal(a.run("deletePurchase('c')"),true);
+ assert.deepEqual(a.value('state.purchases.map(p=>p.id)'),['a','other','done','b']);
+ assert.deepEqual(a.value('{account:state.account,savings:state.savings,safety:state.safety}'),a.value('moneyBefore'));
+});
+test('purchase cards show direct deletion and position controls with disabled boundaries',()=>{
+ const a=app();a.run(`state.purchases=[{id:'a',name:'Первое',priority:'wish',costUsd:1},{id:'b',name:'Второе',priority:'wish',costUsd:2}];purchaseTab='wish';globalThis.nodes={};document={querySelector:s=>nodes[s]??=({}),querySelectorAll:()=>[]};renderPurchases();`);
+ const html=a.value("nodes['#purchaseList'].innerHTML");
+ assert.match(html,/data-delete-purchase="a"/);
+ assert.match(html,/data-move-purchase="a" data-direction="-1"[^>]+disabled/);
+ assert.match(html,/data-move-purchase="b" data-direction="1"[^>]+disabled/);
+});

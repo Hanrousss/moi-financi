@@ -1398,3 +1398,49 @@ test('garden dashboard uses actual finance, recipe and activity records without 
  assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,4);
  assert.deepEqual(a.value('state'),a.value('gardenBefore'));
 });
+
+function repeatWeekFixture(a){
+ a.run(`nutritionSelectedWeek='2026-12-07';globalThis.copyData=nutritionData();globalThis.copyProduct=copyData.products[0].id;globalThis.copyRecipe=copyData.recipes[0].id;copyData.weeks['2026-11-30']=createNutritionWeek();copyData.weeks['2026-11-30'].days[0].breakfast={recipeId:copyRecipe,servings:2};copyData.weeks['2026-12-07']=createNutritionWeek();copyData.weeks['2026-12-07'].pantry[copyProduct]=500;copyData.weeks['2026-12-07'].bought=[copyProduct];copyData.weeks['2026-12-07'].prepared=[copyRecipe];copyData.weeks['2026-12-07'].preparedBases=['mushrooms'];copyData.weeks['2026-12-07'].planning={mode:'wishes',wishes:'сыр',startDay:0,days:7,activeMinutes:25,avoidedProducts:[]};copyData.receiptImports=[{fingerprints:['a'.repeat(64)],weekKey:'2026-12-07',date:'2026-12-07',count:1}];globalThis.copyBefore=cloneState(state);globalThis.prompts=[];confirm=text=>{prompts.push(text);return true;};`);
+}
+
+test('repeat week button copies only meals and preserves destination stock, marks, planning, receipts and finances',async()=>{
+ const a=app();repeatWeekFixture(a);
+ a.run(`globalThis.handlers={};document={addEventListener:(type,fn)=>handlers[type]=fn};bindNutrition();globalThis.copyTarget={dataset:{},hasAttribute:name=>name==='data-nutrition-copy'};`);
+ await a.run('handlers.click({target:{closest:()=>copyTarget}})');
+ assert.deepEqual(a.value("copyData.weeks['2026-12-07'].days"),a.value("copyData.weeks['2026-11-30'].days"));
+ for(const field of ['pantry','bought','prepared','preparedBases','planning'])assert.deepEqual(a.value(`copyData.weeks['2026-12-07'].${field}`),a.value(`copyBefore.life.nutrition.weeks['2026-12-07'].${field}`));
+ assert.deepEqual(a.value("copyData.weeks['2026-11-30']"),a.value("copyBefore.life.nutrition.weeks['2026-11-30']"));
+ assert.equal(a.run("copyData.weeks['2026-12-07'].days===copyData.weeks['2026-11-30'].days"),false);
+ assert.equal(a.run("copyData.weeks['2026-12-07'].days[0].breakfast===copyData.weeks['2026-11-30'].days[0].breakfast"),false);
+ assert.deepEqual(a.value('copyData.receiptImports'),a.value('copyBefore.life.nutrition.receiptImports'));
+ for(const field of ['periods','account','savings'])assert.deepEqual(a.value(`state.${field}`),a.value(`copyBefore.${field}`));
+ assert.equal(a.value('prompts.length'),1);assert.match(a.value('prompts[0]'),/сохранятся/);
+ assert.equal(a.value('saved.length'),1);assert.deepEqual(a.value("saved[0].life.nutrition.weeks['2026-12-07'].pantry"),a.value("copyBefore.life.nutrition.weeks['2026-12-07'].pantry"));
+});
+
+test('repeat week always asks even with an empty destination menu, and cancellation changes nothing',async()=>{
+ const a=app();repeatWeekFixture(a);a.run(`confirm=text=>{prompts.push(text);return false;};`);
+ assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);
+ assert.equal(a.value('prompts.length'),1);assert.deepEqual(a.value('state'),a.value('copyBefore'));assert.equal(a.value('saved.length'),0);
+ a.run(`delete copyData.weeks['2026-12-07'];globalThis.copyBefore=cloneState(state);`);
+ assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);assert.deepEqual(a.value('state'),a.value('copyBefore'));
+});
+
+test('an absent or empty previous menu cannot erase the destination week',async()=>{
+ const a=app();repeatWeekFixture(a);a.run(`copyData.weeks['2026-12-07'].days[1].lunch={recipeId:copyRecipe,servings:1};copyData.weeks['2026-11-30']=createNutritionWeek();globalThis.copyBefore=cloneState(state);`);
+ assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);assert.deepEqual(a.value('state'),a.value('copyBefore'));
+ a.run(`delete copyData.weeks['2026-11-30'];globalThis.copyBefore=cloneState(state);`);
+ assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);assert.deepEqual(a.value('state'),a.value('copyBefore'));assert.equal(a.value('saved.length'),0);assert.equal(a.value('prompts.length'),0);
+});
+
+test('repeat week rolls back all changes when saving fails, including a newly created destination',async()=>{
+ const a=app();repeatWeekFixture(a);a.run(`saveState=async()=>{throw new Error('disk full');};`);
+ assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);assert.deepEqual(a.value('state'),a.value('copyBefore'));assert.equal(a.value('nutritionCopyingWeek'),false);
+ a.run(`delete copyData.weeks['2026-12-07'];globalThis.copyBefore=cloneState(state);`);
+ assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);assert.deepEqual(a.value('state'),a.value('copyBefore'));
+});
+
+test('repeat week ignores a second click while the first save is pending',async()=>{
+ const a=app();repeatWeekFixture(a);a.run(`saveState=async value=>{await new Promise(resolve=>setTimeout(resolve,10));saved.push(cloneState(value));};globalThis.copyPending=nutritionRepeatPreviousWeek();`);
+ assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);await a.run('copyPending');assert.equal(a.value('saved.length'),1);assert.equal(a.value('prompts.length'),1);assert.equal(a.value('nutritionCopyingWeek'),false);
+});

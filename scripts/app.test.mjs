@@ -1281,3 +1281,50 @@ test('purchase cards show direct deletion and position controls with disabled bo
  assert.match(html,/data-move-purchase="a" data-direction="-1"[^>]+disabled/);
  assert.match(html,/data-move-purchase="b" data-direction="1"[^>]+disabled/);
 });
+
+test('carryover auto-prompt appears once per period across focus and reload; explicit reopening remains available',async()=>{
+ const a=app();a.run(`state.settings.carryoverStartPeriod='2026-09';document={querySelector:()=>({hidden:true})};globalThis.beforeMoney=cloneState(state.account);`);
+ await a.run('maybeAskCarryover()');
+ assert.equal(a.value('currentPeriod().carryoverPrompted'),true);
+ assert.equal(a.run('currentPeriod().carryoverConfirmed'),undefined);
+ a.run('delete globalThis.modal;');
+ await a.run('refreshCurrentPeriod()');
+ assert.equal(a.run('typeof modal'),'undefined');
+ a.run('state=cloneState(saved.at(-1));');
+ await a.run('maybeAskCarryover()');
+ assert.equal(a.run('typeof modal'),'undefined');
+ assert.deepEqual(a.value('state.account'),a.value('beforeMoney'));
+ await a.run('maybeAskCarryover({force:true})');
+ assert.equal(a.value('modal.title'),'Сколько перенести с прошлого месяца?');
+ await a.run('modal.submit({amount:50})');
+ await a.run('modal.submit({amount:50})');
+ assert.equal(a.value('state.account.transactions.filter(t=>t.type===\'carryover\').length'),1);
+ a.run('delete globalThis.modal;');
+ a.setNow([2026,10,10,12]);
+ await a.run('maybeAskCarryover()');
+ assert.equal(a.value('modal.title'),'Сколько перенести с прошлого месяца?');
+});
+test('carryover waits for another modal before recording its first display',async()=>{
+ const a=app();a.run(`state.settings.carryoverStartPeriod='2026-09';document={querySelector:()=>({hidden:false})};`);
+ await a.run('maybeAskCarryover()');
+ assert.equal(a.run('currentPeriod().carryoverPrompted'),undefined);
+ assert.equal(a.run('typeof modal'),'undefined');
+ a.run('document.querySelector=()=>({hidden:true});');
+ await a.run('Promise.all([maybeAskCarryover(),maybeAskCarryover()])');
+ assert.equal(a.value('saved.length'),1);
+ assert.equal(a.value('currentPeriod().carryoverPrompted'),true);
+});
+
+test('health separates planned purchases, paid checklist entries and direct expenses without double counting',()=>{
+ const a=app();a.run(`const p=currentPeriod(),c=categoryById('health');p.categoryBudgets.health={plan:200,spent:0,checkpoints:[]};changeCheckpoint(p,c,null,{id:'planned',title:'Покупка в планах',amount:30,paid:false});changeCheckpoint(p,c,null,{id:'paid',title:'Оплаченная покупка',amount:20,paid:true});setCategorySpent(p,c,35);globalThis.beforeHealth=cloneState(state);`);
+ const html=a.run("checkpointList(currentPeriod(),categoryById('health'))");
+ const [planned,paid]=html.split('<h3>Оплаченные расходы');
+ assert.match(planned,/Покупка в планах/);assert.doesNotMatch(planned,/Оплаченная покупка/);
+ assert.match(paid,/Оплаченная покупка/);assert.doesNotMatch(paid,/Покупка в планах/);
+ assert.match(planned,/30 BYN/);assert.match(paid,/35 BYN/);assert.match(paid,/15 BYN/);
+ assert.equal((paid.match(/Оплаченная покупка<\/button>/g)||[]).length,1);
+ assert.deepEqual(a.value('state'),a.value('beforeHealth'));
+ a.run(`const row=currentPeriod().categoryBudgets.health.checkpoints.find(r=>r.id==='planned');changeCheckpoint(currentPeriod(),categoryById('health'),row,{...row,paid:true});`);
+ assert.equal(a.value("categoryBudget(currentPeriod(),categoryById('health')).spent"),65);
+ assert.doesNotMatch(a.run("checkpointList(currentPeriod(),categoryById('health'))").split('<h3>Оплаченные расходы')[0],/Покупка в планах/);
+});

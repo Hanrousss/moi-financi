@@ -848,9 +848,9 @@ test('whole-envelope checkbox is reversible and never spends funds twice or chan
  assert.equal(a.value('envelopeSummary(p,c).remaining'),200);
  assert.equal(a.value('p.categoryBudgets.sport.checkpoints.length'),2);
 });
-test('food and payments support the whole-envelope flag without modifying detailed expenses',()=>{
+test('food uses actual spending even with a legacy whole-envelope flag; payments keep the flag',()=>{
  const a=app();a.run("const p=currentPeriod();p.foodAllocated=300;p.foodWeeks[0].spent=80;p.envelopeAllocations={housing:0,reserve:0,payment:700};state.payments=[{id:'p',periodKey:p.key,planned:1500,paid:40}];setEnvelopeFullySpent(p,'food',true);setEnvelopeFullySpent(p,'mandatory:payment',true);");
- assert.equal(a.value("envelopeSummary(p,categoryById('food')).spent"),300);
+ assert.equal(a.value("envelopeSummary(p,categoryById('food')).spent"),80);
  assert.equal(a.value("mandatoryEnvelope(p,'payment',1500,40).spent"),700);
  assert.equal(a.value('p.foodWeeks[0].spent'),80);
  assert.equal(a.value('state.payments[0].paid'),40);
@@ -1223,3 +1223,38 @@ test('manual grocery offer saves separately from personal price and rejects fore
 test('meal picker shows every recommended recipe before other dishes and explains stock use',()=>{const a=app();const result=a.run(`const gd=nutritionData(),gw=selectedNutritionWeek();gw.pantry[gd.products.find(p=>p.name==='Шампиньоны').id]=500;const gi=nutritionRecommendations(gd,gw,0,'breakfast');nutritionPickerOptionsHtml(gd,gi,null);`);assert.match(result,/Рекомендовано/);assert.match(result,/Есть дома/);assert.match(result,/Другие блюда/);assert.ok(result.indexOf('Рекомендовано')<result.indexOf('Другие блюда'));assert.equal((result.match(/nutrition-recommendation-badge/g)||[]).length,a.value('gi.filter(r=>r.recommended).length'));});
 test('receipt reading opens a draft without saving, and cancellation prevents review from opening',async()=>{const a=app();a.run(`globalThis.nodes={};globalThis.document={querySelector:s=>nodes[s]??=({prepend(){},textContent:'',checked:false})};globalThis.reviews=[];receiptReviewModal=(...args)=>reviews.push(args);receiptReadFile=async()=> 'Шампиньоны 250 г x 2';globalThis.testFile={size:30,name:'receipt.txt',type:'text/plain',arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer};`);await a.run('receiptImportFile(testFile)');assert.equal(a.value('reviews.length'),1);assert.equal(a.value('reviews[0][0][0].quantity'),500);assert.equal(a.value('saved.length'),0);a.run(`reviews=[];receiptReadFile=async()=>{receiptImportController.abort();return 'Шампиньоны 250 г';};`);await a.run('receiptImportFile(testFile)');assert.equal(a.value('reviews.length'),0);assert.equal(a.value('saved.length'),0);});
 test('receipt review callback requires approval and saves stock without modifying finances',async()=>{const a=app();const financial=a.value('state.periods');a.run(`globalThis.nodes={};globalThis.document={querySelector:s=>nodes[s]??=({prepend(){},checked:false}),createElement:()=>({})};renderNutrition=()=>{};selectedNutritionWeek();globalThis.receiptRows=receiptParse('Шампиньоны 250 г x 2',nutritionData().products);receiptReviewModal(receiptRows,['a'.repeat(64)],nutritionSelectedWeek,'Шампиньоны 250 г x 2');`);await a.run('modal.submit({receiptApproved:false})');assert.equal(a.value('saved.length'),0);await a.run('modal.submit({receiptApproved:true})');assert.equal(a.value('saved.length'),1);assert.equal(a.value('selectedNutritionWeek().pantry[receiptRows[0].productId]'),500);assert.equal(a.value('nutritionView'),'pantry');assert.deepEqual(a.value('state.periods'),financial);});
+
+test('food expenses from the category and global minus share the ledger and can be edited across months',async()=>{
+ const a=app();a.run("const p=currentPeriod();p.foodAllocated=300;p.salary=1000;foodExpenseModal();");
+ assert.deepEqual(a.value('modal.fields.map(f=>f.name)'),['amount','date']);
+ await a.run("modal.submit({amount:20.55,date:'2026-10-15'})");
+ a.run("quickExpenseModal('food');");
+ assert.deepEqual(a.value('modal.fields.map(f=>f.name)'),['amount','date']);
+ await a.run("modal.submit({amount:10,date:'2026-10-16'})");
+ assert.equal(a.value("envelopeSummary(currentPeriod(),categoryById('food')).spent"),30.55);
+ assert.equal(a.value('state.account.transactions.length'),2);
+ const id=a.value('state.account.transactions[0].id');
+ a.run(`foodExpenseModal('${id}');`);
+ await a.run("modal.submit({amount:25,date:'2026-09-10'})");
+ assert.equal(a.value("foodBudget(currentPeriod()).spent"),10);
+ assert.equal(a.value("foodBudget(state.periods['2026-09']).spent"),25);
+ assert.equal(a.value('state.account.transactions.length'),2);
+ a.run(`deleteAccountOperation('${id}');`);
+ assert.equal(a.value("foodBudget(state.periods['2026-09']).spent"),0);
+ assert.equal(a.value('state.account.transactions.length'),1);
+});
+test('food monthly view shows old expenses, no weekly editors, and excludes other categories from history',()=>{
+ const a=app();a.run(`globalThis.nodes={};document={querySelector:s=>nodes[s]??=({innerHTML:'',textContent:''})};const p=currentPeriod();p.foodAllocated=100;p.foodWeeks[0].spent=80;addFoodExpense(25,'2026-10-15');recordAccountDelta(-50,{categoryId:'sport',date:'2026-10-15'});renderFood();`);
+ const html=a.value("nodes['#foodTotal'].innerHTML+nodes['#foodHistory'].innerHTML");
+ assert.match(html,/Перерасход/);assert.match(html,/105/);assert.match(html,/data-food-expense/);
+ assert.doesNotMatch(html,/data-week-|checkbox|>Неделя|50/);
+ assert.match(a.value("nodes['#foodHistory'].innerHTML"),/25/);
+});
+test('food edit validates dates and rolls back state on failed persistence',async()=>{
+ const a=app();a.run("addFoodExpense(12,'2026-10-15');globalThis.beforeFoodEdit=cloneState(state);foodExpenseModal(state.account.transactions[0].id);");
+ await a.run("modal.submit({amount:20,date:'2026-02-30'})");
+ assert.deepEqual(a.value('state'),a.value('beforeFoodEdit'));
+ a.run("saveState=async()=>{throw new Error('disk full');};");
+ await a.run("modal.submit({amount:20,date:'2026-10-16'})");
+ assert.deepEqual(a.value('state'),a.value('beforeFoodEdit'));
+});

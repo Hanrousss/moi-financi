@@ -19,7 +19,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.86';
+const APP_BUILD='1.4.87';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -1147,13 +1147,30 @@ function renderGifts(){
 }
 
 const purchaseTitles={required:'Обязательные',desired:'Желательные',wish:'Просто хочется'};
+function movePurchase(id,direction){
+  if(![-1,1].includes(direction))return false;
+  const item=state.purchases.find(p=>p.id===id);
+  if(!item)return false;
+  const group=state.purchases.filter(p=>p.priority===item.priority&&!!p.completed===!!item.completed);
+  const index=group.indexOf(item),other=group[index+direction];
+  if(!other)return false;
+  const from=state.purchases.indexOf(item),to=state.purchases.indexOf(other);
+  [state.purchases[from],state.purchases[to]]=[state.purchases[to],state.purchases[from]];
+  return true;
+}
+function deletePurchase(id){
+  const item=state.purchases.find(p=>p.id===id);
+  if(!item||rollbackCompletedPurchase(item)===false)return false;
+  state.purchases=state.purchases.filter(p=>p.id!==id);
+  return true;
+}
 function renderPurchases(){
   const savings=savingsBalanceUsd(state), byn=savingsBalanceByn(state);
   $('#purchaseSavingsByn').textContent=formatByn(byn);$('#purchaseSavingsUsd').textContent=formatUsd(savings);
   $$('#purchaseTabs button').forEach(b=>b.classList.toggle('active',b.dataset.purchaseTab===purchaseTab));$('#purchaseTitle').textContent=purchaseTitles[purchaseTab];
   const items=state.purchases.filter(p=>p.priority===purchaseTab).sort((a,b)=>Number(a.completed)-Number(b.completed));
   const sourceLabels={savings:'накоплений',safety:'подушки',account:'обычного счета'};
-  $('#purchaseList').innerHTML=items.length?items.map(p=>{const cost=purchaseCostUsd(p), enough=purchaseAvailable(state,cost), missing=Math.max(0,cost-savings),status=p.completed?`Куплено из ${sourceLabels[p.paidFrom]||'выбранного источника'}`:enough?'Накоплений хватает':`Не хватает ${formatUsd(missing)}`;return `<article class="purchase-card ${p.completed||enough?'affordable':''}">${p.imageDataUrl?`<img class="purchase-thumb" src="${p.imageDataUrl}" alt="">`:''}<div><b>${esc(p.name)}</b>${p.note?`<small>${esc(p.note)}</small>`:''}</div><div class="purchase-cost"><b>${formatUsd(cost)}</b><small class="${p.completed||enough?'success-text':'negative-number'}">${esc(status)}</small><div>${p.completed?'':`<button class="mini-icon" data-complete-purchase="${p.id}" aria-label="Отметить купленной">${icon('check',16)}</button>`}<button class="mini-icon" data-edit-purchase="${p.id}" aria-label="Изменить покупку">${icon('edit',16)}</button></div></div></article>`}).join(''):'<div class="empty-state">В этом разделе пока нет покупок</div>';
+  $('#purchaseList').innerHTML=items.length?items.map(p=>{const group=items.filter(other=>!!other.completed===!!p.completed),position=group.indexOf(p);const cost=purchaseCostUsd(p), enough=purchaseAvailable(state,cost), missing=Math.max(0,cost-savings),status=p.completed?`Куплено из ${sourceLabels[p.paidFrom]||'выбранного источника'}`:enough?'Накоплений хватает':`Не хватает ${formatUsd(missing)}`;return `<article class="purchase-card ${p.completed||enough?'affordable':''}">${p.imageDataUrl?`<img class="purchase-thumb" src="${p.imageDataUrl}" alt="">`:''}<div><b>${esc(p.name)}</b>${p.note?`<small>${esc(p.note)}</small>`:''}</div><div class="purchase-cost"><b>${formatUsd(cost)}</b><small class="${p.completed||enough?'success-text':'negative-number'}">${esc(status)}</small><div>${p.completed?'':`<button class="mini-icon" data-complete-purchase="${p.id}" aria-label="Отметить купленной">${icon('check',16)}</button>`}<button class="mini-icon" data-edit-purchase="${esc(p.id)}" aria-label="Изменить покупку">${icon('edit',16)}</button></div></div><div class="purchase-order-actions"><button type="button" class="mini-icon" data-move-purchase="${esc(p.id)}" data-direction="-1" aria-label="Поднять желание: ${esc(p.name)}" ${position===0?'disabled':''}>${icon('arrowUp',18)}</button><button type="button" class="mini-icon" data-move-purchase="${esc(p.id)}" data-direction="1" aria-label="Опустить желание: ${esc(p.name)}" ${position===group.length-1?'disabled':''}>${icon('arrowDown',18)}</button><button type="button" class="mini-icon" data-delete-purchase="${esc(p.id)}" aria-label="Удалить желание: ${esc(p.name)}">${icon('trash',17)}</button></div></article>`}).join(''):'<div class="empty-state">В этом разделе пока нет покупок</div>';
 }
 
 function paymentPageSummary(){
@@ -1573,7 +1590,7 @@ function purchaseModal(item=null){
       item.name=v.name;item.priority=v.priority;item.costUsd=num(v.cost);delete item.costByn;item.note=v.note;item.imageDataUrl=imageDataUrl;
     }else state.purchases.push({id:uid(),name:v.name,priority:v.priority,costUsd:num(v.cost),note:v.note,imageDataUrl,completed:false});
     purchaseTab=v.priority;await commit();closeModal();
-  },{extraAction:item?{label:'Удалить',handler:async()=>{if(rollbackCompletedPurchase(item)===false)return;state.purchases=state.purchases.filter(p=>p.id!==item.id);await commit();closeModal();}}:null});
+  },{extraAction:item?{label:'Удалить',handler:async()=>{if(!deletePurchase(item.id))return;await commit();closeModal();}}:null});
 }
 function completePurchaseModal(item){
   const categories=visibleCategories();
@@ -1979,6 +1996,8 @@ function bindDelegatedEvents(){
     if(e.target.closest('[data-edit-pet-avatar]')){petAvatarModal();return;}
     const editNeed=e.target.closest('[data-edit-need]');if(editNeed){needModal(state.pet.needs.find(n=>n.id===editNeed.dataset.editNeed));return;}
     const completePurchase=e.target.closest('[data-complete-purchase]');if(completePurchase){const p=state.purchases.find(x=>x.id===completePurchase.dataset.completePurchase);if(p)completePurchaseModal(p);return;}
+    const moveWish=e.target.closest('[data-move-purchase]');if(moveWish){if(movePurchase(moveWish.dataset.movePurchase,Number(moveWish.dataset.direction)))await commit();return;}
+    const deleteWish=e.target.closest('[data-delete-purchase]');if(deleteWish){const item=state.purchases.find(p=>p.id===deleteWish.dataset.deletePurchase);if(!item)return;if(!confirm(item.completed?'Удалить покупку и отменить связанное списание денег?':'Удалить желание «'+item.name+'»?'))return;if(deletePurchase(item.id))await commit();return;}
     const editPurchase=e.target.closest('[data-edit-purchase]');if(editPurchase){purchaseModal(state.purchases.find(p=>p.id===editPurchase.dataset.editPurchase));return;}
     const completeGift=e.target.closest('[data-complete-gift]');if(completeGift){const g=state.gifts.plans.find(x=>x.id===completeGift.dataset.completeGift);if(g&&!g.completed){g.completed=true;const amount=num(g.costByn);if(amount>0)state.gifts.transactions.push({id:uid(),type:'spend',amountByn:amount,date:todayISO(),periodKey:currentPeriod().key,note:`Подарок: ${g.name}`,giftPlanId:g.id});await commit()}return;}
     const editGift=e.target.closest('[data-edit-gift]');if(editGift){giftModal(state.gifts.plans.find(g=>g.id===editGift.dataset.editGift));return;}

@@ -1350,3 +1350,14 @@ test('compact meal keeps full name accessible while detail view includes scaled 
  const detail=a.run('nutritionRecipeDetailsHtml(detailData,detailRecipe,2)');
  assert.ok(detail.includes(a.value('detailRecipe.instructions')));assert.match(detail,/2 порц/);assert.match(detail,/<li>/);assert.match(detail,/ккал/);
 });
+
+test('recipe feedback renders bookmark state before and after saving a bookmark',()=>{
+ const a=app();a.run('globalThis.feedbackRecipe=nutritionData().recipes[0];');
+ assert.match(a.run('nutritionFeedbackButtons(feedbackRecipe)'),/В закладки/);
+ a.run("nutritionFeedbackToggle(nutritionData(),feedbackRecipe,'liked');");
+ assert.match(a.run('nutritionFeedbackButtons(feedbackRecipe)'),/data-nutrition-feedback="liked"[^>]+aria-pressed="true"/);
+});
+test('focus refresh in the same period does not replace the controls being clicked',async()=>{
+ const a=app();a.run(`observedCurrentPeriodKey=currentPeriod().key;globalThis.focusRenders=0;renderAll=()=>focusRenders++;syncAllAutoClosedWeeks=()=>false;maybeAskCarryover=async()=>{};`);
+ await a.run('refreshCurrentPeriod()');assert.equal(a.value('focusRenders'),0);
+});

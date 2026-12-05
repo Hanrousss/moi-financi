@@ -4565,7 +4565,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.94';
+const APP_BUILD='1.5.0';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -5218,6 +5218,7 @@ async function undoLastAction(){
 function toast(message){const el=$('#toast');el.textContent=message;el.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>{el.hidden=true},2600);}
 
 let paymentViewPeriod='';
+let gardenReturnScreen='dashboard';
 function setScreen(id){
   document.querySelector('.order-done')?.click();
   if(id==='month')id='home';
@@ -5233,8 +5234,52 @@ function setScreen(id){
   renderAll();
   window.scrollTo({top:0,behavior:'instant'});
 }
-function openOverlay(id){setScreen(id);}
-function closeOverlay(){setScreen(lifeSection==='home'?'home':'life');}
+function openOverlay(id){if(id==='settings')gardenReturnScreen=activeScreen;setScreen(id);}
+function closeOverlay(){setScreen(activeScreen==='settings'?gardenReturnScreen:lifeSection==='home'?'home':'life');}
+
+const GARDEN_SECTIONS=[{id:'dashboard',title:'Главная',icon:'home'},{id:'finance',title:'Финансы',icon:'wallet'},{id:'nutrition',title:'Питание',icon:'utensils'},{id:'activity',title:'Активность',icon:'dumbbell'}];
+const GARDEN_FINANCE_SCREENS=['home','food','savings','payments','purchases','pet','gifts'];
+function gardenLineIcon(name,size=20){return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name]||iconPaths.wallet}</svg>`;}
+function gardenCompanionState(free,hasActivity=true){
+ if(free<0)return {mood:'sleepy',tag:'Ростику нужна забота',title:'Вернём немного\nпорядка.',copy:'На все планы пока не хватает денег.\nРостик ждёт немного внимания.',note:'Можно начать с проверки планов месяца.'};
+ if(!hasActivity)return {mood:'happy',tag:'Ростик осваивается',title:'Маленькие шаги.\nБольшая забота.',copy:'Здесь начинается ваш маленький сад.\nПервый шаг — настроить финансы.',note:'Всё начинается с одного маленького шага.'};
+ return {mood:'happy',tag:'Ростик процветает',title:'Маленькие шаги.\nБольшая забота.',copy:'Деньги на планы учтены.\nА у Ростика появился новый листик.',note:'Сегодня можно просто выдохнуть.'};
+}
+function gardenNutritionPreview(data,today=todayISO()){
+ const current=nutritionWeekKey(today),weeks=data?.weeks||{};
+ const planned=key=>weeks[key]?.days?.some(day=>[day.breakfast,day.lunch,day.dinner,...(day.extras||[])].some(Boolean));
+ const key=planned(current)?current:Object.keys(weeks).filter(k=>k>current&&planned(k)).sort()[0]||current;
+ const entries=weeks[key]?.days?.flatMap(day=>[day.breakfast,day.lunch,day.dinner,...(day.extras||[])].filter(Boolean))||[];
+ const recipes=[...new Set(entries.map(e=>e.recipeId))].map(id=>data.recipes.find(r=>r.id===id)).filter(Boolean);
+ return {key,count:entries.length,recipes:recipes.slice(0,3)};
+}
+function gardenMainSection(){
+ const screen=activeScreen==='settings'?gardenReturnScreen:activeScreen;
+ return screen==='life'?lifeSection:GARDEN_FINANCE_SCREENS.includes(screen)?'finance':'dashboard';
+}
+function openGardenSection(section){
+ if(!GARDEN_SECTIONS.some(s=>s.id===section))return;
+ if(section==='finance'){
+  selectedPeriodKey=currentPeriod().key;setScreen('home');void maybeAskCarryover();return;
+ }
+ if(section==='nutrition'||section==='activity'){switchLife(section);return;}
+ setScreen('dashboard');
+}
+function renderGardenShell(){
+ document.body.classList.add('garden-interface');
+ const section=gardenMainSection();
+ $('#primaryNav').innerHTML=GARDEN_SECTIONS.map(s=>`<button type="button" data-garden-open="${s.id}" ${section===s.id?'aria-current="page"':''}><span>${gardenLineIcon(s.icon)}</span><small>${s.title}</small></button>`).join('');
+ const finance=$('#financeSectionNav');finance.hidden=!GARDEN_FINANCE_SCREENS.includes(activeScreen);
+ if(!finance.hidden)finance.innerHTML=[['home','Обзор'],['savings','Копилка'],['purchases','Покупки'],['payments','Платежи'],['pet',sectionLabel('pet')],['gifts','Подарки']].map(([id,title])=>`<button type="button" data-finance-screen="${id}" ${activeScreen===id?'aria-current="page"':''}>${esc(title)}</button>`).join('');
+ if(activeScreen!=='dashboard')return;
+ const period=currentPeriod(),free=freeAfterPlans(period),status=gardenCompanionState(free,periodIncome(period)!==0||free!==0||periodSpentTotal(state,period)>0);
+ const nutrition=nutritionData(),menu=gardenNutritionPreview(nutrition),activities=lifeData().activities.filter(a=>a.date===todayISO()),root=$('#gardenHome');
+ root.dataset.mood=status.mood;
+ const lines=text=>esc(text).replaceAll('\n','<br>');
+ root.innerHTML=gardenHeroHtml(status,lines)+`<div class="fg-content"><div class="fg-section-heading"><h2>Твой день</h2><span>${esc(new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'}))}</span></div><button type="button" class="fg-finance-widget" data-garden-open="finance"><span class="fg-widget-top"><span>${gardenLineIcon('wallet',16)} Финансы</span>${gardenLineIcon('chevronRight',16)}</span><span class="fg-balance-label">${free<0?'После всех планов не хватает':'Свободно после планов'}</span><strong>${esc(formatByn(free))}</strong><span class="fg-budget-line">${esc(periodTitle(period.key))}<span class="fg-care-chip">${gardenLineIcon(free<0?'info':'check',12)} ${free<0?'Разобрать планы':'Планы учтены'}</span></span></button><button type="button" class="garden-expense" data-expense-picker>${gardenLineIcon('minus',18)} Записать расход</button><div class="fg-widget-grid"><button type="button" class="fg-small-widget" data-garden-open="nutrition"><span class="fg-widget-top">${gardenLineIcon('utensils',17)}${gardenLineIcon('chevronRight',16)}</span><h3>Питание</h3><span>${menu.count?`Меню с ${esc(new Date(menu.key+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long'}))}`:'Меню пока не заполнено'}</span><div class="fg-plates garden-meal-thumbs">${menu.recipes.length?menu.recipes.map(r=>nutritionSketch(r)).join(''):gardenLineIcon('utensils',30)}</div><small>${nutrition.profile.targets.kcal>0?'Цель · '+nutritionNumber(nutrition.profile.targets.kcal)+' ккал':'Подобрать блюда на неделю'}</small></button><button type="button" class="fg-small-widget" data-garden-open="activity"><span class="fg-widget-top">${gardenLineIcon('dumbbell',17)}${gardenLineIcon('chevronRight',16)}</span><h3>Активность</h3><span>${activities.length?'Отметок сегодня: '+activities.length:'Немного движения'}</span><div class="fg-walk">${gardenLineIcon('dumbbell',28)}</div><small>${activities.length?esc(activities.map(a=>a.title).join(', ')):'Отметить активность'}</small></button></div><div class="fg-gentle-note">${gardenLineIcon('heart',13)}<span>${esc(status.note)}</span></div></div>`;
+}
+
+function gardenHeroHtml(status,lines){return "<section class=\"fg-hero\" aria-label=\"Домик финансового питомца\">\n      <div class=\"fg-room\" aria-hidden=\"true\">\n        <div class=\"fg-window\"><span></span></div><div class=\"fg-light\"></div><div class=\"fg-wall-line\"></div>\n        <div class=\"fg-pot\"><span></span><i></i><b></b></div><div class=\"fg-picture\"><span aria-hidden=\"true\">☼</span></div>\n        <div class=\"fg-floor\"></div><div class=\"fg-rug\"></div><div class=\"fg-shadow\"></div>\n        <div class=\"fg-creature\"><div class=\"fg-sprout\"><i></i><b></b><span></span></div><div class=\"fg-foot fg-foot-left\"></div><div class=\"fg-foot fg-foot-right\"></div><div class=\"fg-arm fg-arm-left\"></div><div class=\"fg-arm fg-arm-right\"></div><div class=\"fg-body\"><div class=\"fg-belly\"></div><div class=\"fg-cheek fg-cheek-left\"></div><div class=\"fg-cheek fg-cheek-right\"></div><div class=\"fg-eye fg-eye-left\"><i></i></div><div class=\"fg-eye fg-eye-right\"><i></i></div><div class=\"fg-mouth\"></div><div class=\"fg-freckles\">··</div></div></div>\n        <div class=\"fg-spark fg-spark-one\">✦</div><div class=\"fg-spark fg-spark-two\">✧</div><div class=\"fg-spark fg-spark-three\">✧</div>\n      </div>\n      <div class=\"fg-hero-caption\" aria-live=\"polite\"><span class=\"fg-pet-tag\"><span></span><span data-pet-state>Ростик процветает</span></span><h1 data-pet-title>Маленькие шаги.<br>Большая забота.</h1><p data-pet-copy>Расходы записаны, планы под контролем.<br>А у Ростика появился новый листик.</p></div>\n    </section>".replace("Ростик процветает",esc(status.tag)).replace("Маленькие шаги.<br>Большая забота.",lines(status.title)).replace("Расходы записаны, планы под контролем.<br>А у Ростика появился новый листик.",lines(status.copy));}
 
 function statusClass(value){return value<0?'negative':value===0?'neutral':'positive';}
 function budgetToneClass(plan,available){return available<0?'card-negative':num(plan)>0&&available<=num(plan)*0.2?'card-warning':'';}
@@ -5799,7 +5844,7 @@ function fitReceiptAmounts(){
     if(measured>width)target.style.fontSize=Math.max(8,size*width/measured)+'px';
   }
 }
-function renderAll(){applyAppearance();renderNav();renderHome();renderMonth();renderSavings();renderPet();renderGifts();renderPurchases();renderFood();renderPayments();renderSettings();renderLife();renderCategoryLayer();requestAnimationFrame(fitReceiptAmounts);}
+function renderAll(){applyAppearance();renderNav();renderHome();renderMonth();renderSavings();renderPet();renderGifts();renderPurchases();renderFood();renderPayments();renderSettings();renderLife();renderGardenShell();renderCategoryLayer();requestAnimationFrame(fitReceiptAmounts);}
 if(typeof window!=='undefined')window.addEventListener('resize',()=>requestAnimationFrame(fitReceiptAmounts));
 
 function moneyInputAttributes(min=0){
@@ -6470,6 +6515,7 @@ function bindCategoryDragging(){
 }
 
 function bindStaticEvents(){
+  $('#gardenBrand').addEventListener('click',()=>openGardenSection('dashboard'));
   bindCheckpoints();bindCheckpoints($('#petEnvelopeContent'));bindCategoryLayer();
   $('#editPaymentRemainingBtn').addEventListener('click',paymentRemainingModal);
   $('#editAppIconBtn').addEventListener('click',appIconModal);
@@ -6504,6 +6550,12 @@ function bindStaticEvents(){
   $('#purchaseTabs').addEventListener('click',e=>{const b=e.target.closest('[data-purchase-tab]');if(!b)return;purchaseTab=b.dataset.purchaseTab;renderPurchases()});
 }
 function bindDelegatedEvents(){
+  document.addEventListener('click',e=>{
+    const section=e.target.closest('[data-garden-open]');
+    if(section){openGardenSection(section.dataset.gardenOpen);return;}
+    const finance=e.target.closest('[data-finance-screen]');
+    if(finance){setScreen(finance.dataset.financeScreen);return;}
+  });
   $('#receiptBalanceInput').addEventListener('change',async e=>{
     const input=e.currentTarget,amount=parseMoney(input.value),p=selectedPeriod();
     if(!Number.isFinite(amount)||!input.value.trim()){input.value=String(freeAfterPlans(p));toast('Введи сумму с точностью до копеек');return;}
@@ -6609,7 +6661,7 @@ function lifeUrl(value){try{const u=new URL(value);return ['https:','http:'].inc
 function lifeLinks(text){return String(text||'').split('\n').map(line=>{const url=lifeUrl(line.trim());return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(url).hostname)} ↗</a>`:''}).join('');}
 function lifePicture(src){return typeof src==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(src)?`<img src="${esc(src)}" alt="" loading="lazy">`:'';}
 function switchLife(section){
-  if(!visibleSections().some(s=>s.id===section))return;
+  if(!['home','nutrition','activity'].includes(section)&&!visibleSections().some(s=>s.id===section))return;
   lifeSection=section;lifeDetail=null;
   setScreen(section==='home'?'home':'life');
 }
@@ -7615,9 +7667,10 @@ async function init(){
   if(syncAllAutoClosedWeeks()||iconsCentered||migrated||monthlyBalancesMigrated)await saveState(state);
   selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;observedCurrentPeriodKey=selectedPeriodKey;ensurePeriod(state,selectedPeriodKey);
   committedState=cloneState(state);
-  bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindDiary();bindSectionManager();bindNutrition();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('home');
+  bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindDiary();bindSectionManager();bindNutrition();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('dashboard');
   registerServiceWorker();
-  if(new URLSearchParams(location.search).get('section')==='nutrition'){lifeSection='nutrition';setScreen('life');}else await maybeAskCarryover();
+  const route=new URLSearchParams(location.search).get('section');
+  if(['nutrition','activity','finance'].includes(route))openGardenSection(route);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
   window.addEventListener('focus',()=>refreshCurrentPeriod());
   setInterval(()=>{if(!document.hidden&&periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey)refreshCurrentPeriod();},60000);

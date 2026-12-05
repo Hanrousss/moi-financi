@@ -4495,7 +4495,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.84';
+const APP_BUILD='1.4.85';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -5188,9 +5188,8 @@ function periodSpentDigest(period){
 function renderHome(){
   const p=selectedPeriod(),isCurrent=p.key===currentPeriod().key;
   const free=freeAfterPlans(p);
-  const wi=currentWeekIndex(p.key,new Date(),state.settings.salaryDay);
-  const week=p.foodWeeks[wi]||p.foodWeeks[0];
-  const weekPlan=roundMoney(num(week.plan)-num(week.spent));
+  const foodCategory=state.categories.find(c=>c.kind==='food');
+  const weekPlan=envelopeSummary(p,foodCategory).remaining;
   const account=accountBalanceAfterSpending(state,p), reserved=remainingPlannedOutflows(state,p);
   $('#dailyActions').hidden=!isCurrent;
   const salaryNote=$('#receiptSalaryNote');salaryNote.hidden=!isCurrent;salaryNote.textContent='До зарплаты — '+pluralDays(daysToNextSalary(new Date(),state.settings.salaryDay));
@@ -5205,8 +5204,8 @@ function renderHome(){
   $('#freeMeta').textContent=`Осталось по факту: ${formatByn(account)} · Запланированные траты: ${formatByn(reserved)}`;
   $('#freeCard').className=`hero-card ${dashboardStatus(free)}`;
   $('#weekPlan').textContent=formatByn(weekPlan);
-  $('#weekCard span').textContent=`${sectionLabel('food')} · осталось`;
-  $('#weekCard small').textContent=`До ${dateLabel(week.end)}`;
+  $('#weekCard span').textContent=`${sectionLabel('food')} · осталось на месяц`;
+  $('#weekCard small').textContent=periodTitle(p.key);
   $('#weekCard').classList.toggle('card-negative',weekPlan<0);
   renderHomeInfo(p);
   const digestText=periodSpentDigest(p), digestTrack=$('#spendDigest');
@@ -5236,9 +5235,11 @@ function setEnvelopeFullySpent(period,id,checked){
   period.spentEnvelopeIds=checked?[...new Set([...ids,id])]:ids.filter(value=>value!==id);
 }
 function applyEnvelopeFullSpent(period,id,summary){
+  if(categoryById(id)?.kind==='food')return summary;
   return isEnvelopeFullySpent(period,id)?{...summary,actualSpent:summary.spent,spent:summary.allocated,remaining:0,fullySpent:true}:summary;
 }
 function envelopeSpentToggle(period,id){
+  if(categoryById(id)?.kind==='food')return '<span>Потрачено</span>';
   return `<label class="envelope-spent-toggle"><input type="checkbox" data-envelope-full-spent="${esc(id)}" data-envelope-period="${esc(period.key)}" ${isEnvelopeFullySpent(period,id)?'checked':''} aria-label="Вся сумма конверта потрачена"><span>Потрачено</span></label>`;
 }
 function displayedPeriodSpent(period){
@@ -5404,6 +5405,7 @@ function renderCategoryLayer(){
   if(!payments&&!category)return;
   $('#categoryLayerTitle').textContent=payments?sectionLabel('payments'):category.name;
   let fields=body.querySelector('[data-layer-fields]');
+  if(category?.kind==='food'){if(fields)fields.remove();return;}
   if(!fields){fields=document.createElement('div');fields.dataset.layerFields='';body.prepend(fields);}
   fields.innerHTML=payments?renderPaymentEnvelopeCard(selectedPeriod()):renderCategoryCard(category,selectedPeriod());
   const details=fields.querySelector('details');if(details)details.open=true;
@@ -5551,20 +5553,44 @@ function renderMonth(){
   $('#accountHistory').innerHTML=accountRows.length?accountRows.map(transaction=>`<article class="history-row"><span class="history-icon ${num(transaction.deltaByn)>=0?'green':'red'}">${icon(num(transaction.deltaByn)>=0?'arrowDown':'arrowUp',18)}</span><div><b class="${num(transaction.deltaByn)<0?'negative-number':''}">${num(transaction.deltaByn)>=0?'+':'−'} ${formatByn(Math.abs(num(transaction.deltaByn)))}</b><small>${esc(accountTransactionTitle(transaction))} · ${dateLabel(transaction.date)}</small></div><button class="mini-icon" data-delete-account-tx="${transaction.id}" aria-label="Удалить операцию">${icon('trash',17)}</button></article>`).join(''):'<div class="empty-state">В этом периоде пока нет новых операций по счету</div>';
 }
 
+function addFoodExpense(amount,date){
+ const category=state.categories.find(c=>c.kind==='food');
+ const period=ensurePeriod(state,accountPeriodKey(date));
+ const week=period.foodWeeks[currentWeekIndex(period.key,new Date(date+'T12:00:00'),state.settings.salaryDay)]||period.foodWeeks[0];
+ week.spent=roundMoney(num(week.spent)+amount);
+ const transaction=recordAccountDelta(-amount,{type:'expense',date,periodKey:period.key,categoryId:category.id,note:category.name});
+ transaction.foodChanges=[{weekId:week.id,start:week.start,deltaSpent:amount}];
+ rebalanceFoodPlan(period);
+ return transaction;
+}
+function foodExpenseModal(id=null,periodKey=foodPeriodKey){
+ const transaction=id?state.account.transactions.find(t=>t.id===id):null;
+ const category=state.categories.find(c=>c.kind==='food');
+ if(id&&(!transaction||transaction.categoryId!==category.id||transaction.deltaByn>=0||transaction.checkpointId||transaction.linkedId))return;
+ const period=ensurePeriod(state,periodKey);
+ openModal(id?'Изменить трату на еду':'Трата на еду',[
+  {name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true,value:transaction?-transaction.deltaByn:''},
+  {name:'date',label:'Дата',type:'date',required:true,value:transaction?.date||periodOperationDate(period)}
+ ],async values=>{
+  const amount=roundMoney(num(values.amount)),date=String(values.date||'');
+  if(!Number.isFinite(amount)||amount<=0||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date){toast('Проверь сумму и дату');return;}
+  const before=cloneState(state);
+  if(transaction&&!deleteAccountOperation(transaction.id))return;
+  const added=addFoodExpense(amount,date);
+  if(transaction)added.id=transaction.id;
+  try{await commit();}catch{state=before;renderAll();return;}
+  closeModal();
+ },{submitLabel:id?'Сохранить':'Учесть расход'});
+}
 function renderFood(){
-  const p=ensurePeriod(state,foodPeriodKey), total=foodBudget(p);
-  syncPeriodAutoClosedWeeks(p);
-  const currentKey=periodKeyForDate(new Date(),state.settings.salaryDay), currentIndex=currentWeekIndex(p.key,new Date(),state.settings.salaryDay);
-  $('#foodMonthTitle').textContent=periodTitle(p.key);$('#foodMonthRange').textContent=formatPeriodRange(p.key,state.settings.salaryDay);
-  const category=state.categories.find(c=>c.kind==='food');
-  $('#foodTotal').innerHTML=renderCategoryCard(category,p);
-  $('#foodTotal').classList.remove('card-negative','card-warning');
-  $('#foodWeeks').hidden=isEnvelopeFullySpent(p,category.id);
-  $('#foodWeeks').innerHTML=p.foodWeeks.map((w,index)=>{
-    const available=roundMoney(num(w.plan)-num(w.spent)), isPast=w.end<todayISO()||w.closed, isCurrent=p.key===currentKey&&index===currentIndex;
-    const weekInput=`<span class="inline-money-input"><input class="number-field compact" ${moneyInputAttributes(0)} data-week-plan="${index}" value="${num(w.plan)}" aria-label="Сумма на неделю ${index+1}"><span>BYN</span></span>`;
-    return `<article class="food-week ${isCurrent?'current-week':''}"><header><div><b>Неделя ${index+1}${isCurrent?'<span class="current-week-badge">Сейчас</span>':''}</b><small>${shortDate(w.start)} — ${shortDate(w.end)}${w.partial?' · неполная неделя':''}</small></div><label class="check-label"><input type="checkbox" ${w.closed?'checked':''} data-week-closed="${index}"><span>${w.closed?'Закрыта':'Закрыть неделю'}</span></label></header>${!isPast?`<div class="single-budget-field"><span class="single-budget-label"><b>План</b><small>на неделю</small></span>${weekInput}</div>`:''}<div class="single-budget-field"><span class="single-budget-label"><b>Потрачено</b></span><label class="inline-money-input"><input class="number-field compact" ${moneyInputAttributes(0)} data-week-spent="${index}" value="${num(w.spent)}" aria-label="Потрачено за неделю ${index+1}"><span>BYN</span></label></div><div class="food-spend-summary"><span>Осталось <b class="${available<0?'negative-number':''}">${formatByn(available)}</b></span></div></article>`;
-  }).join('')+`<div class="food-plan-total">По неделям: ${formatByn(foodBudget(p).plan)} / ${formatByn(envelopeSummary(p,category).allocated)}</div>`;
+ const period=ensurePeriod(state,foodPeriodKey),category=state.categories.find(c=>c.kind==='food');
+ const summary=envelopeSummary(period,category);
+ $('#foodMonthTitle').textContent=periodTitle(period.key);
+ $('#foodMonthRange').textContent=formatPeriodRange(period.key,state.settings.salaryDay);
+ const status=summary.remaining<0?'Перерасход — '+formatByn(-summary.remaining):summary.remaining===0&&summary.spent>0?'Бюджет израсходован':'';
+ $('#foodTotal').innerHTML=renderCategoryCard(category,period)+(status?`<p class="food-budget-status" role="status">${esc(status)}</p>`:'')+`<button type="button" class="primary-button food-add-expense" data-food-expense>− Добавить трату</button>`;
+ const rows=state.account.transactions.filter(t=>t.categoryId===category.id&&accountTransactionPeriodKey(state,t)===period.key).slice().sort((a,b)=>b.date.localeCompare(a.date));
+ $('#foodHistory').innerHTML='<h3>Траты за месяц</h3>'+(rows.map(t=>`<article class="food-expense-row"><div><b>${t.deltaByn>0?'+':'−'} ${formatByn(Math.abs(t.deltaByn))}</b><small>${dateLabel(t.date)}</small></div><div class="settings-actions">${t.deltaByn<0&&!t.checkpointId&&!t.linkedId?`<button type="button" class="mini-icon" data-food-expense="${esc(t.id)}" aria-label="Изменить трату от ${esc(dateLabel(t.date))}">${icon('edit',17)}</button>`:''}<button type="button" class="mini-icon" data-delete-account-tx="${esc(t.id)}" aria-label="Удалить трату от ${esc(dateLabel(t.date))}">${icon('trash',17)}</button></div></article>`).join('')||'<p class="empty-state">Пока нет отдельных трат за этот месяц</p>');
 }
 
 function renderSavings(){
@@ -5642,7 +5668,7 @@ function renderSettings(){
   $('#settingsNavIcons').innerHTML=`<label class="toggle-field"><input type="checkbox" data-nav-labels ${showNavLabels()?'checked':''}><span><b>Показывать названия</b><small>Если выключить, нижнее меню останется только с крупными иконками.</small></span></label>`+settingsIconRow+navDefaults.filter(item=>item.id!=='month').map(item=>`<article class="settings-row dashboard-setting"><span><span class="nav-icon-preview">${navItemIconHtml(item,20)}</span><span><b>${esc(sectionLabel(item.id))}</b><small>${['home'].includes(item.id)?'Обязательный раздел':navItems().includes(item.id)?'Показывается':'Скрыт'}</small></span></span><span class="settings-actions"><label class="mini-toggle"><input type="checkbox" data-nav-item="${item.id}" ${navItems().includes(item.id)?'checked':''} ${['home'].includes(item.id)?'disabled':''}><span></span></label><button class="mini-icon" data-edit-nav-icon="${item.id}" aria-label="Изменить раздел">${icon('edit',16)}</button></span></article>`).join('');
   const cardLabels={savings:sectionLabel('savings'),payments:sectionLabel('payments'),pet:sectionLabel('pet'),purchases:sectionLabel('purchases')};
   const dashboardLabel=id=>cardLabels[id]||categoryById(dashboardCategoryId(id))?.name||id;
-  $('#settingsCategories').innerHTML=[...state.categories].sort((a,b)=>a.order-b.order).map(c=>`<button class="settings-row" data-settings-category="${c.id}"><span><span class="category-icon" style="${categoryColorStyle(c.color)}">${categoryIconHtml(c,20)}</span><span><b>${esc(c.name)}</b><small>${c.visible?'Показывается':'Скрыта'} · ${c.kind==='food'?'по неделям':['pet','gift'].includes(c.kind)?'расширенная':'обычная'}</small></span></span>${icon('chevronRight',18)}</button>`).join('');
+  $('#settingsCategories').innerHTML=[...state.categories].sort((a,b)=>a.order-b.order).map(c=>`<button class="settings-row" data-settings-category="${c.id}"><span><span class="category-icon" style="${categoryColorStyle(c.color)}">${categoryIconHtml(c,20)}</span><span><b>${esc(c.name)}</b><small>${c.visible?'Показывается':'Скрыта'} · ${c.kind==='food'?'по месяцу':['pet','gift'].includes(c.kind)?'расширенная':'обычная'}</small></span></span>${icon('chevronRight',18)}</button>`).join('');
   $('#exportBtn').innerHTML=`<span>${icon('download',20)}<b>Скачать полную резервную копию</b></span>${icon('chevronRight',18)}`;
   $('#importContent').innerHTML=`<span>${icon('upload',20)}<b>Восстановить полную копию</b></span>${icon('chevronRight',18)}`;
   $('#resetBtn').innerHTML=`<span>${icon('trash',20)}<b>Сбросить данные</b></span>${icon('chevronRight',18)}`;
@@ -5814,6 +5840,7 @@ function openBalanceEditor(){
   ],async v=>{syncPeriodAutoClosedWeeks(p);p.cashNow=num(v.cash);reconcileSpendable(p,v.balance,{date:todayISO(),note:v.note.trim()||'Корректировка свободного остатка'});await commit();closeModal();});
 }
 function quickExpenseModal(categoryId=null){
+  if(categoryById(categoryId)?.kind==='food'){foodExpenseModal(null,currentPeriod().key);return;}
   const categories=[...state.categories].sort((a,b)=>a.order-b.order);
   if(!categories.length){toast('Сначала добавь категорию');return;}
   openModal(categoryId?'Трата · '+(categoryById(categoryId)?.name||'Категория'):'Новый расход',[
@@ -5829,18 +5856,12 @@ function quickExpenseModal(categoryId=null){
       state.gifts.transactions.push({id:uid(),type:'spend',amountByn:amount,date:todayISO(),periodKey:period.key,note:'Быстрый расход'});
       await commit();closeModal();toast(`${formatByn(amount)} · ${category.name}`);return;
     }
-    if(category.kind==='food'){
-      const weekIndex=currentWeekIndex(period.key,new Date(),state.settings.salaryDay);
-      const week=period.foodWeeks[weekIndex]||period.foodWeeks[0];
-      if(!week){toast('Не удалось определить неделю');return;}
-      week.spent=roundMoney(num(week.spent)+amount);
-    }else{
+    if(category.kind==='food')addFoodExpense(amount,todayISO());
+    else{
       period.categoryBudgets[category.id]=period.categoryBudgets[category.id]||{plan:0,spent:0};
       period.categoryBudgets[category.id].spent=roundMoney(num(period.categoryBudgets[category.id].spent)+amount);
+      recordAccountDelta(-amount,{type:'expense',date:todayISO(),periodKey:period.key,categoryId:category.id,note:category.name});
     }
-    const transaction=recordAccountDelta(-amount,{type:'expense',date:todayISO(),periodKey:period.key,categoryId:category.id,note:category.name});
-    if(category.kind==='food')rebalanceFoodPlan(period);
-    if(category.kind==='food'&&transaction){const week=period.foodWeeks[currentWeekIndex(period.key,new Date(),state.settings.salaryDay)]||period.foodWeeks[0];transaction.foodChanges=[{weekId:week.id,start:week.start,deltaSpent:amount}];}
     await commit();
     closeModal();
     toast(`${formatByn(amount)} · ${category.name}`);
@@ -6356,7 +6377,7 @@ function bindStaticEvents(){
   $$('.bottom-nav button[data-nav]').forEach(b=>b.addEventListener('click',()=>setScreen(b.dataset.nav)));
   $('#settingsBtn').addEventListener('click',()=>openOverlay('settings'));$('#closeOverlayBtn').addEventListener('click',closeOverlay);
   $('#editHomeInfoBtn').addEventListener('click',homeInfoModal);$('#editQuickActionsBtn').addEventListener('click',quickActionsModal);$('#undoLastBtn').addEventListener('click',undoLastAction);
-  $('#editBalanceBtn').addEventListener('click',openBalanceEditor);$('#weekCard').addEventListener('click',()=>showCategoryLayer(state.categories.find(c=>c.kind==='food'),currentPeriod()));
+  $('#editBalanceBtn').addEventListener('click',openBalanceEditor);$('#weekCard').addEventListener('click',()=>showCategoryLayer(state.categories.find(c=>c.kind==='food'),selectedPeriod()));
   $('#monthTitle').addEventListener('click',openMonthCalendar);$('#prevMonth').addEventListener('click',()=>{selectedPeriodKey=shiftPeriodKey(selectedPeriodKey,-1);ensurePeriod(state,selectedPeriodKey);renderAll()});$('#nextMonth').addEventListener('click',()=>{selectedPeriodKey=shiftPeriodKey(selectedPeriodKey,1);ensurePeriod(state,selectedPeriodKey);renderAll()});
   $('#foodPrevMonth').addEventListener('click',()=>{foodPeriodKey=shiftPeriodKey(foodPeriodKey,-1);ensurePeriod(state,foodPeriodKey);renderFood()});$('#foodNextMonth').addEventListener('click',()=>{foodPeriodKey=shiftPeriodKey(foodPeriodKey,1);ensurePeriod(state,foodPeriodKey);renderFood()});
   $('#resetMonthBtn').addEventListener('click',resetSelectedMonth);$('#editPeriodBtn').addEventListener('click',openPeriodEditor);$('#addCategoryBtn').addEventListener('click',()=>monthCategoryPicker());$('#settingsAddCategory').addEventListener('click',openNewCategory);
@@ -6424,6 +6445,7 @@ function bindDelegatedEvents(){
     const editCategory=e.target.closest('[data-edit-category]');if(editCategory){openCategoryEditor(editCategory.dataset.editCategory);return;}
     const settingsCategory=e.target.closest('[data-settings-category]');if(settingsCategory){openCategoryEditor(settingsCategory.dataset.settingsCategory);return;}
     const navIcon=e.target.closest('[data-edit-nav-icon]');if(navIcon){navIconModal(navIcon.dataset.editNavIcon);return;}
+    const foodExpense=e.target.closest('[data-food-expense]');if(foodExpense){foodExpenseModal(foodExpense.dataset.foodExpense||null);return;}
     const accountDelete=e.target.closest('[data-delete-account-tx]');if(accountDelete){if(!confirm('Удалить операцию и отменить ее влияние на деньги?'))return;deleteAccountOperation(accountDelete.dataset.deleteAccountTx);await commit();return;}
     const savingPeriod=e.target.closest('[data-saving-period]');if(savingPeriod){savingsPeriodModal(savingPeriod.dataset.savingPeriod);return;}
     const savingDelete=e.target.closest('[data-delete-saving]');if(savingDelete){if(!confirm('Удалить операцию и отменить перевод или обмен?'))return;deleteSavingsOperation(savingDelete.dataset.deleteSaving);await commit();return;}

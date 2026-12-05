@@ -315,7 +315,7 @@ html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 80px)}
 .envelope-balance strong{font-size:20px;font-variant-numeric:tabular-nums}
 .budget-envelope>.category-drag-handle{position:absolute;right:0;top:1px;width:29px;height:36px;font-size:22px}
 .budget-envelope.category-finished{background:var(--surface-soft);color:var(--muted)}
-#categoryLayerBody>#food>.month-switcher{display:none}
+
 
 .pinned-envelope{--envelope-tint:var(--surface-soft)}
 .envelope-pin{position:absolute;right:8px;top:10px;pointer-events:none;color:var(--muted)}
@@ -700,7 +700,7 @@ body:has(#home.active) .receipt-period #monthTitle{width:auto;height:auto;min-he
 
 .payment-envelope-card{margin-bottom:16px}
 
-#categoryLayer #foodTotal,#categoryLayer #food>.month-switcher,#categoryLayer #giftEnvelopeContent{display:none}
+#categoryLayer #giftEnvelopeContent{display:none}
 #foodTotal{padding:0;background:none;border:0;box-shadow:none}
 #gifts>.gift-hero,#topupGifts{display:none}
 #giftEnvelopeContent{margin-bottom:16px}

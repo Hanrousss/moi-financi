@@ -4426,11 +4426,11 @@ function nutritionWishProducts(data,text=''){
  let normalized=String(text).toLocaleLowerCase('ru').replaceAll('ё','е');
  const excluded=[];normalized=normalized.replace(/(?:без|не хочу|не люблю)\s+([^,;.]+)/g,(_,phrase)=>{excluded.push(phrase);return '';});
  const words=normalized.match(/[а-яa-z]{3,}/g)||[];
- const stop=new Set(['хочу','хочется','очень','этой','неделе','неделю','поесть','есть','что','чего','нибудь','например','вот','мне','меня','может','чтобы','тоже','будет','было','пожалуйста']);
+ const stop=new Set(['блюда','блюд','блюдами','продукты','продуктами','хочу','хочется','очень','этой','неделе','неделю','поесть','есть','что','чего','нибудь','например','вот','мне','меня','может','чтобы','тоже','будет','было','пожалуйста']);
  const roots={сыр:'сыр',ветч:'ветчин',лосос:'лосос',яйц:'яйц',яйка:'яйц',гриб:'шампин',картош:'картоф',семг:'лосос',рыб:'лосос',паст:'макарон',яиц:'яйц',куриц:'курин'};
  const matches=[],unknown=[];
  for(const word of words){if(stop.has(word))continue;const root=Object.entries(roots).find(([key])=>word.startsWith(key))?.[1]||word.slice(0,Math.max(3,Math.min(4,word.length)));
-  const products=data.products.filter(p=>p.name.toLocaleLowerCase('ru').replaceAll('ё','е').includes(root));
+  const products=data.products.filter(p=>{const name=p.name.toLocaleLowerCase('ru').replaceAll('ё','е');return root==='сыр'?(name.match(/[а-яa-z]+/g)||[]).includes('сыр'):name.includes(root);});
   if(products.length)matches.push(...products);else unknown.push(word);
  }
  const avoided=excluded.flatMap(phrase=>nutritionWishProducts(data,phrase).products);
@@ -4565,7 +4565,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.92';
+const APP_BUILD='1.4.93';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){

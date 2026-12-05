@@ -18,14 +18,14 @@ async function receiptImageCanvas(file,signal){
 export async function receiptReadFile(file,{onProgress=()=>{},signal}={}){
  if(!file||file.size>12*1024*1024)throw new Error('Выбери файл размером до 12 МБ');
  let worker=null;const abort=()=>worker?.terminate();signal?.addEventListener('abort',abort);
- const recognize=async image=>{signal?.throwIfAborted();if(!worker){onProgress('Загружаю распознавание…');const lib=await receiptLoadOcr();signal?.throwIfAborted();worker=await lib.createWorker(['rus','eng'],1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js',langPath:'https://tessdata.projectnaptha.com/4.0.0_fast',logger:m=>{if(m.status==='recognizing text')onProgress('Распознаю текст: '+Math.round(m.progress*100)+'%');}});if(signal?.aborted){await worker.terminate();signal.throwIfAborted();}}
+ const recognize=async image=>{signal?.throwIfAborted();if(!worker){onProgress('Загружаю распознавание…');const lib=await receiptLoadOcr();signal?.throwIfAborted();worker=await lib.createWorker(['rus','eng'],1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js',langPath:'https://cdn.jsdelivr.net/gh/tesseract-ocr/tessdata_fast@87416418657359cb625c412a48b6e1d6d41c29bd',gzip:false,logger:m=>{if(m.status==='recognizing text')onProgress('Распознаю текст: '+Math.round(m.progress*100)+'%');}});if(signal?.aborted){await worker.terminate();signal.throwIfAborted();}}
   const result=await worker.recognize(image);return result.data.text;
  };
  try{
   signal?.throwIfAborted();
   if(file.type.startsWith('image/'))return await recognize(await receiptImageCanvas(file,signal));
   if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
-   onProgress('Открываю PDF…');const pdfjs=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.mjs';
+   onProgress('Открываю PDF…');const pdfjs=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/legacy/build/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/legacy/build/pdf.worker.mjs';
    const task=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false});const pdf=await task.promise;
    try{if(pdf.numPages>8)throw new Error('В PDF больше 8 страниц. Загрузи чек отдельным файлом.');let text='';
     for(let i=1;i<=pdf.numPages;i++){signal?.throwIfAborted();onProgress('Читаю страницу '+i+' из '+pdf.numPages);const page=await pdf.getPage(i),content=await page.getTextContent();let pageText='',lastY=null;

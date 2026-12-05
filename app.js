@@ -19,9 +19,8 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.83';
-// Receipt import stays in development until image/PDF recognition is verified in a browser.
-const RECEIPT_IMPORT_ENABLED=false;
+const APP_BUILD='1.4.84';
+const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
   const canvas=document.createElement('canvas');
@@ -1898,7 +1897,7 @@ function bindStaticEvents(){
     if(!modalSubmitHandler)return;
     const handler=modalSubmitHandler,values=formValues(e.currentTarget);
     modalSubmitting=true;$('#modalSubmit').disabled=true;
-    try{await handler(values);}catch{closeModal();}finally{modalSubmitting=false;$('#modalSubmit').disabled=false;}
+    try{await handler(values);}catch{closeModal();}finally{modalSubmitting=false;if(modalSubmitHandler===handler)$('#modalSubmit').disabled=false;}
   });
   $('#modalBody').addEventListener('click',async e=>{if(e.target.closest('#modalExtra')&&modalExtraHandler)await modalExtraHandler()});
   $('#modalBody').addEventListener('input',e=>{if(e.target.matches('[data-crop-slider]'))updateCropPreview($('#modalBody'),e.target.dataset.cropSlider)});
@@ -2781,6 +2780,7 @@ async function receiptImportFile(file){
  openModal('Распознавание покупки',[],()=>closeModal());$('#modalSubmit').hidden=true;
  $('#modalBody').innerHTML='<p id="receiptReadProgress" role="status">Читаю файл…</p><p class="nutrition-meta">Дождись черновика, затем проверь продукты и количество. Файл остаётся на устройстве.</p>';
  try{
+  if(file.size>12*1024*1024)throw new Error('Выбери файл размером до 12 МБ');
   const fileHash=await receiptFingerprint(new Uint8Array(await file.arrayBuffer()));
   const text=await receiptReadFile(file,{signal:controller.signal,onProgress:message=>{const el=$('#receiptReadProgress');if(el)el.textContent=message;}});
   controller.signal.throwIfAborted();const rows=receiptParse(text,nutritionData().products);if(!rows.length)throw new Error('Не нашла продукты. Попробуй более чёткий снимок или вставь текст покупки.');

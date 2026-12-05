@@ -20,7 +20,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.4.90';
+const APP_BUILD='1.4.91';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -280,8 +280,8 @@ function refreshCurrentPeriodSelection(){
   return true;
 }
 async function refreshCurrentPeriod(){
-  refreshCurrentPeriodSelection();
-  if(syncAllAutoClosedWeeks())await commit(true,{undoable:false});else renderAll();
+  const changed=refreshCurrentPeriodSelection();
+  if(syncAllAutoClosedWeeks())await commit(true,{undoable:false});else if(changed)renderAll();
   if(activeScreen==='home'&&lifeSection==='home')await maybeAskCarryover();
 }
 
@@ -2790,7 +2790,7 @@ function nutritionFeedbackToggle(data,recipe,value){
  nutritionSetPreference(data,recipe.id,current===value?'':value);
 }
 function nutritionFeedbackButtons(recipe){
- const value=nutritionRecipePreference(nutritionData(),recipe);
+ const data=nutritionData(),value=nutritionRecipePreference(data,recipe);
  return `<div class="nutrition-feedback" aria-label="Предпочтения для ${esc(recipe.title)}">${[['liked','В закладки'],['complex','Слишком сложно'],['hidden','Не предлагать']].map(([id,label])=>`<button type="button" class="text-button" data-nutrition-feedback="${id}" data-recipe-id="${esc(recipe.id)}" aria-pressed="${(id==='liked'?data.recipePreferences?.[recipe.id]:value)===id}">${label}</button>`).join('')}</div>`;
 }
 function nutritionPreferencesEditor(){

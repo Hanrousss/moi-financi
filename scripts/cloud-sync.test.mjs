@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import '../sync.js';import '../sync-data.js';import '../sync-fast.js';import '../telegram-auth.js';
+const Data=globalThis.FinansiSyncData;
+test('browser scripts load independently and preserve records through small deltas',()=>{const before={version:5,account:{transactions:[{id:'one',amountByn:20}]},settings:{name:'Example'}};const after=structuredClone(before);after.account.transactions.push({id:'two',amountByn:3});const delta=Data.diff(before,after);assert.deepEqual(Data.apply(before,delta),after);assert.equal(delta.length,1);assert.deepEqual(delta[0].path,['account','transactions','1']);assert.equal(typeof globalThis.FinansiFastCloud.Client,'function');});
+test('asset references preserve image bytes and upload identical images once',async()=>{const data='data:image/png;base64,'+Buffer.alloc(50000,2).toString('base64');let uploads=0;const media=new Data.Media({put:async()=>uploads++});const wire=await media.encode({one:data,two:data});assert.equal(uploads,1);assert.equal(JSON.stringify(wire).includes('data:image'),false);assert.deepEqual(await media.decode(wire),{one:data,two:data});});
+test('auth proof never needs a password or bot secret in the client',async()=>{const proof=await globalThis.FinansiTelegramAuth.proof();assert.match(proof.verifier,/^[A-Za-z0-9_-]{43}$/);assert.notEqual(proof.verifier,proof.challenge);});

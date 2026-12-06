@@ -10,10 +10,11 @@
   <meta name="format-detection" content="telephone=no">
   <meta name="description" content="Личный планировщик бюджета, накоплений, платежей, покупок и баланса питомца.">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1.5.1">
-  <link rel="icon" type="image/png" href="./icons/favicon.png?v=1.5.1">
-  <link rel="stylesheet" href="./styles.css?v=1.5.1">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1.6.0">
+  <link rel="icon" type="image/png" href="./icons/favicon.png?v=1.6.0">
+  <link rel="stylesheet" href="./styles.css?v=1.6.0">
   <title>Мои деньги</title>
+  <link rel="stylesheet" href="./cloud.css?v=1.6.0">
 </head>
 <body>
   <div id="loading" class="loading-screen"><div class="loading-mark">M</div><p>Загрузка данных</p></div>
@@ -109,6 +110,9 @@
   <div id="categoryLayer" hidden><section class="category-window" role="dialog" aria-modal="true" aria-labelledby="categoryLayerTitle"><header><h2 id="categoryLayerTitle"></h2><button id="categoryLayerClose" type="button" aria-label="Закрыть окно">×</button></header><div id="categoryLayerBody"></div></section></div>
   <div id="modalBackdrop" class="modal-backdrop" hidden><section class="modal-sheet" role="dialog" aria-modal="true"><header class="modal-header"><h2 id="modalTitle"></h2><button id="modalClose" class="icon-button subtle" aria-label="Закрыть"></button></header><form id="modalForm"><div id="modalBody" class="modal-content"></div><footer class="modal-footer"><button type="button" id="modalCancel" class="secondary-button">Отмена</button><button type="submit" id="modalSubmit" class="primary-button">Сохранить</button></footer></form></section></div>
   <div id="toast" class="toast" role="status" hidden></div>
-  <script src="./app.bundle.js?v=1.5.1"></script>
+  <script src="./cloud-config.js?v=1.6.0"></script>
+  <script src="./sync.js?v=1.6.0"></script>
+  <script src="./mobile-cloud.js?v=1.6.0"></script>
+  <script src="./app.bundle.js?v=1.6.0"></script>
 </body>
 </html>

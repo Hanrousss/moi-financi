@@ -4561,12 +4561,11 @@ async function clearState(){
 }
 
 
-let finansiCloud=null;
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.7.0';
+const APP_BUILD='1.8.0';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -5197,7 +5196,6 @@ async function commit(render=true,{undoable=true}={}){
     await saveState(snapshot);
     if(undoable&&committedState)undoState=cloneState(committedState);
     committedState=snapshot;
-    finansiCloud?.localChanged();
     if(render)renderAll();
   });
   saveQueue=pending.catch(()=>{});
@@ -7676,7 +7674,10 @@ function bindNutrition(){
  });
 }
 
+function clearRetiredCloudSession(){try{localStorage.removeItem('finansi-cloud-meta-v1');}catch{}}
+
 async function init(){
+  clearRetiredCloudSession();
   const saved=await loadState();
   const migrated=!!saved&&Number(saved.version)!==VERSION;
   state=saved?migrateBackupState(saved):seedState(new Date());
@@ -7686,14 +7687,6 @@ async function init(){
   selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;observedCurrentPeriodKey=selectedPeriodKey;ensurePeriod(state,selectedPeriodKey);
   committedState=cloneState(state);
   bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindDiary();bindSectionManager();bindNutrition();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('dashboard');
-  finansiCloud=globalThis.FinansiCloudUI?.attach({
-    getState:()=>state,
-    validate:payload=>migrateBackupState(payload),
-    saveState:payload=>saveState(payload),
-    enqueue:fn=>{const pending=saveQueue.then(fn);saveQueue=pending.catch(()=>{});return pending;},
-    acceptState:payload=>{state=payload;normalizeState();committedState=cloneState(state);undoState=null;selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;renderAll();},
-    notify:message=>toast(message)
-  });
   registerServiceWorker();
   const route=new URLSearchParams(location.search).get('section');
   if(['nutrition','activity','finance'].includes(route))openGardenSection(route);

@@ -1,1 +1,0 @@
-(function(root){const config={"url":"https://vcmlpbhkdjnxifmwgesf.supabase.co","key":"sb_publishable_sQce5bv_lc3yUY0TWuEE7Q_7SWelc3-"};if(typeof module==='object'&&module.exports)module.exports=config;else root.FinansiCloudConfig=config;})(typeof globalThis!=='undefined'?globalThis:this);

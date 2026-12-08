@@ -30,6 +30,7 @@ const bundle = [
   stripExports(read('nutrition-starters.js')),
   stripImports(stripExports(read('meal-planner.js'))),
   stripExports(read('storage.js')),
+  stripImports(stripExports(read('mascot.js'))),
   stripImports(read('app.js'))
 ].join('\n\n');
 

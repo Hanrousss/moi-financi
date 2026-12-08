@@ -898,3 +898,43 @@ body.garden-interface .app-shell{width:min(100%,520px);margin:0 auto;border:0;bo
 @keyframes fg-pig-hop{0%,100%{transform:translateY(0) scale(1)}18%{transform:translateY(2px) scale(1.05,.94)}45%{transform:translateY(-15px) rotate(-5deg) scale(.98,1.04)}72%{transform:translateY(1px) scale(1.03,.96)}}
 @keyframes fg-pig-glint{0%,61%,76%,100%{opacity:0;transform:scale(.3)}68%{opacity:.9;transform:scale(1.05)}}
 @keyframes fg-pig-float{0%{opacity:0;transform:translateY(5px) scale(.5)}24%{opacity:1}100%{opacity:0;transform:translateY(-39px) scale(1.16)}}
+
+/* Each mood uses one cell of a 3×3 atlas; the income pose is its own sprite. */
+.fg-pig-art{display:block;width:100%;height:100%;background-image:url('./assets/mascot/reactions.webp?v=3');background-size:300% 300%;background-repeat:no-repeat;transform:scale(1.09);transform-origin:center 96%}
+.fg-pig-art[data-pig-pose=saving]{background-position:0 0}
+.fg-pig-art[data-pig-pose=low]{background-position:50% 0}
+.fg-pig-art[data-pig-pose=gym]{background-position:100% 0}
+.fg-pig-art[data-pig-pose=goal]{background-position:50% 50%}
+.fg-pig-art[data-pig-pose=habit]{background-position:100% 50%}
+.fg-pig-art[data-pig-pose=task]{background-position:0 100%}
+.fg-pig-art[data-pig-pose=menu]{background-position:50% 100%}
+.fg-pig-art[data-pig-pose=rest]{background-position:100% 100%}
+.fg-pig-art[data-pig-pose=income]{background-image:url('./assets/mascot/pig.webp?v=1');background-size:100% 100%;transform:none}
+.fg-scene-effect{position:absolute;z-index:3;top:69%;left:44%;font-size:clamp(15px,4.7vw,22px);font-weight:900;color:#f4bd40;text-shadow:0 1px 3px #772f51aa;opacity:0;pointer-events:none}
+[data-pet-scene=saving] .fg-pig-motion,[data-pet-scene=saving] .fg-pet-cue-art{animation:fg-bank-shake 1.65s ease-in-out infinite}
+[data-pet-scene=gym] .fg-pig-motion,[data-pet-scene=gym] .fg-pet-cue-art{animation:fg-reps 1.8s ease-in-out infinite}
+[data-pet-scene=goal] .fg-pig-motion,[data-pet-scene=goal] .fg-pet-cue-art{animation:fg-hurray 1.85s ease-in-out infinite}
+[data-pet-scene=habit] .fg-pig-motion,[data-pet-scene=task] .fg-pig-motion{animation:fg-stamp 2.8s ease-out infinite}
+[data-pet-scene=menu] .fg-pig-motion{animation:fg-sip 3.2s ease-in-out infinite}
+[data-pet-scene=rest] .fg-pig-motion{animation:fg-sip 4.2s ease-in-out infinite}
+[data-pet-scene=low] .fg-pig-motion{animation:fg-sigh 4.2s ease-in-out infinite!important}
+[data-pet-scene=low] .fg-pig-greet .fg-pig-motion{animation:fg-pig-hop .68s ease-out 1!important}
+.fg-pig-greet .fg-pig-motion{animation:fg-pig-hop .68s ease-out 1!important}
+[data-pet-scene]:not([data-pet-scene=income]) .fg-pig-glint{animation:none}
+[data-pet-scene=saving] .fg-scene-effect,[data-pet-scene=goal] .fg-scene-effect{animation:fg-scene-pop 1.65s ease-out infinite}
+[data-pet-scene=habit] .fg-scene-effect{animation:fg-scene-pop 2.8s ease-out infinite}
+[data-pet-scene=menu] .fg-scene-effect,[data-pet-scene=rest] .fg-scene-effect{top:68%;left:56%;color:#fff4fb;animation:fg-steam 3s ease-out infinite}
+[data-pet-scene=low] .fg-scene-effect{left:60%;top:60%;color:#4d4759;animation:fg-steam 4.2s ease-out infinite}
+.fg-pet-cue{pointer-events:none;position:fixed;z-index:205;bottom:calc(165px + var(--safe-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:7px;min-height:54px;width:max-content;max-width:calc(100% - 32px);padding:4px 12px 4px 5px;border:1px solid #d5bdc8;border-radius:20px;background:#fff2f7;color:#492036;font-size:13px;font-weight:650;box-shadow:0 7px 20px #3d18352b;animation:fg-cue-in .24s ease-out}
+.fg-pet-cue[hidden]{display:none}
+.fg-pet-cue-art{width:53px;height:53px;flex-shrink:0;animation:fg-hurray 2s ease-in-out infinite}
+@keyframes fg-bank-shake{0%,30%,100%{transform:none}9%,21%{transform:translateX(-3px) rotate(-5deg)}15%,26%{transform:translateX(3px) rotate(5deg)}}
+@keyframes fg-reps{0%,45%,100%{transform:none}23%,68%{transform:translateY(-8px) scale(1.025,.99)}85%{transform:translateY(1px)}}
+@keyframes fg-stamp{0%,50%,100%{transform:none}24%{transform:translateY(-4px) rotate(-4deg)}34%{transform:translateY(2px) scale(1.045,.95)}}
+@keyframes fg-hurray{0%,50%,100%{transform:none}20%{transform:translateY(-12px) rotate(-5deg)}37%{transform:translateY(-6px) rotate(4deg)}}
+@keyframes fg-sip{0%,100%{transform:none}50%{transform:rotate(-2.2deg) translateY(-2px)}}
+@keyframes fg-sigh{0%,100%{transform:rotate(3deg) translateY(2px) scale(1.02,.98)}46%{transform:rotate(6deg) translateY(4px) scale(1.015,.97)}}
+@keyframes fg-scene-pop{0%,100%{opacity:0;transform:translate(0,4px) scale(.5)}20%{opacity:1}55%{opacity:0;transform:translate(18px,-49px) rotate(30deg)}}
+@keyframes fg-steam{0%,100%{opacity:0;transform:translateY(7px)}20%{opacity:.9}64%{opacity:0;transform:translate(9px,-32px) scale(1.25)}}
+@keyframes fg-cue-in{from{opacity:0;transform:translate(-50%,7px)}to{opacity:1;transform:translate(-50%,0)}}
+@media(prefers-reduced-motion:reduce){.fg-hero[data-pet-scene] .fg-pig-motion,.fg-hero[data-pet-scene] .fg-pig-greet .fg-pig-motion{animation:none!important}}

@@ -15,12 +15,13 @@ import {
 import { NUTRITION_MEALS, createNutrition, nutritionWeekKey, nutritionDate, createNutritionWeek, nutritionEntries, nutritionRecipeTotals, nutritionDayTotals, nutritionBatches, nutritionShopping, validateNutrition, nutritionDayStatus, nutritionRecommendations, nutritionActiveMinutes, nutritionRecipePreference, nutritionSetPreference, nutritionFindRecipes, nutritionPlanMeals, nutritionSubstituteRecipe, NUTRITION_PREP_BASES, nutritionPrepOptions, nutritionBuildPrepPlan, nutritionSharedPrep } from './nutrition.js';
 import { ensureNutritionStarters } from './nutrition-starters.js';
 import { loadState, saveState, clearState } from './storage.js';
+import { mascotSavedReaction, mascotDayScene } from './mascot.js';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.8.3';
+const APP_BUILD='1.8.4';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -282,6 +283,7 @@ function refreshCurrentPeriodSelection(){
 async function refreshCurrentPeriod(){
   const changed=refreshCurrentPeriodSelection();
   if(syncAllAutoClosedWeeks())await commit(true,{undoable:false});else if(changed)renderAll();
+  if(activeScreen==='dashboard')refreshGardenPetDay();
   if(activeScreen==='home'&&lifeSection==='home')await maybeAskCarryover();
 }
 
@@ -645,13 +647,21 @@ function sharedSectionIconHtml(id,size=22){
   return item?navItemIconHtml(item,size):icon(id,size);
 }
 
-async function commit(render=true,{undoable=true}={}){
+async function commit(render=true,{undoable=true,petReaction=undoable}={}){
   const snapshot=cloneState(state);
   const pending=saveQueue.then(async()=>{
     await saveState(snapshot);
-    if(undoable&&committedState)undoState=cloneState(committedState);
+    const previous=committedState;
+    if(undoable&&previous)undoState=cloneState(previous);
     committedState=snapshot;
     if(render)renderAll();
+    // Feedback is cosmetic and must never fail or retry a successful save.
+    if(petReaction&&typeof document!=='undefined'){
+      try{
+        const cue=$('#petCue');
+        if(cue?.replaceChildren){const scene=mascotSavedReaction(previous,snapshot,todayISO());if(scene)playGardenPet(scene);}
+      }catch{}
+    }
   });
   saveQueue=pending.catch(()=>{});
   try{await pending;}catch(error){toast('Не удалось сохранить изменения. Скачай резервную копию в настройках.');throw error;}
@@ -679,6 +689,7 @@ function setScreen(id){
   if(id==='month')id='home';
   if(!['life','settings'].includes(id))lifeSection='home';
   activeScreen=id;
+  if(id==='dashboard'&&$('#petCue'))$('#petCue').hidden=true;
   $$('.screen').forEach(el=>el.classList.toggle('active',el.id===id));
   $$('.bottom-nav button').forEach(el=>el.classList.toggle('active',el.dataset.nav===id));
   const overlay=['food','gifts','payments','settings'].includes(id);
@@ -700,6 +711,53 @@ function gardenCompanionState(free,hasActivity=true){
  if(!hasActivity)return {mood:'happy',tag:'Ростик осваивается',title:'Маленькие шаги.\nБольшая забота.',copy:'Здесь начинается ваш маленький сад.\nПервый шаг — настроить финансы.',note:'Всё начинается с одного маленького шага.'};
  return {mood:'happy',tag:'Ростик процветает',title:'Маленькие шаги.\nБольшая забота.',copy:'Деньги на планы учтены.\nРостик довольно поправляет очки.',note:'Сегодня можно просто выдохнуть.'};
 }
+const GARDEN_PET_SCENES=Object.freeze({
+ saving:{tag:'Звенит копилка!',copy:'Ростик радуется новому пополнению.',effect:'●'},
+ income:{tag:'День дохода',copy:'Ростик достал купюры и поправил очки.',effect:'✦'},
+ low:{tag:'Ростику нужна забота',copy:'На все планы пока не хватает денег. Ростик заглянул в копилку.',effect:'…'},
+ gym:{tag:'Ростик тоже в зале',copy:'Два подъёма гантелей. И ещё один!',effect:'✦'},
+ goal:{tag:'Цель накоплений достигнута',copy:'Флажок в копилке и конфетти!',effect:'✦'},
+ habit:{tag:'Плюс звёздочка',copy:'Ростик отметил привычку в ежедневнике.',effect:'★'},
+ task:{tag:'Дело сделано',copy:'Ростик отметил дело стрелочкой в блокноте.',effect:'✓'},
+ menu:{tag:'Меню готово',copy:'Ростик надел фартук и пробует с ложки.',effect:'﹏'},
+ rest:{tag:'Чайная пауза',copy:'Ростик греет копытца о чашку чая.',effect:'﹏'}
+});
+let gardenPetReaction='',gardenPetReactionUntil=0,gardenPetReactionTimer,gardenPetCueTimer,gardenPetLastDay='';
+function gardenPetStatus(period,free){
+ const day=todayISO();
+ gardenPetLastDay=day;
+ const scene=Date.now()<gardenPetReactionUntil&&gardenPetReaction?gardenPetReaction:mascotDayScene(state,period,free,day);
+ const base=gardenCompanionState(free,periodIncome(period)!==0||free!==0||periodSpentTotal(state,period)>0);
+ const info=GARDEN_PET_SCENES[scene];
+ return {...base,scene,mood:scene==='low'?'sleepy':'happy',tag:info.tag,copy:info.copy,title:scene==='low'?'Вернём немного\nпорядка.':'Маленькие шаги.\nБольшая забота.'};
+}
+function refreshGardenPetDay(){
+ const root=$('#gardenHome'),hero=root?.querySelector?.('.fg-hero');
+ if(!hero)return;
+ const period=currentPeriod(),status=gardenPetStatus(period,freeAfterPlans(period));
+ if(hero.dataset.petScene===status.scene)return;
+ hero.dataset.petScene=status.scene;root.dataset.mood=status.mood;
+ hero.querySelector('.fg-pig-art').dataset.pigPose=status.scene;
+ hero.querySelector('.fg-scene-effect').textContent=GARDEN_PET_SCENES[status.scene].effect;
+ hero.querySelector('[data-pet-state]').textContent=status.tag;
+ hero.querySelector('[data-pet-title]').innerHTML=esc(status.title).replaceAll('\n','<br>');
+ hero.querySelector('[data-pet-copy]').textContent=status.copy;
+}
+function playGardenPet(scene){
+ if(!Object.hasOwn(GARDEN_PET_SCENES,scene))return;
+ gardenPetReaction=scene;gardenPetReactionUntil=Date.now()+9500;
+ clearTimeout(gardenPetReactionTimer);
+ gardenPetReactionTimer=setTimeout(()=>{gardenPetReaction='';if(activeScreen==='dashboard')refreshGardenPetDay();},9600);
+ const cue=$('#petCue');
+ clearTimeout(gardenPetCueTimer);
+ if(activeScreen==='dashboard'){cue.hidden=true;refreshGardenPetDay();return;}
+ const art=document.createElement('span'),message=document.createElement('span');
+ art.className='fg-pig-art fg-pet-cue-art';art.dataset.pigPose=scene;art.setAttribute('aria-hidden','true');
+ message.textContent=GARDEN_PET_SCENES[scene].tag;
+ cue.replaceChildren(art,message);cue.dataset.petScene=scene;cue.hidden=false;
+ gardenPetCueTimer=setTimeout(()=>{cue.hidden=true;},3950);
+}
+
 function gardenNutritionPreview(data,today=todayISO()){
  const current=nutritionWeekKey(today),weeks=data?.weeks||{};
  const planned=key=>weeks[key]?.days?.some(day=>[day.breakfast,day.lunch,day.dinner,...(day.extras||[])].some(Boolean));
@@ -727,7 +785,7 @@ function renderGardenShell(){
  const finance=$('#financeSectionNav');finance.hidden=!GARDEN_FINANCE_SCREENS.includes(activeScreen);
  if(!finance.hidden)finance.innerHTML=[['home','Обзор'],['savings','Копилка'],['purchases','Покупки'],['payments','Платежи'],['pet',sectionLabel('pet')],['gifts','Подарки']].map(([id,title])=>`<button type="button" data-finance-screen="${id}" ${activeScreen===id?'aria-current="page"':''}>${esc(title)}</button>`).join('');
  if(activeScreen!=='dashboard')return;
- const period=currentPeriod(),free=freeAfterPlans(period),status=gardenCompanionState(free,periodIncome(period)!==0||free!==0||periodSpentTotal(state,period)>0);
+ const period=currentPeriod(),free=freeAfterPlans(period),status=gardenPetStatus(period,free);
  const nutrition=nutritionData(),menu=gardenNutritionPreview(nutrition),activities=lifeData().activities.filter(a=>a.date===todayISO()),root=$('#gardenHome');
  root.dataset.mood=status.mood;
  const lines=text=>esc(text).replaceAll('\n','<br>');
@@ -735,15 +793,16 @@ function renderGardenShell(){
 }
 
 function gardenHeroHtml(status,lines){
- return `<section class="fg-hero" aria-label="Домик финансового питомца">
+ return `<section class="fg-hero" data-pet-scene="${status.scene}" aria-label="Домик финансового питомца">
       <div class="fg-room">
         <div class="fg-window" aria-hidden="true"><span></span></div><div class="fg-light" aria-hidden="true"></div><div class="fg-wall-line" aria-hidden="true"></div>
         <div class="fg-pot" aria-hidden="true"><span></span><i></i><b></b></div><div class="fg-picture" aria-hidden="true">☼</div>
         <div class="fg-floor" aria-hidden="true"></div><div class="fg-rug" aria-hidden="true"></div><div class="fg-shadow" aria-hidden="true"></div>
         <div class="fg-spark fg-spark-one" aria-hidden="true">✦</div><div class="fg-spark fg-spark-two" aria-hidden="true">✧</div><div class="fg-spark fg-spark-three" aria-hidden="true">✦</div>
         <div class="fg-pig-position"><button type="button" class="fg-pig" data-garden-pig aria-label="Погладить Ростика">
-          <span class="fg-pig-motion"><img src="./assets/mascot/pig.webp?v=1" alt="" width="448" height="448" decoding="async">
+          <span class="fg-pig-motion"><span class="fg-pig-art" data-pig-pose="${status.scene}" aria-hidden="true"></span>
           <span class="fg-pig-glint" aria-hidden="true">✧</span></span>
+          <span class="fg-scene-effect" aria-hidden="true">${GARDEN_PET_SCENES[status.scene].effect}</span>
           <span class="fg-pig-heart" aria-hidden="true">♥</span><span class="fg-pig-star" aria-hidden="true">✧</span>
         </button></div>
         <span class="fg-pig-status" role="status" data-pig-reply></span>
@@ -1425,7 +1484,7 @@ function openPeriodEditor(){const p=selectedPeriod(), utility=p.passThroughs?.[0
   p.salary=num(v.salary);p.extraIncome=num(v.extra);p.cashNow=num(v.cash);p.mandatory.housingPlan=num(v.housingPlan);if(num(v.housingPlan)>0)p.housingHidden=false;(p.envelopeAllocations??={}).housing=num(v.housingPlan);p.mandatory.housingSpent=num(v.housingSpent);p.mandatory.reservePlan=num(v.reservePlan);(p.envelopeAllocations??={}).reserve=num(v.reservePlan);p.mandatory.reserveAllocated=num(v.reserveAllocated);p.mandatory.savingsPlanUsd=num(v.savingsUsd);p.mandatory.savingsPlanByn=num(v.savingsByn);p.passThroughs=[{...(p.passThroughs?.[0]||{id:`${p.key}-utilities`,name:'Коммунальные',dueDay:25}),amount:num(v.utilities),paid:v.utilitiesPaid,note:'Аванс приходит и сразу уходит'}];p.note=v.note;
   const operationDate=toISODate(periodStart(p.key,state.settings.salaryDay));
   const incomeTransaction=recordAccountDelta(periodIncome(p)-oldIncome,{type:'income',date:operationDate,periodKey:p.key,note:`Доход · ${periodTitle(p.key)}`,linkedId:`income:${p.key}`});
-  if(incomeTransaction){incomeTransaction.previousSalary=oldSalary;incomeTransaction.previousExtraIncome=oldExtraIncome;incomeTransaction.salaryDelta=roundMoney(p.salary-oldSalary);incomeTransaction.extraIncomeDelta=roundMoney(p.extraIncome-oldExtraIncome);}
+  if(incomeTransaction){incomeTransaction.previousSalary=oldSalary;incomeTransaction.previousExtraIncome=oldExtraIncome;incomeTransaction.salaryDelta=roundMoney(p.salary-oldSalary);incomeTransaction.extraIncomeDelta=roundMoney(p.extraIncome-oldExtraIncome);if(incomeTransaction.extraIncomeDelta&&p.key===accountPeriodKey())incomeTransaction.extraIncomeDate=todayISO();}
   recordAccountDelta(-(num(p.mandatory.housingSpent)-oldHousing),{type:'expense',date:todayISO(),periodKey:p.key,categoryId:'mandatory:housing',note:mandatoryLabel('housing')});
   recordAccountDelta(-(num(p.mandatory.reserveAllocated)-oldReserve),{type:'transfer_out',date:todayISO(),periodKey:p.key,categoryId:'mandatory:reserve',note:mandatoryLabel('reserve')});
   await commit();closeModal();
@@ -1907,7 +1966,7 @@ async function importBackup(file){
     if(!confirm(`Восстановить эту резервную копию?${exportedAt}\n\n${backupSummaryText(summary)}\n\nТекущие данные на этом устройстве будут заменены.`))return;
     await saveQueue;
     state=restored;normalizeState();const iconsCentered=await centerStoredIconImages();if(iconsCentered)await saveState(state);
-    await commit();toast('Данные полностью восстановлены');setScreen('home');
+    await commit(true,{petReaction:false});toast('Данные полностью восстановлены');setScreen('home');
   }catch(error){
     toast(error?.message==='checksum'?'Резервная копия повреждена':error?.message==='newer-version'?'Обнови приложение перед восстановлением':'Не удалось прочитать резервную копию');
   }
@@ -3235,7 +3294,7 @@ function bindNutrition(){
     const imported=JSON.parse(await file.text());if(imported.kind!=='finansi-nutrition'||imported.version!==1||!validateNutrition(imported.nutrition))throw new Error('format');
     const current=nutritionData();if((current.recipes.length||current.products.length)&&!confirm('Заменить данные раздела «Питание» данными из файла?'))return;
     const before=current;lifeData().nutrition=structuredClone(imported.nutrition);
-    try{await commit();}catch(error){lifeData().nutrition=before;renderAll();throw error;}
+    try{await commit(true,{petReaction:false});}catch(error){lifeData().nutrition=before;renderAll();throw error;}
     if($('#modalBackdrop').classList.contains('nutrition-picker-modal'))closeModal();
     const keys=Object.keys(imported.nutrition.weeks);if(!imported.nutrition.weeks[nutritionSelectedWeek]&&keys.length)nutritionSelectedWeek=keys.sort().at(-1);
     renderNutrition();toast('Меню загружено на это устройство');
@@ -3265,7 +3324,7 @@ async function init(){
   if(['nutrition','activity','finance','monthPlanner'].includes(route))openGardenSection(route);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
   window.addEventListener('focus',()=>refreshCurrentPeriod());
-  setInterval(()=>{if(!document.hidden&&periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey)refreshCurrentPeriod();},60000);
+  setInterval(()=>{if(!document.hidden&&(periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey||activeScreen==='dashboard'&&gardenPetLastDay!==todayISO()))refreshCurrentPeriod();},60000);
 }
 function registerServiceWorker(){
   if(!('serviceWorker' in navigator))return;

@@ -4570,11 +4570,87 @@ async function clearState(){
 }
 
 
+const mascotNum=value=>Number(value)||0;
+const mascotCurrentPeriod=(data,day)=>periodKeyForDate(new Date(day+'T12:00:00'),data.settings?.salaryDay||5);
+function mascotIncomeRows(data,today){
+ // Ledger entries keep their existing accounting dates. Where an extra
+ // income date is recorded, display only that portion on its actual day.
+ return (data.account?.transactions||[]).filter(t=>t.type==='income').flatMap(t=>{
+   if(!t.extraIncomeDate||!mascotNum(t.extraIncomeDelta))return t.date===today?[t]:[];
+   return [
+     ...(t.date===today?[{deltaByn:mascotNum(t.deltaByn)-mascotNum(t.extraIncomeDelta)}]:[]),
+     ...(t.extraIncomeDate===today?[{deltaByn:mascotNum(t.extraIncomeDelta)}]:[])
+   ];
+ });
+}
+const mascotNetIncome=rows=>rows.reduce((sum,row)=>sum+mascotNum(row.deltaByn),0);
+function mascotFree(data,key){
+ const period=data.periods?.[key];
+ return period?liveFreeBalance(data,period):0;
+}
+function mascotSavingsGoalCrossed(before,after,key){
+ const newSafety=mascotNum(after.safety?.amountUsd),oldSafety=mascotNum(before.safety?.amountUsd),goal=mascotNum(after.safety?.goalUsd);
+ if(goal>0&&oldSafety<goal&&newSafety>=goal&&newSafety>oldSafety)return true;
+ const budget=after.periods?.[key]?.mandatory;
+ return [[budget?.savingsPlanUsd,periodSavingsDepositedUsd],[budget?.savingsPlanByn,periodSavingsDepositedByn]].some(([target,progress])=>{
+   const limit=mascotNum(target);
+   return limit>0&&progress(before,key)<limit&&progress(after,key)>=limit;
+ });
+}
+function mascotMenuProgress(week){
+ const start=Number.isInteger(week?.planning?.startDay)?week.planning.startDay:0;
+ const count=Number.isInteger(week?.planning?.days)?week.planning.days:7;
+ const dishes=(week?.days||[]).map(d=>[d.breakfast,d.lunch,d.dinner,...(d.extras||[])].filter(x=>x?.recipeId).map(x=>x.recipeId));
+ const window=dishes.slice(start,start+count);
+ return {ready:count>0&&window.length===count&&window.every(day=>day.length>0),dishes};
+}
+function mascotDoneTasks(life={}){
+ return [...(life.plans||[]),...Object.values(life.monthPlanner||{}).flatMap(page=>(page.lists||[]).flatMap(list=>list.items||[]))].filter(task=>task.done).map(task=>task.id);
+}
+function mascotHabitMarks(life={}){
+ return Object.entries(life.monthPlanner||{}).flatMap(([month,page])=>(page.habits||[]).flatMap((habit,i)=>(habit.days||[]).map(day=>month+':'+i+':'+day)));
+}
+function mascotSavedReaction(before,after,today){
+ if(!before||!after)return '';
+ const prior=before.life||{},next=after.life||{},key=mascotCurrentPeriod(after,today);
+ const hadSavings=new Set((before.savings||[]).map(row=>row.id));
+ const saved=(after.savings||[]).some(row=>!hadSavings.has(row.id)&&row.type==='deposit'&&!row.exchangeId&&(mascotNum(row.amountUsd)>0||mascotNum(row.amountByn)>0))
+   ||mascotNum(after.safety?.amountUsd)>mascotNum(before.safety?.amountUsd);
+ if(saved&&mascotSavingsGoalCrossed(before,after,key))return 'goal';
+ if(saved)return 'saving';
+ const priorGym=new Set((prior.activities||[]).filter(row=>row.kind==='gym').map(row=>row.id+':'+row.date));
+ if((next.activities||[]).some(row=>row.kind==='gym'&&row.date<=today&&!priorGym.has(row.id+':'+row.date)))return 'gym';
+ if(mascotNetIncome(mascotIncomeRows(after,today))>Math.max(0,mascotNetIncome(mascotIncomeRows(before,today))))return 'income';
+ const priorMarks=new Set(mascotHabitMarks(prior));
+ if(mascotHabitMarks(next).some(value=>!priorMarks.has(value)))return 'habit';
+ const priorDone=new Set(mascotDoneTasks(prior));
+ if(mascotDoneTasks(next).some(value=>!priorDone.has(value)))return 'task';
+ const oldWeeks=prior.nutrition?.weeks||{};
+ for(const [weekKey,week] of Object.entries(next.nutrition?.weeks||{})){
+   if(nutritionDate(weekKey,6)<today)continue;
+   const now=mascotMenuProgress(week);
+   if(!now.ready)continue;
+   const previous=mascotMenuProgress(oldWeeks[weekKey]);
+   if(!previous.ready&&JSON.stringify(previous.dishes)!==JSON.stringify(now.dishes))return 'menu';
+ }
+ if(mascotFree(after,key)<0&&mascotFree(before,key)>=0)return 'low';
+ return '';
+}
+function mascotDayScene(data,period,free,today){
+ const rows=mascotIncomeRows(data,today);
+ const salaryDay=period?.key&&mascotNum(period.salary)>0&&toISODate(periodStart(period.key,data.settings?.salaryDay||5))===today;
+ if(rows.length?mascotNetIncome(rows)>0:salaryDay)return 'income';
+ if(free<0)return 'low';
+ if((data.life?.activities||[]).some(row=>row.kind==='gym'&&row.date===today))return 'gym';
+ return 'rest';
+}
+
+
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.8.3';
+const APP_BUILD='1.8.4';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -4836,6 +4912,7 @@ function refreshCurrentPeriodSelection(){
 async function refreshCurrentPeriod(){
   const changed=refreshCurrentPeriodSelection();
   if(syncAllAutoClosedWeeks())await commit(true,{undoable:false});else if(changed)renderAll();
+  if(activeScreen==='dashboard')refreshGardenPetDay();
   if(activeScreen==='home'&&lifeSection==='home')await maybeAskCarryover();
 }
 
@@ -5199,13 +5276,21 @@ function sharedSectionIconHtml(id,size=22){
   return item?navItemIconHtml(item,size):icon(id,size);
 }
 
-async function commit(render=true,{undoable=true}={}){
+async function commit(render=true,{undoable=true,petReaction=undoable}={}){
   const snapshot=cloneState(state);
   const pending=saveQueue.then(async()=>{
     await saveState(snapshot);
-    if(undoable&&committedState)undoState=cloneState(committedState);
+    const previous=committedState;
+    if(undoable&&previous)undoState=cloneState(previous);
     committedState=snapshot;
     if(render)renderAll();
+    // Feedback is cosmetic and must never fail or retry a successful save.
+    if(petReaction&&typeof document!=='undefined'){
+      try{
+        const cue=$('#petCue');
+        if(cue?.replaceChildren){const scene=mascotSavedReaction(previous,snapshot,todayISO());if(scene)playGardenPet(scene);}
+      }catch{}
+    }
   });
   saveQueue=pending.catch(()=>{});
   try{await pending;}catch(error){toast('Не удалось сохранить изменения. Скачай резервную копию в настройках.');throw error;}
@@ -5233,6 +5318,7 @@ function setScreen(id){
   if(id==='month')id='home';
   if(!['life','settings'].includes(id))lifeSection='home';
   activeScreen=id;
+  if(id==='dashboard'&&$('#petCue'))$('#petCue').hidden=true;
   $$('.screen').forEach(el=>el.classList.toggle('active',el.id===id));
   $$('.bottom-nav button').forEach(el=>el.classList.toggle('active',el.dataset.nav===id));
   const overlay=['food','gifts','payments','settings'].includes(id);
@@ -5254,6 +5340,53 @@ function gardenCompanionState(free,hasActivity=true){
  if(!hasActivity)return {mood:'happy',tag:'Ростик осваивается',title:'Маленькие шаги.\nБольшая забота.',copy:'Здесь начинается ваш маленький сад.\nПервый шаг — настроить финансы.',note:'Всё начинается с одного маленького шага.'};
  return {mood:'happy',tag:'Ростик процветает',title:'Маленькие шаги.\nБольшая забота.',copy:'Деньги на планы учтены.\nРостик довольно поправляет очки.',note:'Сегодня можно просто выдохнуть.'};
 }
+const GARDEN_PET_SCENES=Object.freeze({
+ saving:{tag:'Звенит копилка!',copy:'Ростик радуется новому пополнению.',effect:'●'},
+ income:{tag:'День дохода',copy:'Ростик достал купюры и поправил очки.',effect:'✦'},
+ low:{tag:'Ростику нужна забота',copy:'На все планы пока не хватает денег. Ростик заглянул в копилку.',effect:'…'},
+ gym:{tag:'Ростик тоже в зале',copy:'Два подъёма гантелей. И ещё один!',effect:'✦'},
+ goal:{tag:'Цель накоплений достигнута',copy:'Флажок в копилке и конфетти!',effect:'✦'},
+ habit:{tag:'Плюс звёздочка',copy:'Ростик отметил привычку в ежедневнике.',effect:'★'},
+ task:{tag:'Дело сделано',copy:'Ростик отметил дело стрелочкой в блокноте.',effect:'✓'},
+ menu:{tag:'Меню готово',copy:'Ростик надел фартук и пробует с ложки.',effect:'﹏'},
+ rest:{tag:'Чайная пауза',copy:'Ростик греет копытца о чашку чая.',effect:'﹏'}
+});
+let gardenPetReaction='',gardenPetReactionUntil=0,gardenPetReactionTimer,gardenPetCueTimer,gardenPetLastDay='';
+function gardenPetStatus(period,free){
+ const day=todayISO();
+ gardenPetLastDay=day;
+ const scene=Date.now()<gardenPetReactionUntil&&gardenPetReaction?gardenPetReaction:mascotDayScene(state,period,free,day);
+ const base=gardenCompanionState(free,periodIncome(period)!==0||free!==0||periodSpentTotal(state,period)>0);
+ const info=GARDEN_PET_SCENES[scene];
+ return {...base,scene,mood:scene==='low'?'sleepy':'happy',tag:info.tag,copy:info.copy,title:scene==='low'?'Вернём немного\nпорядка.':'Маленькие шаги.\nБольшая забота.'};
+}
+function refreshGardenPetDay(){
+ const root=$('#gardenHome'),hero=root?.querySelector?.('.fg-hero');
+ if(!hero)return;
+ const period=currentPeriod(),status=gardenPetStatus(period,freeAfterPlans(period));
+ if(hero.dataset.petScene===status.scene)return;
+ hero.dataset.petScene=status.scene;root.dataset.mood=status.mood;
+ hero.querySelector('.fg-pig-art').dataset.pigPose=status.scene;
+ hero.querySelector('.fg-scene-effect').textContent=GARDEN_PET_SCENES[status.scene].effect;
+ hero.querySelector('[data-pet-state]').textContent=status.tag;
+ hero.querySelector('[data-pet-title]').innerHTML=esc(status.title).replaceAll('\n','<br>');
+ hero.querySelector('[data-pet-copy]').textContent=status.copy;
+}
+function playGardenPet(scene){
+ if(!Object.hasOwn(GARDEN_PET_SCENES,scene))return;
+ gardenPetReaction=scene;gardenPetReactionUntil=Date.now()+9500;
+ clearTimeout(gardenPetReactionTimer);
+ gardenPetReactionTimer=setTimeout(()=>{gardenPetReaction='';if(activeScreen==='dashboard')refreshGardenPetDay();},9600);
+ const cue=$('#petCue');
+ clearTimeout(gardenPetCueTimer);
+ if(activeScreen==='dashboard'){cue.hidden=true;refreshGardenPetDay();return;}
+ const art=document.createElement('span'),message=document.createElement('span');
+ art.className='fg-pig-art fg-pet-cue-art';art.dataset.pigPose=scene;art.setAttribute('aria-hidden','true');
+ message.textContent=GARDEN_PET_SCENES[scene].tag;
+ cue.replaceChildren(art,message);cue.dataset.petScene=scene;cue.hidden=false;
+ gardenPetCueTimer=setTimeout(()=>{cue.hidden=true;},3950);
+}
+
 function gardenNutritionPreview(data,today=todayISO()){
  const current=nutritionWeekKey(today),weeks=data?.weeks||{};
  const planned=key=>weeks[key]?.days?.some(day=>[day.breakfast,day.lunch,day.dinner,...(day.extras||[])].some(Boolean));
@@ -5281,7 +5414,7 @@ function renderGardenShell(){
  const finance=$('#financeSectionNav');finance.hidden=!GARDEN_FINANCE_SCREENS.includes(activeScreen);
  if(!finance.hidden)finance.innerHTML=[['home','Обзор'],['savings','Копилка'],['purchases','Покупки'],['payments','Платежи'],['pet',sectionLabel('pet')],['gifts','Подарки']].map(([id,title])=>`<button type="button" data-finance-screen="${id}" ${activeScreen===id?'aria-current="page"':''}>${esc(title)}</button>`).join('');
  if(activeScreen!=='dashboard')return;
- const period=currentPeriod(),free=freeAfterPlans(period),status=gardenCompanionState(free,periodIncome(period)!==0||free!==0||periodSpentTotal(state,period)>0);
+ const period=currentPeriod(),free=freeAfterPlans(period),status=gardenPetStatus(period,free);
  const nutrition=nutritionData(),menu=gardenNutritionPreview(nutrition),activities=lifeData().activities.filter(a=>a.date===todayISO()),root=$('#gardenHome');
  root.dataset.mood=status.mood;
  const lines=text=>esc(text).replaceAll('\n','<br>');
@@ -5289,15 +5422,16 @@ function renderGardenShell(){
 }
 
 function gardenHeroHtml(status,lines){
- return `<section class="fg-hero" aria-label="Домик финансового питомца">
+ return `<section class="fg-hero" data-pet-scene="${status.scene}" aria-label="Домик финансового питомца">
       <div class="fg-room">
         <div class="fg-window" aria-hidden="true"><span></span></div><div class="fg-light" aria-hidden="true"></div><div class="fg-wall-line" aria-hidden="true"></div>
         <div class="fg-pot" aria-hidden="true"><span></span><i></i><b></b></div><div class="fg-picture" aria-hidden="true">☼</div>
         <div class="fg-floor" aria-hidden="true"></div><div class="fg-rug" aria-hidden="true"></div><div class="fg-shadow" aria-hidden="true"></div>
         <div class="fg-spark fg-spark-one" aria-hidden="true">✦</div><div class="fg-spark fg-spark-two" aria-hidden="true">✧</div><div class="fg-spark fg-spark-three" aria-hidden="true">✦</div>
         <div class="fg-pig-position"><button type="button" class="fg-pig" data-garden-pig aria-label="Погладить Ростика">
-          <span class="fg-pig-motion"><img src="./assets/mascot/pig.webp?v=1" alt="" width="448" height="448" decoding="async">
+          <span class="fg-pig-motion"><span class="fg-pig-art" data-pig-pose="${status.scene}" aria-hidden="true"></span>
           <span class="fg-pig-glint" aria-hidden="true">✧</span></span>
+          <span class="fg-scene-effect" aria-hidden="true">${GARDEN_PET_SCENES[status.scene].effect}</span>
           <span class="fg-pig-heart" aria-hidden="true">♥</span><span class="fg-pig-star" aria-hidden="true">✧</span>
         </button></div>
         <span class="fg-pig-status" role="status" data-pig-reply></span>
@@ -5979,7 +6113,7 @@ function openPeriodEditor(){const p=selectedPeriod(), utility=p.passThroughs?.[0
   p.salary=num(v.salary);p.extraIncome=num(v.extra);p.cashNow=num(v.cash);p.mandatory.housingPlan=num(v.housingPlan);if(num(v.housingPlan)>0)p.housingHidden=false;(p.envelopeAllocations??={}).housing=num(v.housingPlan);p.mandatory.housingSpent=num(v.housingSpent);p.mandatory.reservePlan=num(v.reservePlan);(p.envelopeAllocations??={}).reserve=num(v.reservePlan);p.mandatory.reserveAllocated=num(v.reserveAllocated);p.mandatory.savingsPlanUsd=num(v.savingsUsd);p.mandatory.savingsPlanByn=num(v.savingsByn);p.passThroughs=[{...(p.passThroughs?.[0]||{id:`${p.key}-utilities`,name:'Коммунальные',dueDay:25}),amount:num(v.utilities),paid:v.utilitiesPaid,note:'Аванс приходит и сразу уходит'}];p.note=v.note;
   const operationDate=toISODate(periodStart(p.key,state.settings.salaryDay));
   const incomeTransaction=recordAccountDelta(periodIncome(p)-oldIncome,{type:'income',date:operationDate,periodKey:p.key,note:`Доход · ${periodTitle(p.key)}`,linkedId:`income:${p.key}`});
-  if(incomeTransaction){incomeTransaction.previousSalary=oldSalary;incomeTransaction.previousExtraIncome=oldExtraIncome;incomeTransaction.salaryDelta=roundMoney(p.salary-oldSalary);incomeTransaction.extraIncomeDelta=roundMoney(p.extraIncome-oldExtraIncome);}
+  if(incomeTransaction){incomeTransaction.previousSalary=oldSalary;incomeTransaction.previousExtraIncome=oldExtraIncome;incomeTransaction.salaryDelta=roundMoney(p.salary-oldSalary);incomeTransaction.extraIncomeDelta=roundMoney(p.extraIncome-oldExtraIncome);if(incomeTransaction.extraIncomeDelta&&p.key===accountPeriodKey())incomeTransaction.extraIncomeDate=todayISO();}
   recordAccountDelta(-(num(p.mandatory.housingSpent)-oldHousing),{type:'expense',date:todayISO(),periodKey:p.key,categoryId:'mandatory:housing',note:mandatoryLabel('housing')});
   recordAccountDelta(-(num(p.mandatory.reserveAllocated)-oldReserve),{type:'transfer_out',date:todayISO(),periodKey:p.key,categoryId:'mandatory:reserve',note:mandatoryLabel('reserve')});
   await commit();closeModal();
@@ -6461,7 +6595,7 @@ async function importBackup(file){
     if(!confirm(`Восстановить эту резервную копию?${exportedAt}\n\n${backupSummaryText(summary)}\n\nТекущие данные на этом устройстве будут заменены.`))return;
     await saveQueue;
     state=restored;normalizeState();const iconsCentered=await centerStoredIconImages();if(iconsCentered)await saveState(state);
-    await commit();toast('Данные полностью восстановлены');setScreen('home');
+    await commit(true,{petReaction:false});toast('Данные полностью восстановлены');setScreen('home');
   }catch(error){
     toast(error?.message==='checksum'?'Резервная копия повреждена':error?.message==='newer-version'?'Обнови приложение перед восстановлением':'Не удалось прочитать резервную копию');
   }
@@ -7789,7 +7923,7 @@ function bindNutrition(){
     const imported=JSON.parse(await file.text());if(imported.kind!=='finansi-nutrition'||imported.version!==1||!validateNutrition(imported.nutrition))throw new Error('format');
     const current=nutritionData();if((current.recipes.length||current.products.length)&&!confirm('Заменить данные раздела «Питание» данными из файла?'))return;
     const before=current;lifeData().nutrition=structuredClone(imported.nutrition);
-    try{await commit();}catch(error){lifeData().nutrition=before;renderAll();throw error;}
+    try{await commit(true,{petReaction:false});}catch(error){lifeData().nutrition=before;renderAll();throw error;}
     if($('#modalBackdrop').classList.contains('nutrition-picker-modal'))closeModal();
     const keys=Object.keys(imported.nutrition.weeks);if(!imported.nutrition.weeks[nutritionSelectedWeek]&&keys.length)nutritionSelectedWeek=keys.sort().at(-1);
     renderNutrition();toast('Меню загружено на это устройство');
@@ -7819,7 +7953,7 @@ async function init(){
   if(['nutrition','activity','finance','monthPlanner'].includes(route))openGardenSection(route);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
   window.addEventListener('focus',()=>refreshCurrentPeriod());
-  setInterval(()=>{if(!document.hidden&&periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey)refreshCurrentPeriod();},60000);
+  setInterval(()=>{if(!document.hidden&&(periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey||activeScreen==='dashboard'&&gardenPetLastDay!==todayISO()))refreshCurrentPeriod();},60000);
 }
 function registerServiceWorker(){
   if(!('serviceWorker' in navigator))return;

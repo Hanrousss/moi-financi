@@ -75,3 +75,9 @@ export function mascotDayScene(data,period,free,today){
  if((data.life?.activities||[]).some(row=>row.kind==='gym'&&row.date===today))return 'gym';
  return 'rest';
 }
+
+// Rotate in three-day blocks based on the user's local calendar date.
+export function mascotRoomForDay(day){
+ const ordinal=(Date.parse(day+'T00:00:00Z')-Date.UTC(2026,11,8))/86400000;
+ return Number.isFinite(ordinal)&&Math.abs(Math.floor(ordinal/3)%2)===1?'garden':'morning';
+}

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seedState, ensurePeriod } from '../model.js';
 import { createNutritionWeek } from '../nutrition.js';
-import { mascotSavedReaction, mascotDayScene } from '../mascot.js';
+import { mascotSavedReaction, mascotDayScene, mascotRoomForDay } from '../mascot.js';
 
 const day='2026-12-08',key='2026-12';
 function pair(){const before=seedState(new Date(day+'T12:00:00'));ensurePeriod(before,key);before.life={};return [before,structuredClone(before)];}
@@ -63,4 +63,14 @@ test('paying in full or closing a payment envelope does not trigger a payment re
  assert.equal(mascotSavedReaction(before,after,day),'');
  after.periods[key].spentEnvelopeIds=['mandatory:payment'];
  assert.equal(mascotSavedReaction(before,after,day),'');
+});
+
+test('room alternates in stable calendar blocks, including across month and year boundaries',()=>{
+ const samples={
+  '2026-12-07':'garden','2026-12-08':'morning','2026-12-09':'morning','2026-12-10':'morning',
+  '2026-12-11':'garden','2026-12-12':'garden','2026-12-13':'garden','2026-12-14':'morning',
+  '2026-12-31':'garden','2027-01-01':'morning','2027-01-02':'morning','2027-01-04':'garden'
+ };
+ for(const [date,room] of Object.entries(samples))assert.equal(mascotRoomForDay(date),room,date);
+ assert.equal(mascotRoomForDay('not-a-date'),'morning');
 });

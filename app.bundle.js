@@ -4645,12 +4645,18 @@ function mascotDayScene(data,period,free,today){
  return 'rest';
 }
 
+// Rotate in three-day blocks based on the user's local calendar date.
+function mascotRoomForDay(day){
+ const ordinal=(Date.parse(day+'T00:00:00Z')-Date.UTC(2026,11,8))/86400000;
+ return Number.isFinite(ordinal)&&Math.abs(Math.floor(ordinal/3)%2)===1?'garden':'morning';
+}
+
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.8.5';
+const APP_BUILD='1.8.6';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -5336,20 +5342,20 @@ const GARDEN_SECTIONS=[{id:'dashboard',title:'Главная',icon:'home'},{id:'
 const GARDEN_FINANCE_SCREENS=['home','food','savings','payments','purchases','pet','gifts'];
 function gardenLineIcon(name,size=20){return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name]||iconPaths.wallet}</svg>`;}
 function gardenCompanionState(free,hasActivity=true){
- if(free<0)return {mood:'sleepy',tag:'Ростику нужна забота',title:'Вернём немного\nпорядка.',copy:'На все планы пока не хватает денег.\nРостик ждёт немного внимания.',note:'Можно начать с проверки планов месяца.'};
- if(!hasActivity)return {mood:'happy',tag:'Ростик осваивается',title:'Маленькие шаги.\nБольшая забота.',copy:'Здесь начинается ваш маленький сад.\nПервый шаг — настроить финансы.',note:'Всё начинается с одного маленького шага.'};
- return {mood:'happy',tag:'Ростик процветает',title:'Маленькие шаги.\nБольшая забота.',copy:'Деньги на планы учтены.\nРостик довольно поправляет очки.',note:'Сегодня можно просто выдохнуть.'};
+ if(free<0)return {mood:'sleepy',tag:'Копилочке нужна забота',title:'Вернём немного\nпорядка.',copy:'На все планы пока не хватает денег.\nКопилочка ждёт немного внимания.',note:'Можно начать с проверки планов месяца.'};
+ if(!hasActivity)return {mood:'happy',tag:'Копилочка осваивается',title:'Маленькие шаги.\nБольшая забота.',copy:'Здесь начинается ваш маленький сад.\nПервый шаг — настроить финансы.',note:'Всё начинается с одного маленького шага.'};
+ return {mood:'happy',tag:'Копилочка процветает',title:'Маленькие шаги.\nБольшая забота.',copy:'Деньги на планы учтены.\nКопилочка довольно поправляет очки.',note:'Сегодня можно просто выдохнуть.'};
 }
 const GARDEN_PET_SCENES=Object.freeze({
- saving:{tag:'Звенит копилка!',copy:'Ростик радуется новому пополнению.',effect:'●'},
- income:{tag:'День дохода',copy:'Ростик достал купюры и поправил очки.',effect:'✦'},
- low:{tag:'Ростику нужна забота',copy:'На все планы пока не хватает денег. Ростик заглянул в копилку.',effect:'…'},
- gym:{tag:'Ростик тоже в зале',copy:'Два подъёма гантелей. И ещё один!',effect:'✦'},
+ saving:{tag:'Звенит копилка!',copy:'Копилочка радуется новому пополнению.',effect:'●'},
+ income:{tag:'День дохода',copy:'Копилочка достала купюры.',effect:'✦'},
+ low:{tag:'Копилочке нужна забота',copy:'На все планы пока не хватает денег. Копилочка заглянула в копилку.',effect:'…'},
+ gym:{tag:'Копилочка тоже в зале',copy:'Два подъёма гантелей. И ещё один!',effect:'✦'},
  goal:{tag:'Цель накоплений достигнута',copy:'Флажок в копилке и конфетти!',effect:'✦'},
- habit:{tag:'Плюс звёздочка',copy:'Ростик отметил привычку в ежедневнике.',effect:'★'},
- task:{tag:'Дело сделано',copy:'Ростик отметил дело стрелочкой в блокноте.',effect:'✓'},
- menu:{tag:'Меню готово',copy:'Ростик надел фартук и пробует с ложки.',effect:'﹏'},
- rest:{tag:'Чайная пауза',copy:'Ростик греет копытца о чашку чая.',effect:'﹏'}
+ habit:{tag:'Плюс звёздочка',copy:'Копилочка отметила привычку в ежедневнике.',effect:'★'},
+ task:{tag:'Дело сделано',copy:'Копилочка отметила дело стрелочкой в блокноте.',effect:'✓'},
+ menu:{tag:'Меню готово',copy:'Копилочка надела фартук и пробует с ложки.',effect:'﹏'},
+ rest:{tag:'Чайная пауза',copy:'Копилочка греет копытца о чашку чая.',effect:'﹏'}
 });
 let gardenPetReaction='',gardenPetReactionUntil=0,gardenPetReactionTimer,gardenPetCueTimer,gardenPetLastDay='',gardenPetPreviewScene='';
 function gardenPetStatus(period,free){
@@ -5364,6 +5370,7 @@ function refreshGardenPetDay(){
  const root=$('#gardenHome'),hero=root?.querySelector?.('.fg-hero');
  if(!hero)return;
  const period=currentPeriod(),status=gardenPetStatus(period,freeAfterPlans(period));
+ root.dataset.room=mascotRoomForDay(gardenPetLastDay);
  if(hero.dataset.petScene===status.scene)return;
  hero.dataset.petScene=status.scene;root.dataset.mood=status.mood;
  hero.querySelector('.fg-pig-art').dataset.pigPose=status.scene;
@@ -5414,7 +5421,7 @@ function renderGardenShell(){
  if(activeScreen!=='dashboard')return;
  const period=currentPeriod(),free=freeAfterPlans(period),status=gardenPetStatus(period,free);
  const nutrition=nutritionData(),menu=gardenNutritionPreview(nutrition),activities=lifeData().activities.filter(a=>a.date===todayISO()),root=$('#gardenHome');
- root.dataset.mood=status.mood;
+ root.dataset.mood=status.mood;root.dataset.room=mascotRoomForDay(gardenPetLastDay);
  root.innerHTML=gardenHeroHtml(status)+`<div class="fg-content"><div class="fg-section-heading"><h2>Твой день</h2><span>${esc(new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'}))}</span></div><button type="button" class="fg-finance-widget" data-garden-open="finance"><span class="fg-widget-top"><span>${gardenLineIcon('wallet',16)} Финанси</span>${gardenLineIcon('chevronRight',16)}</span><span class="fg-balance-label">${free<0?'После всех планов не хватает':'Свободно после планов'}</span><strong>${esc(formatByn(free))}</strong><span class="fg-budget-line">${esc(periodTitle(period.key))}<span class="fg-care-chip">${gardenLineIcon(free<0?'info':'check',12)} ${free<0?'Разобрать планы':'Планы учтены'}</span></span></button><button type="button" class="garden-expense" data-expense-picker>${gardenLineIcon('minus',18)} Записать расход</button><div class="fg-widget-grid"><button type="button" class="fg-small-widget" data-garden-open="nutrition"><span class="fg-widget-top">${gardenLineIcon('utensils',17)}${gardenLineIcon('chevronRight',16)}</span><h3>Питание</h3><span>${menu.count?`Меню с ${esc(new Date(menu.key+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long'}))}`:'Меню пока не заполнено'}</span><div class="fg-plates garden-meal-thumbs">${menu.recipes.length?menu.recipes.map(r=>nutritionSketch(r)).join(''):gardenLineIcon('utensils',30)}</div><small>${nutrition.profile.targets.kcal>0?'Цель · '+nutritionNumber(nutrition.profile.targets.kcal)+' ккал':'Подобрать блюда на неделю'}</small></button><button type="button" class="fg-small-widget" data-garden-open="activity"><span class="fg-widget-top">${gardenLineIcon('dumbbell',17)}${gardenLineIcon('chevronRight',16)}</span><h3>Активность</h3><span>${activities.length?'Отметок сегодня: '+activities.length:'Немного движения'}</span><div class="fg-walk">${gardenLineIcon('dumbbell',28)}</div><small>${activities.length?esc(activities.map(a=>a.title).join(', ')):'Отметить активность'}</small></button></div><div class="fg-gentle-note">${gardenLineIcon('heart',13)}<span>${esc(status.note)}</span></div></div>`;
 }
 
@@ -5425,27 +5432,75 @@ function gardenHeroHtml(status){
         <div class="fg-pot" aria-hidden="true"><span></span><i></i><b></b></div><div class="fg-picture" aria-hidden="true">☼</div>
         <div class="fg-floor" aria-hidden="true"></div><div class="fg-rug" aria-hidden="true"></div><div class="fg-shadow" aria-hidden="true"></div>
         <div class="fg-spark fg-spark-one" aria-hidden="true">✦</div><div class="fg-spark fg-spark-two" aria-hidden="true">✧</div><div class="fg-spark fg-spark-three" aria-hidden="true">✦</div>
-        <div class="fg-pig-position"><button type="button" class="fg-pig" data-garden-pig aria-label="Погладить Ростика">
+        <div class="fg-pig-position"><button type="button" class="fg-pig" data-garden-pig aria-label="Погладить Копилочку">
           <span class="fg-pig-motion"><span class="fg-pig-art" data-pig-pose="${status.scene}" aria-hidden="true"></span>
           <span class="fg-pig-glint" aria-hidden="true">✧</span></span>
           <span class="fg-scene-effect" aria-hidden="true">${GARDEN_PET_SCENES[status.scene].effect}</span>
-          <span class="fg-pig-heart" aria-hidden="true">♥</span><span class="fg-pig-star" aria-hidden="true">✧</span>
+          <span class="fg-tap-fx" aria-hidden="true"></span>
         </button></div>
         <span class="fg-pig-status" role="status" data-pig-reply></span>
       </div>
       <span class="fg-pet-sr" role="status" data-pet-state>${esc(status.tag)} ${esc(status.copy)}</span>
     </section>`;
 }
+
 const gardenPigTimers=new WeakMap();
+// Each tuple gives the glyph, origin (%) within the pose, travel (px),
+// and delay. The press layer is separate from the idle art and its loops.
+const GARDEN_TAP_HEARTS=[
+ ['heart','♥',26,48,-46,-46,0],['heart','♥',74,42,43,-35,55],['heart','♥',60,28,21,-40,110]
+];
+const GARDEN_TAP_EFFECTS={
+ rest:GARDEN_TAP_HEARTS,
+ gym:GARDEN_TAP_HEARTS,
+ menu:GARDEN_TAP_HEARTS,
+ saving:[GARDEN_TAP_HEARTS[0],['star','★',72,61,44,-49,55],GARDEN_TAP_HEARTS[2],['star','★',28,67,-36,-15,125]],
+ income:[['dollar','$',34,60,-53,-13,0],['dollar','$',64,60,55,-38,30],
+  ['dollar','$',49,60,-32,-69,50],['dollar','$',40,62,-60,-47,105],['dollar','$',57,65,56,1,118]],
+ low:[['tear','',39,49,0,20,0],['tear','',56,47,1,19,125],
+  ['tear','',39,49,-1,23,330],['tear','',56,47,1,23,445]],
+ goal:[['confetti','',36,32,-50,37,0],['confetti','',78,30,44,52,28],['confetti','',44,22,-33,41,38],
+  ['confetti','',65,24,46,16,75],['confetti','',46,33,-16,48,90],['confetti','',75,28,56,33,125],
+  ['confetti','',49,22,18,53,145],['confetti','',32,34,-35,50,175],['confetti','',60,26,34,40,142]],
+ habit:[['star','★',61,69,55,-45,15],['star','★',63,70,42,-10,75],
+  ['star','★',42,68,-49,-38,80],['star','★',55,67,-29,-57,155]],
+ task:[['formula','x² + y²',25,43,-43,-35,0],['formula','√x',75,39,42,-36,65],
+  ['formula','πr²',57,22,12,-42,110],['formula','∑',23,60,-54,-16,140],
+  ['formula','a + b = c',76,59,45,-8,160]]
+};
 function greetGardenPig(button){
  const home=button.closest('#gardenHome');
+ const scene=button.closest('[data-pet-scene]')?.dataset.petScene||'rest';
  const reply=home?.querySelector('[data-pig-reply]');
- button.classList.remove('fg-pig-greet');
- void button.offsetWidth;
- button.classList.add('fg-pig-greet');
+ const layer=button.querySelector('.fg-tap-fx');
+ if(!layer)return;
+ const fragments=document.createDocumentFragment();
+ const particles=Object.hasOwn(GARDEN_TAP_EFFECTS,scene)?GARDEN_TAP_EFFECTS[scene]:GARDEN_TAP_HEARTS;
+ particles.forEach(([kind,glyph,x,y,dx,dy,delay],i)=>{
+  const particle=document.createElement('span');
+  particle.className='fg-tap-particle';
+  particle.dataset.kind=kind;
+  particle.textContent=glyph;
+  for(const [name,value] of Object.entries({
+   '--x':x+'%','--y':y+'%','--dx':dx+'px','--dy':dy+'px','--lag':delay+'ms',
+   '--turn':(i%2?-1:1)*(kind==='confetti'?135:10)+'deg',
+   '--size':(kind==='formula'?14+(i%3)*2:14+(i%3)*3)+'px'
+  }))particle.style.setProperty(name,value);
+  fragments.append(particle);
+ });
  clearTimeout(gardenPigTimers.get(button));
- gardenPigTimers.set(button,setTimeout(()=>{button.classList.remove('fg-pig-greet');gardenPigTimers.delete(button);},950));
- if(reply)reply.textContent=home.dataset.mood==='sleepy'?'Ростик рад, что ты рядом!':'Хрю! Ростик рад тебя видеть.';
+ layer.replaceChildren(fragments);
+ // For tears keep the sad pose still enough that the drops track the face.
+ // The existing idle animation otherwise runs continuously under the tap effect.
+ button.classList.toggle('fg-pig-cry',scene==='low');
+ button.classList.remove('fg-pig-greet');
+ if(scene==='income'){void button.offsetWidth;button.classList.add('fg-pig-greet');}
+ gardenPigTimers.set(button,setTimeout(()=>{
+  layer.replaceChildren();
+  button.classList.remove('fg-pig-cry','fg-pig-greet');
+  gardenPigTimers.delete(button);
+ },1450));
+ if(reply)reply.textContent=scene==='low'?'Копилочка рада, что ты рядом!':'Хрю! Копилочка рада тебя видеть.';
 }
 
 function statusClass(value){return value<0?'negative':value===0?'neutral':'positive';}

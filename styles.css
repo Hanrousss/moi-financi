@@ -883,24 +883,17 @@ body.garden-interface .app-shell{width:min(100%,520px);margin:0 auto;border:0;bo
 .fg-pig:focus-visible{outline:2px solid var(--fg-ink);outline-offset:3px}
 .fg-pig-motion{position:relative;display:block;width:100%;height:100%;transform-origin:50% 95%;animation:fg-pig-idle 3.8s ease-in-out infinite;filter:drop-shadow(0 7px 5px #34202130)}
 .fg-pig img{display:block;width:100%;height:100%;object-fit:contain;user-select:none;pointer-events:none}
-.fg-pig-glint,.fg-pig-heart,.fg-pig-star{position:absolute;display:block;opacity:0;pointer-events:none}
+.fg-pig-glint{position:absolute;display:block;opacity:0;pointer-events:none}
 .fg-pig-glint{top:29%;right:19%;font-size:clamp(14px,5vw,20px);line-height:1;color:#fff4fc;text-shadow:0 0 6px #fff;animation:fg-pig-glint 6s ease-out infinite}
-.fg-pig-heart{top:25%;left:0;color:#a6346d;font-size:26px;line-height:1}
-.fg-pig-star{top:29%;right:0;color:#9e4a68;font-size:24px;line-height:1}
 .fg-pig-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #gardenHome[data-mood=sleepy] .fg-pig-motion{animation-name:fg-pig-sleepy;animation-duration:5.6s;filter:drop-shadow(0 5px 5px #34202138) saturate(.72)}
 #gardenHome[data-mood=sleepy] .fg-pig-glint{animation:none}
-.fg-pig-greet .fg-pig-motion,#gardenHome[data-mood=sleepy] .fg-pig-greet .fg-pig-motion{animation:fg-pig-hop .68s cubic-bezier(.27,.58,.34,1) 1}
-.fg-pig-greet .fg-pig-heart{animation:fg-pig-float .84s ease-out 1}
-.fg-pig-greet .fg-pig-star{animation:fg-pig-float .86s .07s ease-out 1}
 @keyframes fg-pig-idle{0%,100%{transform:translateY(0) scale(1)}45%{transform:translateY(-3px) scale(1.018,.988) rotate(-1deg)}}
 @keyframes fg-pig-sleepy{0%,100%{transform:translateY(2px) rotate(4deg) scale(1.02,.98)}48%{transform:translateY(0) rotate(2deg) scale(1.005,.995)}}
-@keyframes fg-pig-hop{0%,100%{transform:translateY(0) scale(1)}18%{transform:translateY(2px) scale(1.05,.94)}45%{transform:translateY(-15px) rotate(-5deg) scale(.98,1.04)}72%{transform:translateY(1px) scale(1.03,.96)}}
 @keyframes fg-pig-glint{0%,61%,76%,100%{opacity:0;transform:scale(.3)}68%{opacity:.9;transform:scale(1.05)}}
-@keyframes fg-pig-float{0%{opacity:0;transform:translateY(5px) scale(.5)}24%{opacity:1}100%{opacity:0;transform:translateY(-39px) scale(1.16)}}
 
 /* Each mood uses one cell of a 3×3 atlas; the income pose is its own sprite. */
-.fg-pig-art{display:block;width:100%;height:100%;background-image:url('./assets/mascot/reactions.webp?v=3');background-size:300% 300%;background-repeat:no-repeat;transform:scale(1.09);transform-origin:center 96%}
+.fg-pig-art{display:block;width:100%;height:100%;background-image:url('./assets/mascot/reactions.webp?v=4');background-size:300% 300%;background-repeat:no-repeat;transform:scale(1.09);transform-origin:center 96%}
 .fg-pig-art[data-pig-pose=saving]{background-position:0 0}
 .fg-pig-art[data-pig-pose=low]{background-position:50% 0}
 .fg-pig-art[data-pig-pose=gym]{background-position:100% 0}
@@ -909,7 +902,7 @@ body.garden-interface .app-shell{width:min(100%,520px);margin:0 auto;border:0;bo
 .fg-pig-art[data-pig-pose=task]{background-position:0 100%}
 .fg-pig-art[data-pig-pose=menu]{background-position:50% 100%}
 .fg-pig-art[data-pig-pose=rest]{background-position:100% 100%}
-.fg-pig-art[data-pig-pose=income]{background-image:url('./assets/mascot/pig.webp?v=1');background-size:100% 100%;transform:none}
+.fg-pig-art[data-pig-pose=income]{background-image:url('./assets/mascot/pig.webp?v=2');background-size:100% 100%;transform:none}
 .fg-scene-effect{position:absolute;z-index:3;top:69%;left:44%;font-size:clamp(15px,4.7vw,22px);font-weight:900;color:#f4bd40;text-shadow:0 1px 3px #772f51aa;opacity:0;pointer-events:none}
 [data-pet-scene=saving] .fg-pig-motion,[data-pet-scene=saving] .fg-pet-cue-art{animation:fg-bank-shake 1.65s ease-in-out infinite}
 [data-pet-scene=gym] .fg-pig-motion,[data-pet-scene=gym] .fg-pet-cue-art{animation:fg-reps 1.8s ease-in-out infinite}
@@ -918,8 +911,6 @@ body.garden-interface .app-shell{width:min(100%,520px);margin:0 auto;border:0;bo
 [data-pet-scene=menu] .fg-pig-motion{animation:fg-sip 3.2s ease-in-out infinite}
 [data-pet-scene=rest] .fg-pig-motion{animation:fg-sip 4.2s ease-in-out infinite}
 [data-pet-scene=low] .fg-pig-motion{animation:fg-sigh 4.2s ease-in-out infinite!important}
-[data-pet-scene=low] .fg-pig-greet .fg-pig-motion{animation:fg-pig-hop .68s ease-out 1!important}
-.fg-pig-greet .fg-pig-motion{animation:fg-pig-hop .68s ease-out 1!important}
 [data-pet-scene]:not([data-pet-scene=income]) .fg-pig-glint{animation:none}
 [data-pet-scene=saving] .fg-scene-effect,[data-pet-scene=goal] .fg-scene-effect{animation:fg-scene-pop 1.65s ease-out infinite}
 [data-pet-scene=habit] .fg-scene-effect{animation:fg-scene-pop 2.8s ease-out infinite}
@@ -937,6 +928,35 @@ body.garden-interface .app-shell{width:min(100%,520px);margin:0 auto;border:0;bo
 @keyframes fg-scene-pop{0%,100%{opacity:0;transform:translate(0,4px) scale(.5)}20%{opacity:1}55%{opacity:0;transform:translate(18px,-49px) rotate(30deg)}}
 @keyframes fg-steam{0%,100%{opacity:0;transform:translateY(7px)}20%{opacity:.9}64%{opacity:0;transform:translate(9px,-32px) scale(1.25)}}
 @keyframes fg-cue-in{from{opacity:0;transform:translate(-50%,7px)}to{opacity:1;transform:translate(-50%,0)}}
-@media(prefers-reduced-motion:reduce){.fg-hero[data-pet-scene] .fg-pig-motion,.fg-hero[data-pet-scene] .fg-pig-greet .fg-pig-motion{animation:none!important}}
 
 .fg-pet-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Tap effects: only present for the duration of a press, outside the pose's idle animation. */
+.fg-tap-fx{position:absolute;inset:0;pointer-events:none;z-index:3;display:block}
+.fg-tap-particle{position:absolute;left:var(--x);top:var(--y);opacity:0;white-space:nowrap;line-height:1;font-size:var(--size);animation:fg-tap-drift .92s var(--lag) cubic-bezier(.12,.6,.35,1) both;text-shadow:0 1px 2px #fff9}
+.fg-tap-particle[data-kind=heart]{font-family:Georgia,serif;color:#b73970}
+.fg-tap-particle[data-kind=star]{color:#ffcb35;-webkit-text-stroke:.65px #95601d;text-shadow:0 1px 3px #fff7c0}
+.fg-tap-particle[data-kind=dollar]{font-family:Georgia,serif;font-weight:800;color:#28744a;-webkit-text-stroke:.25px #19492e;text-shadow:0 1px #e6ffc4,0 0 5px #f4ffd8}
+.fg-tap-particle[data-kind=formula]{font-family:Georgia,serif;font-style:italic;font-weight:700;color:#58334f;text-shadow:0 0 4px #fff,0 0 4px #fff}
+.fg-tap-particle[data-kind=tear]{width:7px;height:7px;border-radius:58% 58% 58% 2px;background:linear-gradient(145deg,#e1faff 12%,#69c5ed 48%,#279dce);border:.6px solid #2e9fc9;animation-name:fg-tap-tear;animation-duration:.73s;animation-timing-function:ease-in}
+.fg-tap-particle[data-kind=confetti]{width:6px;height:11px;border-radius:1px;background:#d6558e;animation-name:fg-tap-confetti;animation-duration:1.04s;animation-timing-function:ease-out}
+.fg-tap-particle[data-kind=confetti]:nth-child(4n+2){background:#ebac34}.fg-tap-particle[data-kind=confetti]:nth-child(4n+3){background:#80a55a}.fg-tap-particle[data-kind=confetti]:nth-child(4n+4){background:#9863b6}
+[data-pet-scene=income] .fg-pig-greet .fg-pig-motion{animation:fg-pig-hop .68s cubic-bezier(.27,.58,.34,1) 1}
+@keyframes fg-pig-hop{0%,100%{transform:translateY(0) scale(1)}18%{transform:translateY(2px) scale(1.05,.94)}45%{transform:translateY(-15px) rotate(-5deg) scale(.98,1.04)}72%{transform:translateY(1px) scale(1.03,.96)}}
+[data-pet-scene=low] .fg-pig-cry .fg-pig-motion{animation-play-state:paused!important}
+@keyframes fg-tap-drift{0%{opacity:0;transform:translate(-50%,-50%) scale(.43)}18%{opacity:1}64%{opacity:1}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) rotate(var(--turn)) scale(1.05)}}
+@keyframes fg-tap-tear{0%{opacity:0;transform:translate(-50%,-50%) rotate(133deg) scale(.5)}24%{opacity:1}77%{opacity:1}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) rotate(133deg) scale(.83)}}
+@keyframes fg-tap-confetti{0%{opacity:0;transform:translate(-50%,-50%) scale(.45)}18%{opacity:1}33%{transform:translate(calc(-50% + var(--dx)*.64),-38px) rotate(44deg)}76%{opacity:1}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) rotate(var(--turn)) scale(.9)}}
+@media(prefers-reduced-motion:reduce){
+ .fg-hero[data-pet-scene] .fg-pig-motion,.fg-hero[data-pet-scene] .fg-pig-greet .fg-pig-motion{animation:none!important}
+ .fg-tap-particle{animation:fg-tap-still .65s 0s ease-out both!important}
+}
+@keyframes fg-tap-still{0%,100%{opacity:0}25%,72%{opacity:1}0%,100%{transform:translate(calc(-50% + var(--dx)*.32),calc(-50% + var(--dy)*.32))}}
+
+/* The room follows the date, independently of reactive mascot poses. */
+.garden-root[data-room] .fg-room{background-size:cover;background-position:center;background-repeat:no-repeat}
+.garden-root[data-room=morning] .fg-room{background-image:url('./assets/mascot/room-morning.svg?v=1')}
+.garden-root[data-room=garden] .fg-room{background-image:url('./assets/mascot/room-garden.svg?v=1')}
+.garden-root[data-room] .fg-room > :not(.fg-pig-position):not(.fg-pig-status){visibility:hidden}
+.garden-root[data-room] .fg-pig-position{bottom:26px}
+.garden-root[data-room] .fg-pig-motion{filter:drop-shadow(0 6px 4px #47322e45)}

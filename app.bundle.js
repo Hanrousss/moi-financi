@@ -4650,7 +4650,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.8.4';
+const APP_BUILD='1.8.5';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -5351,14 +5351,14 @@ const GARDEN_PET_SCENES=Object.freeze({
  menu:{tag:'Меню готово',copy:'Ростик надел фартук и пробует с ложки.',effect:'﹏'},
  rest:{tag:'Чайная пауза',copy:'Ростик греет копытца о чашку чая.',effect:'﹏'}
 });
-let gardenPetReaction='',gardenPetReactionUntil=0,gardenPetReactionTimer,gardenPetCueTimer,gardenPetLastDay='';
+let gardenPetReaction='',gardenPetReactionUntil=0,gardenPetReactionTimer,gardenPetCueTimer,gardenPetLastDay='',gardenPetPreviewScene='';
 function gardenPetStatus(period,free){
  const day=todayISO();
  gardenPetLastDay=day;
- const scene=Date.now()<gardenPetReactionUntil&&gardenPetReaction?gardenPetReaction:mascotDayScene(state,period,free,day);
+ const scene=gardenPetPreviewScene||(Date.now()<gardenPetReactionUntil&&gardenPetReaction?gardenPetReaction:mascotDayScene(state,period,free,day));
  const base=gardenCompanionState(free,periodIncome(period)!==0||free!==0||periodSpentTotal(state,period)>0);
  const info=GARDEN_PET_SCENES[scene];
- return {...base,scene,mood:scene==='low'?'sleepy':'happy',tag:info.tag,copy:info.copy,title:scene==='low'?'Вернём немного\nпорядка.':'Маленькие шаги.\nБольшая забота.'};
+ return {note:base.note,scene,mood:scene==='low'?'sleepy':'happy',tag:info.tag,copy:info.copy};
 }
 function refreshGardenPetDay(){
  const root=$('#gardenHome'),hero=root?.querySelector?.('.fg-hero');
@@ -5368,9 +5368,7 @@ function refreshGardenPetDay(){
  hero.dataset.petScene=status.scene;root.dataset.mood=status.mood;
  hero.querySelector('.fg-pig-art').dataset.pigPose=status.scene;
  hero.querySelector('.fg-scene-effect').textContent=GARDEN_PET_SCENES[status.scene].effect;
- hero.querySelector('[data-pet-state]').textContent=status.tag;
- hero.querySelector('[data-pet-title]').innerHTML=esc(status.title).replaceAll('\n','<br>');
- hero.querySelector('[data-pet-copy]').textContent=status.copy;
+ hero.querySelector('[data-pet-state]').textContent=status.tag+' '+status.copy;
 }
 function playGardenPet(scene){
  if(!Object.hasOwn(GARDEN_PET_SCENES,scene))return;
@@ -5417,11 +5415,10 @@ function renderGardenShell(){
  const period=currentPeriod(),free=freeAfterPlans(period),status=gardenPetStatus(period,free);
  const nutrition=nutritionData(),menu=gardenNutritionPreview(nutrition),activities=lifeData().activities.filter(a=>a.date===todayISO()),root=$('#gardenHome');
  root.dataset.mood=status.mood;
- const lines=text=>esc(text).replaceAll('\n','<br>');
- root.innerHTML=gardenHeroHtml(status,lines)+`<div class="fg-content"><div class="fg-section-heading"><h2>Твой день</h2><span>${esc(new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'}))}</span></div><button type="button" class="fg-finance-widget" data-garden-open="finance"><span class="fg-widget-top"><span>${gardenLineIcon('wallet',16)} Финанси</span>${gardenLineIcon('chevronRight',16)}</span><span class="fg-balance-label">${free<0?'После всех планов не хватает':'Свободно после планов'}</span><strong>${esc(formatByn(free))}</strong><span class="fg-budget-line">${esc(periodTitle(period.key))}<span class="fg-care-chip">${gardenLineIcon(free<0?'info':'check',12)} ${free<0?'Разобрать планы':'Планы учтены'}</span></span></button><button type="button" class="garden-expense" data-expense-picker>${gardenLineIcon('minus',18)} Записать расход</button><div class="fg-widget-grid"><button type="button" class="fg-small-widget" data-garden-open="nutrition"><span class="fg-widget-top">${gardenLineIcon('utensils',17)}${gardenLineIcon('chevronRight',16)}</span><h3>Питание</h3><span>${menu.count?`Меню с ${esc(new Date(menu.key+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long'}))}`:'Меню пока не заполнено'}</span><div class="fg-plates garden-meal-thumbs">${menu.recipes.length?menu.recipes.map(r=>nutritionSketch(r)).join(''):gardenLineIcon('utensils',30)}</div><small>${nutrition.profile.targets.kcal>0?'Цель · '+nutritionNumber(nutrition.profile.targets.kcal)+' ккал':'Подобрать блюда на неделю'}</small></button><button type="button" class="fg-small-widget" data-garden-open="activity"><span class="fg-widget-top">${gardenLineIcon('dumbbell',17)}${gardenLineIcon('chevronRight',16)}</span><h3>Активность</h3><span>${activities.length?'Отметок сегодня: '+activities.length:'Немного движения'}</span><div class="fg-walk">${gardenLineIcon('dumbbell',28)}</div><small>${activities.length?esc(activities.map(a=>a.title).join(', ')):'Отметить активность'}</small></button></div><div class="fg-gentle-note">${gardenLineIcon('heart',13)}<span>${esc(status.note)}</span></div></div>`;
+ root.innerHTML=gardenHeroHtml(status)+`<div class="fg-content"><div class="fg-section-heading"><h2>Твой день</h2><span>${esc(new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'}))}</span></div><button type="button" class="fg-finance-widget" data-garden-open="finance"><span class="fg-widget-top"><span>${gardenLineIcon('wallet',16)} Финанси</span>${gardenLineIcon('chevronRight',16)}</span><span class="fg-balance-label">${free<0?'После всех планов не хватает':'Свободно после планов'}</span><strong>${esc(formatByn(free))}</strong><span class="fg-budget-line">${esc(periodTitle(period.key))}<span class="fg-care-chip">${gardenLineIcon(free<0?'info':'check',12)} ${free<0?'Разобрать планы':'Планы учтены'}</span></span></button><button type="button" class="garden-expense" data-expense-picker>${gardenLineIcon('minus',18)} Записать расход</button><div class="fg-widget-grid"><button type="button" class="fg-small-widget" data-garden-open="nutrition"><span class="fg-widget-top">${gardenLineIcon('utensils',17)}${gardenLineIcon('chevronRight',16)}</span><h3>Питание</h3><span>${menu.count?`Меню с ${esc(new Date(menu.key+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long'}))}`:'Меню пока не заполнено'}</span><div class="fg-plates garden-meal-thumbs">${menu.recipes.length?menu.recipes.map(r=>nutritionSketch(r)).join(''):gardenLineIcon('utensils',30)}</div><small>${nutrition.profile.targets.kcal>0?'Цель · '+nutritionNumber(nutrition.profile.targets.kcal)+' ккал':'Подобрать блюда на неделю'}</small></button><button type="button" class="fg-small-widget" data-garden-open="activity"><span class="fg-widget-top">${gardenLineIcon('dumbbell',17)}${gardenLineIcon('chevronRight',16)}</span><h3>Активность</h3><span>${activities.length?'Отметок сегодня: '+activities.length:'Немного движения'}</span><div class="fg-walk">${gardenLineIcon('dumbbell',28)}</div><small>${activities.length?esc(activities.map(a=>a.title).join(', ')):'Отметить активность'}</small></button></div><div class="fg-gentle-note">${gardenLineIcon('heart',13)}<span>${esc(status.note)}</span></div></div>`;
 }
 
-function gardenHeroHtml(status,lines){
+function gardenHeroHtml(status){
  return `<section class="fg-hero" data-pet-scene="${status.scene}" aria-label="Домик финансового питомца">
       <div class="fg-room">
         <div class="fg-window" aria-hidden="true"><span></span></div><div class="fg-light" aria-hidden="true"></div><div class="fg-wall-line" aria-hidden="true"></div>
@@ -5436,7 +5433,7 @@ function gardenHeroHtml(status,lines){
         </button></div>
         <span class="fg-pig-status" role="status" data-pig-reply></span>
       </div>
-      <div class="fg-hero-caption" aria-live="polite"><span class="fg-pet-tag"><span></span><span data-pet-state>${esc(status.tag)}</span></span><h1 data-pet-title>${lines(status.title)}</h1><p data-pet-copy>${lines(status.copy)}</p></div>
+      <span class="fg-pet-sr" role="status" data-pet-state>${esc(status.tag)} ${esc(status.copy)}</span>
     </section>`;
 }
 const gardenPigTimers=new WeakMap();
@@ -7937,6 +7934,27 @@ function bindNutrition(){
 
 function clearRetiredCloudSession(){try{localStorage.removeItem('finansi-cloud-meta-v1');}catch{}}
 
+
+function bindPhonePetPreview(){
+  // Demo controls are exposed only inside this site's dedicated iPhone wrapper.
+  if(window.parent===window||new URLSearchParams(location.search).get('phone-preview')!=='1')return;
+  try{
+    const wrapper=new URL('./iphone-17.html',location.href);
+    if(window.parent.location.origin!==wrapper.origin||window.parent.location.pathname!==wrapper.pathname)return;
+  }catch{return;}
+  window.setDelishkiPhonePreviewPet=scene=>{
+    if(scene!==''&&!Object.hasOwn(GARDEN_PET_SCENES,scene))return false;
+    gardenPetPreviewScene=scene;
+    if(activeScreen!=='dashboard')setScreen('dashboard');
+    else{
+      refreshGardenPetDay();
+      window.scrollTo({top:0,behavior:'instant'});
+    }
+    return true;
+  };
+  window.parent.postMessage({type:'delishki-phone-pet-ready'},location.origin);
+}
+
 async function init(){
   clearRetiredCloudSession();
   const saved=await loadState();
@@ -7951,6 +7969,7 @@ async function init(){
   registerServiceWorker();
   const route=new URLSearchParams(location.search).get('section');
   if(['nutrition','activity','finance','monthPlanner'].includes(route))openGardenSection(route);
+  bindPhonePetPreview();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
   window.addEventListener('focus',()=>refreshCurrentPeriod());
   setInterval(()=>{if(!document.hidden&&(periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey||activeScreen==='dashboard'&&gardenPetLastDay!==todayISO()))refreshCurrentPeriod();},60000);

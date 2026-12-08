@@ -4574,7 +4574,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.8.2';
+const APP_BUILD='1.8.3';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -5252,7 +5252,7 @@ function gardenLineIcon(name,size=20){return `<svg width="${size}" height="${siz
 function gardenCompanionState(free,hasActivity=true){
  if(free<0)return {mood:'sleepy',tag:'Ростику нужна забота',title:'Вернём немного\nпорядка.',copy:'На все планы пока не хватает денег.\nРостик ждёт немного внимания.',note:'Можно начать с проверки планов месяца.'};
  if(!hasActivity)return {mood:'happy',tag:'Ростик осваивается',title:'Маленькие шаги.\nБольшая забота.',copy:'Здесь начинается ваш маленький сад.\nПервый шаг — настроить финансы.',note:'Всё начинается с одного маленького шага.'};
- return {mood:'happy',tag:'Ростик процветает',title:'Маленькие шаги.\nБольшая забота.',copy:'Деньги на планы учтены.\nА у Ростика появился новый листик.',note:'Сегодня можно просто выдохнуть.'};
+ return {mood:'happy',tag:'Ростик процветает',title:'Маленькие шаги.\nБольшая забота.',copy:'Деньги на планы учтены.\nРостик довольно поправляет очки.',note:'Сегодня можно просто выдохнуть.'};
 }
 function gardenNutritionPreview(data,today=todayISO()){
  const current=nutritionWeekKey(today),weeks=data?.weeks||{};
@@ -5288,7 +5288,34 @@ function renderGardenShell(){
  root.innerHTML=gardenHeroHtml(status,lines)+`<div class="fg-content"><div class="fg-section-heading"><h2>Твой день</h2><span>${esc(new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'}))}</span></div><button type="button" class="fg-finance-widget" data-garden-open="finance"><span class="fg-widget-top"><span>${gardenLineIcon('wallet',16)} Финанси</span>${gardenLineIcon('chevronRight',16)}</span><span class="fg-balance-label">${free<0?'После всех планов не хватает':'Свободно после планов'}</span><strong>${esc(formatByn(free))}</strong><span class="fg-budget-line">${esc(periodTitle(period.key))}<span class="fg-care-chip">${gardenLineIcon(free<0?'info':'check',12)} ${free<0?'Разобрать планы':'Планы учтены'}</span></span></button><button type="button" class="garden-expense" data-expense-picker>${gardenLineIcon('minus',18)} Записать расход</button><div class="fg-widget-grid"><button type="button" class="fg-small-widget" data-garden-open="nutrition"><span class="fg-widget-top">${gardenLineIcon('utensils',17)}${gardenLineIcon('chevronRight',16)}</span><h3>Питание</h3><span>${menu.count?`Меню с ${esc(new Date(menu.key+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long'}))}`:'Меню пока не заполнено'}</span><div class="fg-plates garden-meal-thumbs">${menu.recipes.length?menu.recipes.map(r=>nutritionSketch(r)).join(''):gardenLineIcon('utensils',30)}</div><small>${nutrition.profile.targets.kcal>0?'Цель · '+nutritionNumber(nutrition.profile.targets.kcal)+' ккал':'Подобрать блюда на неделю'}</small></button><button type="button" class="fg-small-widget" data-garden-open="activity"><span class="fg-widget-top">${gardenLineIcon('dumbbell',17)}${gardenLineIcon('chevronRight',16)}</span><h3>Активность</h3><span>${activities.length?'Отметок сегодня: '+activities.length:'Немного движения'}</span><div class="fg-walk">${gardenLineIcon('dumbbell',28)}</div><small>${activities.length?esc(activities.map(a=>a.title).join(', ')):'Отметить активность'}</small></button></div><div class="fg-gentle-note">${gardenLineIcon('heart',13)}<span>${esc(status.note)}</span></div></div>`;
 }
 
-function gardenHeroHtml(status,lines){return "<section class=\"fg-hero\" aria-label=\"Домик финансового питомца\">\n      <div class=\"fg-room\" aria-hidden=\"true\">\n        <div class=\"fg-window\"><span></span></div><div class=\"fg-light\"></div><div class=\"fg-wall-line\"></div>\n        <div class=\"fg-pot\"><span></span><i></i><b></b></div><div class=\"fg-picture\"><span aria-hidden=\"true\">☼</span></div>\n        <div class=\"fg-floor\"></div><div class=\"fg-rug\"></div><div class=\"fg-shadow\"></div>\n        <div class=\"fg-creature\"><div class=\"fg-sprout\"><i></i><b></b><span></span></div><div class=\"fg-foot fg-foot-left\"></div><div class=\"fg-foot fg-foot-right\"></div><div class=\"fg-arm fg-arm-left\"></div><div class=\"fg-arm fg-arm-right\"></div><div class=\"fg-body\"><div class=\"fg-belly\"></div><div class=\"fg-cheek fg-cheek-left\"></div><div class=\"fg-cheek fg-cheek-right\"></div><div class=\"fg-eye fg-eye-left\"><i></i></div><div class=\"fg-eye fg-eye-right\"><i></i></div><div class=\"fg-mouth\"></div><div class=\"fg-freckles\">··</div></div></div>\n        <div class=\"fg-spark fg-spark-one\">✦</div><div class=\"fg-spark fg-spark-two\">✧</div><div class=\"fg-spark fg-spark-three\">✧</div>\n      </div>\n      <div class=\"fg-hero-caption\" aria-live=\"polite\"><span class=\"fg-pet-tag\"><span></span><span data-pet-state>Ростик процветает</span></span><h1 data-pet-title>Маленькие шаги.<br>Большая забота.</h1><p data-pet-copy>Расходы записаны, планы под контролем.<br>А у Ростика появился новый листик.</p></div>\n    </section>".replace("Ростик процветает",esc(status.tag)).replace("Маленькие шаги.<br>Большая забота.",lines(status.title)).replace("Расходы записаны, планы под контролем.<br>А у Ростика появился новый листик.",lines(status.copy));}
+function gardenHeroHtml(status,lines){
+ return `<section class="fg-hero" aria-label="Домик финансового питомца">
+      <div class="fg-room">
+        <div class="fg-window" aria-hidden="true"><span></span></div><div class="fg-light" aria-hidden="true"></div><div class="fg-wall-line" aria-hidden="true"></div>
+        <div class="fg-pot" aria-hidden="true"><span></span><i></i><b></b></div><div class="fg-picture" aria-hidden="true">☼</div>
+        <div class="fg-floor" aria-hidden="true"></div><div class="fg-rug" aria-hidden="true"></div><div class="fg-shadow" aria-hidden="true"></div>
+        <div class="fg-spark fg-spark-one" aria-hidden="true">✦</div><div class="fg-spark fg-spark-two" aria-hidden="true">✧</div><div class="fg-spark fg-spark-three" aria-hidden="true">✦</div>
+        <div class="fg-pig-position"><button type="button" class="fg-pig" data-garden-pig aria-label="Погладить Ростика">
+          <span class="fg-pig-motion"><img src="./assets/mascot/pig.webp?v=1" alt="" width="448" height="448" decoding="async">
+          <span class="fg-pig-glint" aria-hidden="true">✧</span></span>
+          <span class="fg-pig-heart" aria-hidden="true">♥</span><span class="fg-pig-star" aria-hidden="true">✧</span>
+        </button></div>
+        <span class="fg-pig-status" role="status" data-pig-reply></span>
+      </div>
+      <div class="fg-hero-caption" aria-live="polite"><span class="fg-pet-tag"><span></span><span data-pet-state>${esc(status.tag)}</span></span><h1 data-pet-title>${lines(status.title)}</h1><p data-pet-copy>${lines(status.copy)}</p></div>
+    </section>`;
+}
+const gardenPigTimers=new WeakMap();
+function greetGardenPig(button){
+ const home=button.closest('#gardenHome');
+ const reply=home?.querySelector('[data-pig-reply]');
+ button.classList.remove('fg-pig-greet');
+ void button.offsetWidth;
+ button.classList.add('fg-pig-greet');
+ clearTimeout(gardenPigTimers.get(button));
+ gardenPigTimers.set(button,setTimeout(()=>{button.classList.remove('fg-pig-greet');gardenPigTimers.delete(button);},950));
+ if(reply)reply.textContent=home.dataset.mood==='sleepy'?'Ростик рад, что ты рядом!':'Хрю! Ростик рад тебя видеть.';
+}
 
 function statusClass(value){return value<0?'negative':value===0?'neutral':'positive';}
 function budgetToneClass(plan,available){return available<0?'card-negative':num(plan)>0&&available<=num(plan)*0.2?'card-warning':'';}
@@ -6560,6 +6587,8 @@ function bindStaticEvents(){
 }
 function bindDelegatedEvents(){
   document.addEventListener('click',e=>{
+    const pig=e.target.closest('[data-garden-pig]');
+    if(pig){greetGardenPig(pig);return;}
     const section=e.target.closest('[data-garden-open]');
     if(section){openGardenSection(section.dataset.gardenOpen);return;}
     const finance=e.target.closest('[data-finance-screen]');

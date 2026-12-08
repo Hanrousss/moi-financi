@@ -1395,7 +1395,8 @@ test('garden navigation keeps settings return context and opens existing nutriti
 test('garden dashboard uses actual finance, recipe and activity records without changing them',()=>{
  const a=app([2026,11,5,12]);a.run(`nutritionData();lifeData();reconcileSpendable(currentPeriod(),700);globalThis.gardenRecipe=nutritionData().recipes[0];nutritionData().weeks['2026-12-07']=createNutritionWeek();nutritionData().weeks['2026-12-07'].days[0].breakfast={recipeId:gardenRecipe.id,servings:1};nutritionData().profile.targets.kcal=1600;lifeData().activities.push({id:'walk',date:'2026-12-05',kind:'steps',title:'Шаги'});globalThis.gardenBefore=cloneState(state);globalThis.nodes=new Map();document={body:{classList:{add(){}}},querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{dataset:{},innerHTML:'',hidden:false});return nodes.get(selector);}};activeScreen='dashboard';renderGardenShell();`);
  const html=a.value("nodes.get('#gardenHome').innerHTML");assert.match(html,/700 BYN/);assert.match(html,/1.?600 ккал/);assert.match(html,/Отметок сегодня: 1/);assert.match(html,/Шаги/);assert.match(html,/cookbook-sketch/);assert.doesNotMatch(html,/1.?240/);
- assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,4);
+ assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,5);
+ assert.match(a.value("nodes.get('#primaryNav').innerHTML"),/data-garden-open="monthPlanner".*Ежедневник/);
  assert.deepEqual(a.value('state'),a.value('gardenBefore'));
 });
 
@@ -1443,4 +1444,44 @@ test('repeat week rolls back all changes when saving fails, including a newly cr
 test('repeat week ignores a second click while the first save is pending',async()=>{
  const a=app();repeatWeekFixture(a);a.run(`saveState=async value=>{await new Promise(resolve=>setTimeout(resolve,10));saved.push(cloneState(value));};globalThis.copyPending=nutritionRepeatPreviousWeek();`);
  assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);await a.run('copyPending');assert.equal(a.value('saved.length'),1);assert.equal(a.value('prompts.length'),1);assert.equal(a.value('nutritionCopyingWeek'),false);
+});
+
+test('Ежедневник opens via the primary navigation, not a financial period',()=>{
+ const a=app([2026,11,2,12]);
+ a.run(`globalThis.destination='';setScreen=id=>{destination=id;};openGardenSection('monthPlanner');`);
+ assert.equal(a.value('destination'),'life');
+ assert.equal(a.value('lifeSection'),'monthPlanner');
+ assert.equal(a.value('todayISO().slice(0,7)'),'2026-12');
+ assert.deepEqual(a.value("plannerCalendar('2028-02').days"),29);
+ assert.deepEqual(a.value("plannerCalendar('2026-12').offset"),1);
+});
+
+test('planner edits round trip through backup state without changing the existing finance records',async()=>{
+ const a=app([2026,11,2,12]);
+ a.run(`
+   state.payments.push({id:'preserve',periodKey:'2026-12',planned:41,paid:19});
+   globalThis.before=cloneState(state);globalThis.handlers={};globalThis.plannerRoot={addEventListener:(type,fn)=>handlers[type]=fn};
+   document={querySelector:()=>plannerRoot};lifeSection='monthPlanner';plannerMonth='2026-12';bindMonthPlanner();
+   globalThis.plannerClick=dataset=>handlers.click({target:{closest:()=>({dataset,closest:()=>true,isConnected:false})}});
+ `);
+ await a.run("plannerClick({mpFocus:''})");
+ await a.run("modal.submit({focus:'Главное',step:'Первый шаг'})");
+ await a.run("plannerClick({mpDay:'1'})");
+ await a.run("modal.submit({event:'Встреча'})");
+ await a.run("plannerClick({mpList:'0'})");
+ await a.run("modal.submit({title:'Дом'})");
+ await a.run("plannerClick({mpAdd:'0'})");
+ await a.run("modal.submit({title:'Полить растения'})");
+ await a.run("plannerClick({mpName:'0'})");
+ await a.run("modal.submit({title:'Чтение'})");
+ a.run("plannerRoot.querySelector=()=>({textContent:''});");
+ await a.run("handlers.click({target:{closest:()=>({dataset:{mpMark:'1',mpHabit:'0'},closest:()=>true,setAttribute(){}})}})");
+ a.run("state=migrateBackupState(JSON.parse(JSON.stringify(saved.at(-1))));");
+ assert.equal(a.value("plannerPage('2026-12').focus"),'Главное');
+ assert.equal(a.value("plannerPage('2026-12').events[1]"),'Встреча');
+ assert.equal(a.value("plannerPage('2026-12').lists[0].items[0].title"),'Полить растения');
+ assert.deepEqual(a.value("plannerPage('2026-12').habits[0].days"),[1]);
+ assert.equal(a.value("plannerPage('2027-01').focus"),'');
+ assert.deepEqual(a.value('state.payments'),a.value('before.payments'));
+ assert.deepEqual(a.value('state.account'),a.value('before.account'));
 });

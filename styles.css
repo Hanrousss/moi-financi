@@ -845,3 +845,35 @@ body.garden-interface{--fg-paper:#faf7ef;--fg-ink:#303b2e;--fg-muted:#73796b;--f
 body.garden-interface #app>.topbar{display:flex;grid-template-columns:none;grid-template-rows:none;min-height:60px;margin:0;padding:10px 0;background:var(--fg-paper)}
 body.garden-interface .app-shell{width:min(100%,520px);margin:0 auto;border:0;border-radius:0;padding-inline:22px;background:var(--fg-paper)}
 @media(max-width:374px){body.garden-interface .app-shell{padding-inline:16px}}
+
+/* Undated-journal layout adapted to a real calendar and phone-sized controls. */
+.garden-interface .garden-nav{grid-template-columns:repeat(5,minmax(0,1fr))}
+.mp{--mp-line:#dcd5e7;--mp-ink:#312841;--mp-muted:#665d76;--mp-wash:#f5f0fa;display:grid;gap:12px;color:var(--mp-ink);padding-bottom:10px}
+.mp-intro{padding:18px 17px 15px;border-radius:20px;background:#eee7f6}
+.mp-intro small{font-weight:700;letter-spacing:.14em;color:var(--mp-muted);font-size:10px}
+.mp h1{font:italic 35px/1.1 Georgia,serif;margin:5px 0 0}
+.mp h2{margin:0;font-size:17px}.mp h3{margin:0;font-size:14px;overflow-wrap:anywhere}
+.mp-card{border:1px solid var(--mp-line);border-radius:17px;padding:13px;background:#fff}
+.mp-card>small,.mp-habit small{display:block;color:var(--mp-muted);line-height:1.45}
+.mp-month,.mp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.mp-month{border:1px solid var(--mp-line);background:#fff;border-radius:13px;text-align:center}
+.mp-month strong::first-letter{text-transform:uppercase}
+.mp button{color:inherit;cursor:pointer}
+.mp button:focus-visible{outline:2px solid #73548d;outline-offset:1px}
+.mp-month button{width:44px;height:42px;border:0;background:transparent;font-size:24px}
+.mp-link{min-height:40px;border:0;background:none;color:#56436c!important;text-align:left;font-size:13px;font-weight:650;padding:4px 5px;overflow-wrap:anywhere}
+.mp-focus p,.mp-focus small{white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0 2px}
+.mp-grid{margin-top:10px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.mp-grid>small{text-align:center;color:var(--mp-muted)}
+.mp-day{border:1px solid var(--mp-line);border-radius:7px;min-width:0;min-height:43px;background:#faf8fc;text-align:left;padding:3px 2px;display:flex;flex-direction:column;gap:2px}
+.mp-day[aria-current=date]{border-color:#80659a;background:#eee4f6}.mp-day b{font-size:12px}
+.mp-day span{align-self:stretch;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;font-size:9px}
+.mp-lists{display:grid;gap:7px}.mp-list{padding:6px 0;border-bottom:1px solid var(--mp-line)}.mp-list:last-child{border:0}
+.mp-task{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.mp-task label{display:flex;flex:1;align-items:center;gap:8px;min-width:0;min-height:42px;overflow-wrap:anywhere}
+.mp-task input{accent-color:#72557f;width:18px;height:18px;flex-shrink:0}.mp-task input:checked+span{text-decoration:line-through;color:var(--mp-muted)}
+.mp-task button{min-width:40px;text-align:center;font-size:18px}
+.mp-habit{border-top:1px solid var(--mp-line);margin-top:10px;padding-top:3px}
+.mp-dots{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.mp-dots button{font-size:12px;min-height:35px;border:1px solid var(--mp-line);border-radius:7px;background:#f9f6fc}
+.mp-dots button[aria-pressed=true]{color:white;background:#65527a;border-color:#65527a;font-weight:700}

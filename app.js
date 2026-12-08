@@ -20,7 +20,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.8.0';
+const APP_BUILD='1.8.1';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -692,7 +692,7 @@ function setScreen(id){
 function openOverlay(id){if(id==='settings')gardenReturnScreen=activeScreen;setScreen(id);}
 function closeOverlay(){setScreen(activeScreen==='settings'?gardenReturnScreen:lifeSection==='home'?'home':'life');}
 
-const GARDEN_SECTIONS=[{id:'dashboard',title:'Главная',icon:'home'},{id:'finance',title:'Финансы',icon:'wallet'},{id:'nutrition',title:'Питание',icon:'utensils'},{id:'activity',title:'Активность',icon:'dumbbell'}];
+const GARDEN_SECTIONS=[{id:'dashboard',title:'Главная',icon:'home'},{id:'finance',title:'Финансы',icon:'wallet'},{id:'nutrition',title:'Питание',icon:'utensils'},{id:'activity',title:'Активность',icon:'dumbbell'},{id:'monthPlanner',title:'Ежедневник',icon:'calendar'}];
 const GARDEN_FINANCE_SCREENS=['home','food','savings','payments','purchases','pet','gifts'];
 function gardenLineIcon(name,size=20){return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name]||iconPaths.wallet}</svg>`;}
 function gardenCompanionState(free,hasActivity=true){
@@ -717,7 +717,7 @@ function openGardenSection(section){
  if(section==='finance'){
   selectedPeriodKey=currentPeriod().key;setScreen('home');void maybeAskCarryover();return;
  }
- if(section==='nutrition'||section==='activity'){switchLife(section);return;}
+ if(['nutrition','activity','monthPlanner'].includes(section)){switchLife(section);return;}
  setScreen('dashboard');
 }
 function renderGardenShell(){
@@ -1793,7 +1793,7 @@ function backupSummaryForState(data){
     accountTransactions:Array.isArray(data.account?.transactions)?data.account.transactions.length:0,
     petTransactions:Array.isArray(data.pet?.transactions)?data.pet.transactions.length:0,
     giftPlans:Array.isArray(data.gifts?.plans)?data.gifts.plans.length:0,
-    lifeRecords:Object.values(data.life||{}).filter(Array.isArray).reduce((sum,list)=>sum+list.length+list.reduce((n,item)=>n+(item.entries?.length||0),0),0),
+    lifeRecords:Object.values(data.life||{}).filter(Array.isArray).reduce((sum,list)=>sum+list.length+list.reduce((n,item)=>n+(item.entries?.length||0),0),0)+Object.keys(data.life?.monthPlanner||{}).length,
     images:dataUrlCount,
     hasAppearance:!!(data.settings?.appearance?.backgroundImage||data.settings?.appearance?.appIcon)
   };
@@ -2092,11 +2092,12 @@ function bindDelegatedEvents(){
 }
 
 // Personal sections keep their records together in the existing full backup.
-const LIFE_SECTIONS={home:'Финанси',nutrition:'Питание',plans:'Планы',ideas:'Для дома',activity:'Активность',learning:'Изучение',media:'Книги, кино и игры',places:'Места',blog:'Блог',portfolio:'Портфолио',diary:'Дневник'};
+const LIFE_SECTIONS={home:'Финанси',nutrition:'Питание',plans:'Планы',ideas:'Для дома',activity:'Активность',learning:'Изучение',media:'Книги, кино и игры',places:'Места',blog:'Блог',portfolio:'Портфолио',diary:'Дневник',monthPlanner:'Ежедневник'};
 let lifeSection='home',lifeDetail=null,activityMonth=toISODate(new Date()).slice(0,7);
 function validLifeData(data){
   if(data==null)return true;
   if(typeof data!=='object'||Array.isArray(data))return false;
+  if(!validPlannerMonths(data.monthPlanner))return false;
   if(data.nutrition!=null&&!validateNutrition(data.nutrition))return false;
   const record=x=>x&&typeof x.id==='string'&&typeof x.title==='string'&&['text','links','image','image2'].every(k=>x[k]==null||typeof x[k]==='string')&&(x.entries==null||Array.isArray(x.entries)&&x.entries.every(record));
   for(const key of ['ideas','learning','media','places','blog','portfolio','preparation'])if(data[key]!=null&&(!Array.isArray(data[key])||!data[key].every(record)))return false;
@@ -2116,7 +2117,7 @@ function lifeUrl(value){try{const u=new URL(value);return ['https:','http:'].inc
 function lifeLinks(text){return String(text||'').split('\n').map(line=>{const url=lifeUrl(line.trim());return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(url).hostname)} ↗</a>`:''}).join('');}
 function lifePicture(src){return typeof src==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(src)?`<img src="${esc(src)}" alt="" loading="lazy">`:'';}
 function switchLife(section){
-  if(!['home','nutrition','activity'].includes(section)&&!visibleSections().some(s=>s.id===section))return;
+  if(!['home','nutrition','activity','monthPlanner'].includes(section)&&!visibleSections().some(s=>s.id===section))return;
   lifeSection=section;lifeDetail=null;
   setScreen(section==='home'?'home':'life');
 }
@@ -2124,7 +2125,7 @@ function renderLife(){
   if(!$('#lifeContent'))return;
   const isLife=activeScreen==='life';
   $('#lifeContent').classList.toggle('nutrition-book',lifeSection==='nutrition');
-  $('#lifeContent').classList.toggle('life-monochrome',lifeSection!=='nutrition');
+  $('#lifeContent').classList.toggle('life-monochrome',!['nutrition','monthPlanner'].includes(lifeSection));
   $('#screenTitle').textContent=sectionName(lifeSection);
   $('.bottom-nav').hidden=isLife||lifeSection!=='home';
   renderSectionMenu();renderSectionSettings();
@@ -2132,6 +2133,7 @@ function renderLife(){
   const data=lifeData();
   const custom=customSections().find(s=>s.id===lifeSection);if(custom){renderCustomSection(custom);return;}
   if(lifeSection==='nutrition'){renderNutrition();return;}
+  if(lifeSection==='monthPlanner'){renderMonthPlanner();return;}
   if(lifeSection==='plans'){
     $('#lifeContent').innerHTML=`<form class="plan-entry"><input name="title" required aria-label="Новый план" placeholder="Что запланировать?" autocomplete="off"><button class="mini-icon" type="submit" aria-label="Добавить план">${icon('plus',20)}</button></form><div class="life-stack">${data.plans.map(plan=>`<div class="life-check-row"><label><input type="checkbox" data-plan-check="${esc(plan.id)}" ${plan.done?'checked':''}><span class="${plan.done?'life-done':''}">${esc(plan.title)}</span></label></div>`).join('')}</div>`;
     return;
@@ -2219,6 +2221,93 @@ function lifeWeightEditor(item=null){
     await commit();closeModal();
   },{extraAction:item?{label:'Удалить запись',handler:async()=>{if(!confirm('Удалить запись веса?'))return;state.life.weights=state.life.weights.filter(x=>x.id!==item.id);await commit();closeModal();}}:null});
 }
+const plannerWeekdays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+let plannerMonth='';
+function plannerCalendar(key){
+  const first=parseISODate(key+'-01');
+  return {first,offset:(first.getDay()+6)%7,days:new Date(first.getFullYear(),first.getMonth()+1,0).getDate()};
+}
+function newPlannerMonth(){
+  return {focus:'',step:'',events:{},lists:[{title:'',items:[]},{title:'',items:[]},{title:'Остальные дела',items:[]}],habits:Array.from({length:3},()=>({title:'',days:[]}))};
+}
+function validPlannerMonths(months){
+  if(months==null)return true;
+  if(typeof months!=='object'||Array.isArray(months))return false;
+  const isText=x=>typeof x==='string';
+  return Object.entries(months).every(([key,p])=>{
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)||!p||!isText(p.focus)||!isText(p.step)||!p.events||typeof p.events!=='object'||Array.isArray(p.events))return false;
+    const {days}=plannerCalendar(key);
+    return Object.entries(p.events).every(([d,v])=>/^[1-9]\d?$/.test(d)&&Number(d)<=days&&isText(v))
+      &&Array.isArray(p.lists)&&p.lists.length===3&&p.lists.every(l=>l&&isText(l.title)&&Array.isArray(l.items)&&l.items.every(t=>t&&isText(t.id)&&isText(t.title)&&typeof t.done==='boolean'))
+      &&Array.isArray(p.habits)&&p.habits.length===3&&p.habits.every(h=>h&&isText(h.title)&&Array.isArray(h.days)&&h.days.every(d=>Number.isInteger(d)&&d>=1&&d<=days));
+  });
+}
+function plannerPage(key,create=false){
+  const data=lifeData();
+  if(!create)return data.monthPlanner?.[key]||newPlannerMonth();
+  return (data.monthPlanner??={})[key]??=newPlannerMonth();
+}
+function renderMonthPlanner(){
+  plannerMonth||=todayISO().slice(0,7);
+  const p=plannerPage(plannerMonth),{first,offset,days}=plannerCalendar(plannerMonth),today=todayISO();
+  const dayButtons=Array.from({length:days},(_,i)=>{
+    const d=i+1,text=p.events[d]||'',isToday=today===plannerMonth+'-'+String(d).padStart(2,'0');
+    return `<button type="button" class="mp-day" data-mp-day="${d}" ${isToday?'aria-current="date"':''} aria-label="${esc(new Date(first.getFullYear(),first.getMonth(),d).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+(text?': '+text:''))}"><b>${d}</b>${text?`<span>${esc(text)}</span>`:''}</button>`;
+  }).join('');
+  const lists=p.lists.map((l,i)=>`<section class="mp-list"><div class="mp-row"><h3>${esc(l.title||'Категория '+(i+1))}</h3>${i===2?'':`<button type="button" class="mp-link" data-mp-list="${i}" aria-label="Переименовать категорию ${i+1}">Изменить</button>`}</div>${l.items.map(t=>`<div class="mp-task"><label><input type="checkbox" data-mp-check="${esc(t.id)}" data-mp-group="${i}" ${t.done?'checked':''}><span>${esc(t.title)}</span></label><button type="button" class="mp-link" data-mp-task="${esc(t.id)}" data-mp-group="${i}" aria-label="Изменить задачу: ${esc(t.title)}">···</button></div>`).join('')}<button type="button" class="mp-link" data-mp-add="${i}">+ Добавить дело</button></section>`).join('');
+  const habits=p.habits.map((h,i)=>`<div class="mp-habit"><div class="mp-row"><button type="button" class="mp-link" data-mp-name="${i}">${esc(h.title||'Назвать привычку '+(i+1))}</button><small data-mp-count="${i}">${h.days.length} / ${days}</small></div><div class="mp-dots">${Array.from({length:days},(_,j)=>`<button type="button" data-mp-mark="${j+1}" data-mp-habit="${i}" aria-label="${esc(h.title||'Привычка '+(i+1))}: день ${j+1}" aria-pressed="${h.days.includes(j+1)}">${j+1}</button>`).join('')}</div></div>`).join('');
+  $('#lifeContent').innerHTML=`<article class="mp"><header class="mp-intro"><small>ПЛАН НА МЕСЯЦ</small><h1>Ежедневник</h1></header>
+   <div class="mp-month"><button type="button" data-mp-shift="-1" aria-label="Предыдущий месяц">‹</button><strong aria-live="polite">${esc(new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric'}).format(first))}</strong><button type="button" data-mp-shift="1" aria-label="Следующий месяц">›</button></div>
+   <section class="mp-card mp-focus"><div class="mp-row"><h2>Фокус месяца</h2><button type="button" class="mp-link" data-mp-focus>${p.focus||p.step?'Изменить':'Заполнить'}</button></div><p>${esc(p.focus||'Какое дело сейчас самое важное?')}</p>${p.step?`<small>Минимальный шаг: ${esc(p.step)}</small>`:''}</section>
+   <section class="mp-card"><h2>Календарь</h2><small>Нажми на дату, чтобы записать событие.</small><div class="mp-grid">${plannerWeekdays.map(d=>`<small>${d}</small>`).join('')}${'<span aria-hidden="true"></span>'.repeat(offset)}${dayButtons}</div></section>
+   <section class="mp-card"><h2>Дела по категориям</h2><div class="mp-lists">${lists}</div></section>
+   <section class="mp-card"><h2>Трекер привычек</h2><small>Нажми на день, чтобы отметить привычку.</small>${habits}</section></article>`;
+}
+function bindMonthPlanner(){
+  const root=$('#lifeContent');
+  root.addEventListener('click',async e=>{
+    const b=e.target.closest('button');
+    if(lifeSection!=='monthPlanner'||!b||!b.closest('.mp'))return;
+    const d=b.dataset,key=plannerMonth,p=plannerPage(key);
+    const save=async change=>{change(plannerPage(key,true));await commit();closeModal();};
+    if(d.mpShift){
+      const step=Number(d.mpShift);plannerMonth=shiftPeriodKey(key,step);renderMonthPlanner();
+      root.querySelector(`[data-mp-shift="${step}"]`)?.focus();return;
+    }
+    if(d.mpDay){
+      const label=parseISODate(key+'-'+d.mpDay.padStart(2,'0')).toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
+      openModal(label,[{name:'event',label:'Что запланировано',type:'textarea',value:p.events[d.mpDay]||''}],v=>save(page=>{const note=v.event.trim();if(note)page.events[d.mpDay]=note;else delete page.events[d.mpDay];}));return;
+    }
+    if(Object.hasOwn(d,'mpFocus')){
+      openModal('Фокус месяца',[{name:'focus',label:'Главное дело',type:'textarea',value:p.focus},{name:'step',label:'Минимальный шаг',value:p.step}],v=>save(page=>{page.focus=v.focus.trim();page.step=v.step.trim();}));return;
+    }
+    if(d.mpList||d.mpName){
+      const habit=d.mpName!==undefined,i=Number(habit?d.mpName:d.mpList),entry=(habit?p.habits:p.lists)[i];
+      openModal(habit?'Название привычки':'Название категории',[{name:'title',label:'Название',value:entry.title}],v=>save(page=>{(habit?page.habits:page.lists)[i].title=v.title.trim();}));return;
+    }
+    if(d.mpAdd||d.mpTask){
+      const i=Number(d.mpAdd??d.mpGroup),task=p.lists[i].items.find(t=>t.id===d.mpTask);
+      openModal(task?'Изменить дело':'Добавить дело',[{name:'title',label:'Дело',required:true,value:task?.title||''}],v=>{
+        const title=v.title.trim();if(!title)return;
+        return save(page=>{const list=page.lists[i].items;if(task)list.find(t=>t.id===task.id).title=title;else list.push({id:uid(),title,done:false});});
+      },{extraAction:task?{label:'Удалить дело',handler:()=>save(page=>{page.lists[i].items=page.lists[i].items.filter(t=>t.id!==task.id);})}:null});return;
+    }
+    if(d.mpMark){
+      const i=Number(d.mpHabit),day=Number(d.mpMark),habit=plannerPage(key,true).habits[i],before=habit.days;
+      const next=before.includes(day)?before.filter(x=>x!==day):[...before,day];habit.days=next;
+      const refresh=()=>{b.setAttribute('aria-pressed',String(habit.days.includes(day)));root.querySelector(`[data-mp-count="${i}"]`).textContent=`${habit.days.length} / ${plannerCalendar(key).days}`;};
+      refresh();try{await commit(false);}catch{if(habit.days===next){habit.days=before;if(b.isConnected)refresh();}}
+    }
+  });
+  root.addEventListener('change',async e=>{
+    const input=e.target.closest('[data-mp-check]');if(!input||lifeSection!=='monthPlanner')return;
+    const item=plannerPage(plannerMonth,true).lists[Number(input.dataset.mpGroup)].items.find(t=>t.id===input.dataset.mpCheck);
+    if(!item)return;
+    const before=item.done,next=input.checked;item.done=next;
+    try{await commit(false);}catch{if(item.done===next){item.done=before;input.checked=before;}}
+  });
+}
+
 function bindLife(){
   const content=$('#lifeContent');
   content.addEventListener('submit',async event=>{
@@ -3141,10 +3230,10 @@ async function init(){
   if(syncAllAutoClosedWeeks()||iconsCentered||migrated||monthlyBalancesMigrated)await saveState(state);
   selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;observedCurrentPeriodKey=selectedPeriodKey;ensurePeriod(state,selectedPeriodKey);
   committedState=cloneState(state);
-  bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindDiary();bindSectionManager();bindNutrition();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('dashboard');
+  bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindMonthPlanner();bindDiary();bindSectionManager();bindNutrition();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('dashboard');
   registerServiceWorker();
   const route=new URLSearchParams(location.search).get('section');
-  if(['nutrition','activity','finance'].includes(route))openGardenSection(route);
+  if(['nutrition','activity','finance','monthPlanner'].includes(route))openGardenSection(route);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
   window.addEventListener('focus',()=>refreshCurrentPeriod());
   setInterval(()=>{if(!document.hidden&&periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey)refreshCurrentPeriod();},60000);
@@ -3169,4 +3258,4 @@ function registerServiceWorker(){
     });
   }).catch(()=>{});
 }
-init().catch(()=>{$('#loading').textContent='Не удалось открыть сохраненные данные. Они не были заменены. Попробуй перезапустить приложение или восстановить резервную копию в предыдущей версии.';});
+init().catch(()=>window.finansiStartupUnavailable?.('Не удалось открыть сохранённые данные. Они не были заменены. Попробуй открыть приложение снова.'));

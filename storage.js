@@ -19,6 +19,14 @@ function storedValue(value){
   const {__storageRevision=0,__storageDeleted=false,...state}=value;
   return {state:__storageDeleted?null:state,revision:Number(__storageRevision)||0};
 }
+function readDatabaseWithDeadline(){
+  // Give an unresponsive IndexedDB a deadline on launch. The pending read may
+  // finish later; it never writes. If there is no fallback copy, do not seed
+  // over a store we could not read.
+  let timer;
+  const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('IndexedDB read timeout')),6000);});
+  return Promise.race([readDatabase(),deadline]).finally(()=>clearTimeout(timer));
+}
 async function readDatabase(){
   const db=await openDB();
   try{
@@ -44,10 +52,11 @@ async function writeDatabase(value){
   }finally{db.close();}
 }
 export async function loadState(){
-  let database=null,fallback=null;
-  try{database=storedValue(await readDatabase());}catch{}
+  let database=null,fallback=null,readError=null;
+  try{database=storedValue(await readDatabaseWithDeadline());}catch(error){readError=error??new Error('Хранилище недоступно');}
   try{fallback=storedValue(JSON.parse(localStorage.getItem(FALLBACK_KEY)||'null'));}catch{}
   const newest=[database,fallback].filter(Boolean).sort((a,b)=>b.revision-a.revision)[0];
+  if(!newest&&readError)throw readError;
   lastRevision=newest?.revision||0;
   return newest?.state||null;
 }

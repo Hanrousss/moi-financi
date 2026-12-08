@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../storage.js',import.meta.url),'utf8').replace(/^export /gm,'');
 function storage({database=null,fallback=null,failDatabase=false,failLocal=false,abortWrite=false}={}){
   const data={database,fallback};
-  const context=vm.createContext({Date,JSON,Error,console,
+  const context=vm.createContext({Date,JSON,Error,console,setTimeout,clearTimeout,
     localStorage:{
       getItem:()=>data.fallback&&JSON.stringify(data.fallback),
       setItem:(_,value)=>{if(failLocal)throw new Error('Quota');data.fallback=JSON.parse(value);}
@@ -74,4 +74,9 @@ test('saved data keeps its original top-level shape for earlier app builds',asyn
   const loaded=await s.run('loadState()');
   assert.equal(loaded.salary,100);
   assert.equal(loaded.__storageRevision,undefined);
+});
+
+test('unread storage with no fallback fails safely rather than starting an empty app',async()=>{
+  const s=storage({failDatabase:true});
+  await assert.rejects(s.run('loadState()'),/Database/);
 });

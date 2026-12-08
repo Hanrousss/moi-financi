@@ -6,20 +6,20 @@
   <meta name="theme-color" content="#f2f2f2">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="Мои деньги">
+  <meta name="apple-mobile-web-app-title" content="Делишки">
   <meta name="format-detection" content="telephone=no">
-  <meta name="description" content="Личный планировщик бюджета, накоплений, платежей, покупок и баланса питомца.">
+  <meta name="description" content="Личный трекер: финансы, питание, активность и ежедневник.">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1.8.1">
-  <link rel="icon" type="image/png" href="./icons/favicon.png?v=1.8.1">
-  <link rel="stylesheet" href="./styles.css?v=1.8.1">
-  <title>Мои деньги</title>
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1.8.2">
+  <link rel="icon" type="image/png" href="./icons/favicon.png?v=1.8.2">
+  <link rel="stylesheet" href="./styles.css?v=1.8.2">
+  <title>Делишки</title>
 </head>
 <body>
   <div id="loading" class="loading-screen"><div class="loading-mark">M</div><p id="startupMessage" role="status">Загрузка данных</p><button id="startupRetry" type="button" class="secondary-button" hidden>Открыть снова</button></div>
   <div id="app" class="app-shell" hidden>
     <header class="topbar">
-      <button id="gardenBrand" class="garden-brand" type="button" aria-label="Главная Finansi"><span aria-hidden="true">❧</span> финанси</button><button id="profileAvatarBtn" class="profile-avatar" aria-label="Изменить аватарку" hidden><img id="profileAvatar" src="./icons/icon-192.png" alt="Твоя аватарка"></button><div hidden><div class="section-selector"><span id="screenTitle" hidden></span><div id="sectionMenu" class="section-menu" hidden></div></div></div>
+      <button id="gardenBrand" class="garden-brand" type="button" aria-label="Главная «Делишек»"><span aria-hidden="true">❧</span> делишки</button><button id="profileAvatarBtn" class="profile-avatar" aria-label="Изменить аватарку" hidden><img id="profileAvatar" src="./icons/icon-192.png" alt="Твоя аватарка"></button><div hidden><div class="section-selector"><span id="screenTitle" hidden></span><div id="sectionMenu" class="section-menu" hidden></div></div></div>
 
       <button id="settingsBtn" class="icon-button" aria-label="Настройки"></button>
       <button id="closeOverlayBtn" class="icon-button" aria-label="Закрыть" hidden></button>
@@ -125,6 +125,6 @@
       setTimeout(()=>unavailable('Приложение загружается дольше обычного. Можно попробовать открыть снова, не удаляя данные.'),12000);
     })();
   </script>
-  <script id="finansiBundle" src="./app.bundle.js?v=1.8.1"></script>
+  <script id="finansiBundle" src="./app.bundle.js?v=1.8.2"></script>
 </body>
 </html>

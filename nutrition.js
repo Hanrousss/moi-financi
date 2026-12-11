@@ -218,11 +218,13 @@ export function nutritionFindRecipes(data,week,{products='',maxActiveMinutes=nul
  }).sort((a,b)=>b.score-a.score||a.recipe.title.localeCompare(b.recipe.title,'ru')).slice(0,Math.max(1,Math.min(50,limit)));
 }
 // Plan all requested meals atomically. Occupied slots need an explicit replacement choice.
-export function nutritionPlanMeals(data,weekKey,requests,{replace=false,newRecipes=[]}={}){
+export function nutritionPlanMeals(data,weekKey,requests,{replace=false,newRecipes=[],replaceWeekExtras=false}={}){
  if(nutritionWeekKey(weekKey)!==weekKey||!Array.isArray(requests)||!requests.length||requests.length>21)return {ok:false,error:'Проверь неделю и список блюд'};
  const recipes=[...data.recipes,...newRecipes],known=new Map(recipes.map(r=>[r.id,r]));
  if(new Set(recipes.map(r=>r.id)).size!==recipes.length)return {ok:false,error:'Такой вариант блюда уже существует'};
  const before=data.weeks[weekKey]||createNutritionWeek(),next=structuredClone(before),conflicts=[],slots=new Set();
+ if(replaceWeekExtras&&!replace&&before.days.some(day=>day.extras.some(Boolean)))return {ok:false,conflicts:[{meal:'extra'}],error:'В неделе уже есть перекусы. Для замены всего меню нужно разрешить замену.'};
+ if(replaceWeekExtras)next.days.forEach(day=>{day.extras=[];});
  for(const item of requests){
   const {dayIndex,meal,recipeId,servings,extraIndex=null}=item;
   if(!Number.isInteger(dayIndex)||dayIndex<0||dayIndex>6||!['breakfast','lunch','dinner','extra'].includes(meal)||!known.has(recipeId)||!Number.isFinite(servings)||servings<=0)return {ok:false,error:'Проверь день, блюдо и число порций'};

@@ -1329,10 +1329,19 @@ test('health separates planned purchases, paid checklist entries and direct expe
  assert.doesNotMatch(a.run("checkpointList(currentPeriod(),categoryById('health'))").split('<h3>Оплаченные расходы')[0],/Покупка в планах/);
 });
 
-test('nutrition planning shows two optional starts and retains chosen meals in its day view',()=>{
- const a=app();const intro=a.run('nutritionPlanningPanel(nutritionData(),selectedNutritionWeek())');assert.match(intro,/Есть пожелания/);assert.match(intro,/Из того, что дома/);
- a.run(`const pw=selectedNutritionWeek();pw.planning={mode:'wishes',wishes:'ветчины с сыром',startDay:0,days:2,activeMinutes:25,avoidedProducts:[]};pw.days[0].breakfast={recipeId:nutritionData().recipes.find(r=>r.meal==='breakfast').id,servings:1};`);
- const panel=a.run('nutritionPlanningPanel(nutritionData(),selectedNutritionWeek())');assert.equal((panel.match(/class="planning-day"/g)||[]).length,2);assert.match(panel,/Заменить блюдо/);assert.match(panel,/Уточнить продукты дома/);assert.match(panel,/Что докупить/);assert.match(panel,/Ветчина/);
+test('weekly menus offer three full presets without a per-day setup form',()=>{
+ const a=app();const intro=a.run('nutritionPlanningPanel(nutritionData(),selectedNutritionWeek())');assert.match(intro,/Просто и вкусно/);assert.match(intro,/Ветчина, сыр и грибы/);assert.match(intro,/С заготовками/);assert.doesNotMatch(intro,/data-planning-mode|data-planning-settings|Начать с/);
+ a.run("globalThis.presetBefore=cloneState(state);nutritionPresetPreview={...nutritionBuildWeekPreset(nutritionData(),nutritionSelectedWeek,'favorites'),weekKey:nutritionSelectedWeek};");const panel=a.run('nutritionPlanningPanel(nutritionData(),selectedNutritionWeek())');assert.equal((panel.match(/class=\"week-preset-day\"/g)||[]).length,7);assert.equal((panel.match(/data-week-preset-recipe=/g)||[]).length,21);assert.match(panel,/Выбрать на неделю/);assert.match(panel,/Что докупить/);assert.deepEqual(a.value('state'),a.value('presetBefore'));
+});
+
+test('one click applies all seven days of a preset and reloads without changing finances or pantry',async()=>{
+ const a=app();a.run(`const data=nutritionData(),week=selectedNutritionWeek();week.pantry[data.products[0].id]=123;globalThis.weeklyBefore=cloneState(state);nutritionPresetPreview={...nutritionBuildWeekPreset(data,nutritionSelectedWeek,'simple'),weekKey:nutritionSelectedWeek,stamp:nutritionPresetStamp(data,week)};`);assert.equal(await a.run("nutritionUseWeekPreset('simple')"),true);a.run('state=cloneState(saved.at(-1));');assert.equal(a.value('selectedNutritionWeek().days.filter(d=>d.breakfast&&d.lunch&&d.dinner).length'),7);assert.equal(a.value('selectedNutritionWeek().planning.presetId'),'simple');assert.deepEqual(a.value('state.periods'),a.value('weeklyBefore.periods'));assert.deepEqual(a.value('selectedNutritionWeek().pantry'),a.value('weeklyBefore.life.nutrition.weeks[nutritionSelectedWeek].pantry'));assert.deepEqual(a.value('nutritionData().profile'),a.value('weeklyBefore.life.nutrition.profile'));
+});
+test('a failed preset save restores the complete previous menu and all other data',async()=>{
+ const a=app();a.run(`const data=nutritionData(),week=selectedNutritionWeek();week.days[0].breakfast={recipeId:data.recipes.find(r=>r.meal==='breakfast').id,servings:1};globalThis.presetBeforeFail=cloneState(state);nutritionPresetPreview={...nutritionBuildWeekPreset(data,nutritionSelectedWeek,'favorites'),weekKey:nutritionSelectedWeek,stamp:nutritionPresetStamp(data,week)};saveState=async()=>{throw new Error('disk full');};`);assert.equal(await a.run("nutritionUseWeekPreset('favorites')"),false);assert.deepEqual(a.value('state'),a.value('presetBeforeFail'));
+});
+test('changing saved targets after preview refreshes it without silently applying a different menu',async()=>{
+ const a=app();a.run(`const data=nutritionData(),week=selectedNutritionWeek();nutritionPresetPreview={...nutritionBuildWeekPreset(data,nutritionSelectedWeek,'simple'),weekKey:nutritionSelectedWeek,stamp:nutritionPresetStamp(data,week)};data.profile.targets.kcal=1800;globalThis.staleBefore=cloneState(state);nutritionOpenWeekPreset=id=>{globalThis.refreshedPreset=id;};`);assert.equal(await a.run("nutritionUseWeekPreset('simple')"),false);assert.equal(a.value('refreshedPreset'),'simple');assert.deepEqual(a.value('state'),a.value('staleBefore'));
 });
 
 test('bookmark toggle persists a saved recipe without changing the chosen meals',async()=>{

@@ -310,11 +310,11 @@ test('home displays remaining food and category budgets and month highlights spe
 
 test('approved palette is identical for fresh and existing settings without erasing preferences',()=>{
  const a=app();a.run("currentPeriod().salary=1234.56;state.settings.appearance={preset:'lilac',backgroundImage:'data:image/png;base64,old'};");
- assert.equal(a.value('selectedTheme().bg'),'#f2f2f2');
- assert.equal(a.value('selectedTheme().ink'),'#202020');
+ assert.equal(a.value('selectedTheme().bg'),'#fffaf4');
+ assert.equal(a.value('selectedTheme().ink'),'#54404a');
  assert.equal(a.value('appearanceSettings().preset'),'lilac');
  a.run("state.settings.appearance.preset='checkerRed';");
- assert.equal(a.value('selectedTheme().bg'),'#f2f2f2');
+ assert.equal(a.value('selectedTheme().bg'),'#fffaf4');
  assert.equal(a.value('currentPeriod().salary'),1234.56);
  assert.equal(a.value('appearanceSettings().backgroundImage'),'data:image/png;base64,old');
 });
@@ -1392,12 +1392,27 @@ test('garden navigation keeps settings return context and opens existing nutriti
  a.run(`openGardenSection('dashboard');`);assert.equal(a.value('activeScreen'),'dashboard');
 });
 
-test('garden dashboard uses actual finance, recipe and activity records without changing them',()=>{
+test('light diary dashboard uses actual money, keeps other records intact and assigns no daily tasks',()=>{
  const a=app([2026,11,5,12]);a.run(`nutritionData();lifeData();reconcileSpendable(currentPeriod(),700);globalThis.gardenRecipe=nutritionData().recipes[0];nutritionData().weeks['2026-12-07']=createNutritionWeek();nutritionData().weeks['2026-12-07'].days[0].breakfast={recipeId:gardenRecipe.id,servings:1};nutritionData().profile.targets.kcal=1600;lifeData().activities.push({id:'walk',date:'2026-12-05',kind:'steps',title:'Шаги'});globalThis.gardenBefore=cloneState(state);globalThis.nodes=new Map();document={body:{classList:{add(){}}},querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{dataset:{},innerHTML:'',hidden:false});return nodes.get(selector);}};activeScreen='dashboard';renderGardenShell();`);
- const html=a.value("nodes.get('#gardenHome').innerHTML");assert.match(html,/data-garden-pig/);assert.match(html,/data-pig-pose="rest"/);assert.doesNotMatch(html,/fg-creature/);assert.match(html,/700 BYN/);assert.match(html,/1.?600 ккал/);assert.match(html,/Отметок сегодня: 1/);assert.match(html,/Шаги/);assert.match(html,/cookbook-sketch/);assert.doesNotMatch(html,/1.?240/);
+ const html=a.value("nodes.get('#gardenHome').innerHTML");assert.doesNotMatch(html,/data-garden-pig|fg-hero|data-personal|Меню пока не заполнено|Разобрать планы|Отметить активность/);assert.match(html,/700 BYN/);assert.match(html,/Потрачено за период/);assert.match(html,/Осталось в планах/);assert.match(html,/В копилке/);assert.match(html,/data-expense-picker/);assert.match(html,/data-diary-income/);assert.doesNotMatch(html,/1.?240/);
  assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,5);
- assert.match(a.value("nodes.get('#primaryNav').innerHTML"),/data-garden-open="monthPlanner".*Ежедневник/);
+ assert.match(a.value("nodes.get('#primaryNav').innerHTML"),/data-garden-open="personal".*Моё/);
  assert.deepEqual(a.value('state'),a.value('gardenBefore'));
+});
+
+test('diary finance summary matches budget math and keeps savings separate from expenses',()=>{
+ const a=app([2026,11,11,12]);a.run(`const p=currentPeriod();p.salary=2000;p.categoryBudgets.everyday={plan:300,spent:50};p.mandatory.housingPlan=500;p.mandatory.housingSpent=100;p.mandatory.sections=['payment'];p.mandatory.savingsPlanByn=300;state.payments=[{id:'p',title:'Рассрочка',periodKey:p.key,planned:200,paid:50}];state.savings=[{id:'s',type:'deposit',currency:'byn',amountByn:100,accountAmountByn:100,date:todayISO(),periodKey:p.key}];globalThis.summaryBefore=cloneState(state);`);
+ const summary=a.value('diaryDashboardSummary()');assert.equal(summary.free,'700 BYN');assert.equal(summary.spent,'200 BYN');assert.equal(summary.remaining,'1 000 BYN');assert.equal(summary.savings,'100 BYN');assert.equal(summary.next.amount,'150 BYN');assert.equal(summary.next.title,'Рассрочка');assert.deepEqual(a.value('state'),a.value('summaryBefore'));
+});
+test('new home income is recorded once, survives reload and can be reversed independently',async()=>{
+ const a=app([2026,11,11,12]);a.run(`currentPeriod().salary=1000;currentPeriod().categoryBudgets.everyday.plan=300;diaryIncomeModal();`);
+ await a.run(`modal.submit({amount:100.25,date:'2026-12-11',note:'Подработка'})`);assert.equal(a.value('freeAfterPlans(currentPeriod())'),800.25);assert.equal(a.value('state.account.transactions.length'),1);a.run('state=cloneState(saved.at(-1));');assert.equal(a.value('currentPeriod().extraIncome'),100.25);a.run('deleteAccountOperation(state.account.transactions[0].id)');assert.equal(a.value('freeAfterPlans(currentPeriod())'),700);assert.equal(a.value('currentPeriod().salary'),1000);
+});
+test('failed new home income save restores all user data',async()=>{
+ const a=app([2026,11,11,12]);a.run(`currentPeriod().salary=1000;globalThis.incomeBefore=cloneState(state);saveState=async()=>{throw new Error('disk full');};diaryIncomeModal();`);await assert.rejects(a.run(`modal.submit({amount:100,date:'2026-12-11',note:''})`));assert.deepEqual(a.value('state'),a.value('incomeBefore'));
+});
+test('personal collections and old calendar records roundtrip in the full backup',()=>{
+ const a=app([2026,11,11,12]);a.run(`state.life={plans:[{id:'legacy',title:'Прежний план',done:true}],personal:newPersonal()};state.life.personal.plans.push({id:'new',title:'Мой навык',done:false,steps:[{id:'s',title:'Первый шаг',done:false}]});globalThis.personalBefore=cloneState(state);globalThis.personalRestored=migrateBackupState(JSON.parse(JSON.stringify(state)));`);assert.equal(a.value('validLifeData(personalRestored.life)'),true);assert.deepEqual(a.value('personalRestored.life'),a.value('personalBefore.life'));assert.deepEqual(a.value('personalRestored.periods'),a.value('personalBefore.periods'));
 });
 
 function repeatWeekFixture(a){

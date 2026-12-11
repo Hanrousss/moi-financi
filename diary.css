@@ -1,0 +1,1142 @@
+/* Light diary skin. Loaded after styles.css; existing feature styles stay intact. */
+body.garden-interface {
+  color-scheme: only light;
+  --diary-bg: #fffaf4;
+  --diary-paper: #fffefb;
+  --diary-ink: #54404a;
+  --diary-muted: #7b6873;
+  --diary-line: #e9dedc;
+  --diary-pink: #eed9e1;
+  --diary-soft: #f9edf1;
+  --diary-accent: #845969;
+  --diary-on-accent: #fffafb;
+  --diary-shadow: #69535d18;
+  --fg-paper: var(--diary-bg);
+  --fg-card: var(--diary-paper);
+  --fg-ink: var(--diary-ink);
+  --fg-muted: var(--diary-muted);
+  --fg-line: var(--diary-line);
+  --fg-sage: var(--diary-pink);
+  --fg-deep: var(--diary-accent);
+  --bg: var(--diary-bg);
+  --card: var(--diary-paper);
+  --text: var(--diary-ink);
+  --heading: var(--diary-ink);
+  --muted: var(--diary-muted);
+  --subtle: var(--diary-muted);
+  --line: var(--diary-line);
+  --line-strong: #d7c3ca;
+  --green: var(--diary-pink);
+  --green-dark: var(--diary-accent);
+  --green-soft: var(--diary-soft);
+  --green-tint: var(--diary-bg);
+  --surface-soft: var(--diary-soft);
+  --dark: var(--diary-ink);
+  --on-dark: var(--diary-paper);
+  --on-accent: var(--diary-ink);
+  --red: #a14555;
+  --red-soft: #fae9ed;
+  --red-line: #cc8e9b;
+  --orange: #8b6742;
+  --orange-soft: #f9efdf;
+  --orange-line: #c4a27d;
+  --blue: var(--diary-ink);
+  --blue-soft: var(--diary-soft);
+  --blue-line: var(--diary-line);
+  --lavender: #eee7f5;
+  --peach: #f7e9dd;
+  --grey: var(--diary-muted);
+  --grey-soft: var(--diary-soft);
+  --icon-frame: var(--diary-soft);
+  --icon-frame-line: var(--diary-line);
+  background: var(--diary-bg);
+  color: var(--diary-ink);
+}
+
+html:has(body.garden-interface) {
+  color-scheme: only light;
+  background: #fffaf4 !important;
+}
+
+body.garden-interface .app-shell {
+  background: var(--diary-bg);
+  padding-bottom: calc(104px + var(--safe-bottom));
+}
+
+body.garden-interface #app > .topbar {
+  display: flex;
+  min-height: 66px;
+  margin: 0;
+  padding: 12px 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--diary-bg);
+  color: var(--diary-ink);
+}
+
+body.garden-interface .topbar .garden-brand {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--diary-ink);
+  font: italic 500 29px/1 Georgia, "Times New Roman", serif;
+  letter-spacing: -1.3px;
+}
+
+/* Keep the original brand/pet assets available while omitting them from home. */
+body.garden-interface .topbar .garden-brand > span {
+  display: none;
+}
+
+body.garden-interface #dashboard .fg-hero,
+body.garden-interface #dashboard .fg-room,
+body.garden-interface #dashboard .fg-gentle-note {
+  display: none;
+}
+
+body.garden-interface .topbar .icon-button {
+  background: transparent;
+  color: var(--diary-muted);
+}
+
+body.garden-interface .garden-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  width: min(100%, 520px);
+  padding: 10px 8px calc(10px + var(--safe-bottom));
+  border-top: 1px solid var(--diary-line);
+  background: var(--diary-bg);
+  color: var(--diary-ink);
+}
+
+body.garden-interface .garden-nav button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 5px 0 4px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--diary-muted);
+}
+
+body.garden-interface .garden-nav button > span {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 25px;
+  border-radius: 10px;
+}
+
+body.garden-interface .garden-nav button[aria-current="page"] {
+  background: var(--diary-soft);
+  color: var(--diary-ink);
+}
+
+body.garden-interface .garden-nav button[aria-current="page"] > span {
+  background: transparent;
+}
+
+body.garden-interface .garden-nav svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.6;
+}
+
+body.garden-interface .garden-nav small {
+  max-width: 100%;
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+body.garden-interface .finance-section-nav {
+  gap: 7px;
+  padding-bottom: 16px;
+  scrollbar-width: none;
+}
+
+body.garden-interface .finance-section-nav button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--diary-line);
+  border-radius: 8px;
+  background: var(--diary-paper);
+  color: var(--diary-ink);
+  font-size: 12px;
+}
+
+body.garden-interface .finance-section-nav button[aria-current="page"] {
+  border-color: transparent;
+  background: var(--diary-pink);
+}
+
+body.garden-interface .diary-home,
+body.garden-interface #lifeContent.diary-personal {
+  min-width: 0;
+  color: var(--diary-ink);
+  filter: none;
+  -webkit-filter: none;
+  background: repeating-linear-gradient(
+    transparent,
+    transparent 31px,
+    #e9dedc42 31px,
+    #e9dedc42 32px
+  );
+}
+
+body.garden-interface .diary-home button,
+body.garden-interface .diary-personal button {
+  color: var(--diary-ink);
+}
+
+body.garden-interface .diary-home svg,
+body.garden-interface .diary-personal svg {
+  flex-shrink: 0;
+  stroke-width: 1.6;
+}
+
+body.garden-interface .diary-home-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 16px 0 23px;
+}
+
+body.garden-interface .diary-home-heading h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  color: var(--diary-ink);
+  font: 400 28px/1.15 Georgia, "Times New Roman", serif;
+  letter-spacing: -.6px;
+}
+
+body.garden-interface .diary-home-heading h1 > span,
+body.garden-interface .diary-home-heading > .diary-bow {
+  display: inline-block;
+  font-size: 26px;
+  transform: rotate(12deg);
+}
+
+body.garden-interface .diary-home-heading > .diary-bow {
+  margin-right: auto;
+}
+
+body.garden-interface .diary-home-heading time,
+body.garden-interface .diary-home-heading > small,
+body.garden-interface .diary-home-heading .diary-date {
+  color: var(--diary-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+body.garden-interface .diary-home-heading > small {
+  margin-left: auto;
+}
+
+body.garden-interface .diary-budget {
+  position: relative;
+  min-width: 0;
+  margin: 0 0 21px;
+  padding: 20px 17px 17px;
+  border: 1px solid var(--diary-line);
+  border-radius: 5px;
+  background: var(--diary-paper);
+  box-shadow: 0 3px 0 #e9dedc80;
+}
+
+body.garden-interface .diary-budget::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  right: 22px;
+  width: 24px;
+  height: 35px;
+  background: var(--diary-pink);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+  transform: rotate(5deg);
+  pointer-events: none;
+}
+
+body.garden-interface .diary-budget-top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  margin-bottom: 25px;
+}
+
+body.garden-interface .diary-budget-top > button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+
+body.garden-interface .diary-budget-top > button svg {
+  width: 15px;
+  height: 15px;
+  color: var(--diary-accent);
+}
+
+body.garden-interface .diary-budget-top > button svg:last-child {
+  width: 12px;
+  height: 12px;
+  color: var(--diary-muted);
+}
+
+body.garden-interface .diary-budget-top > span,
+body.garden-interface .diary-budget-top > small {
+  flex-shrink: 0;
+  max-width: 48%;
+  padding-right: 22px;
+  color: var(--diary-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+body.garden-interface .diary-balance-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 10px;
+  margin-bottom: 23px;
+}
+
+body.garden-interface .diary-balance-row > span {
+  grid-column: 1;
+  grid-row: 1;
+  display: block;
+  margin-bottom: 8px;
+  color: var(--diary-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+body.garden-interface .diary-balance-row > div:not(.diary-money-actions) {
+  grid-column: 1;
+  min-width: 0;
+}
+
+body.garden-interface .diary-balance-row > div:not(.diary-money-actions) > span {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--diary-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+body.garden-interface .diary-balance-row strong {
+  grid-column: 1;
+  grid-row: 2;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  font: 400 clamp(29px, 8.5vw, 40px)/1.1 Georgia, "Times New Roman", serif;
+  letter-spacing: -1.1px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+body.garden-interface .diary-balance-row strong small {
+  font-size: .58em;
+  letter-spacing: 0;
+}
+
+body.garden-interface .diary-money-actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  align-self: center;
+}
+
+body.garden-interface .diary-money-actions button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border: 1px solid var(--diary-line);
+  border-radius: 50%;
+  background: var(--diary-bg);
+  color: var(--diary-ink);
+}
+
+body.garden-interface .diary-money-actions button:first-child {
+  border-color: transparent;
+  background: var(--diary-accent);
+  color: var(--diary-on-accent);
+}
+
+body.garden-interface .diary-money-actions svg {
+  width: 18px;
+  height: 18px;
+}
+
+body.garden-interface .diary-budget-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--diary-line);
+}
+
+body.garden-interface .diary-budget-stats > div {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 7px;
+}
+
+body.garden-interface .diary-budget-stats span {
+  color: var(--diary-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+body.garden-interface .diary-budget-stats b {
+  font-size: 17px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+body.garden-interface .diary-next-payment {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 74px;
+  gap: 10px;
+  margin: 0;
+  padding: 17px 0;
+  border: 0;
+  border-bottom: 1px solid var(--diary-line);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+
+body.garden-interface .diary-next-payment > span {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  min-width: 35px;
+  min-height: 40px;
+  padding: 4px 6px;
+  border: 1px solid var(--diary-line);
+  border-radius: 4px;
+  background: var(--diary-soft);
+  color: var(--diary-accent);
+}
+
+body.garden-interface .diary-next-payment > span b {
+  font: 400 21px/1.1 Georgia, "Times New Roman", serif;
+}
+
+body.garden-interface .diary-next-payment > span small {
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+body.garden-interface .diary-next-payment > span svg {
+  width: 18px;
+  height: 18px;
+}
+
+body.garden-interface .diary-next-payment > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+body.garden-interface .diary-next-payment > div small,
+body.garden-interface .diary-next-payment > div > span {
+  color: var(--diary-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+body.garden-interface .diary-next-payment > div b {
+  font-size: 12px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+body.garden-interface .diary-next-payment > strong {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: right;
+}
+
+body.garden-interface .diary-savings {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 15px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  text-align: left;
+}
+
+body.garden-interface .diary-savings > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--diary-muted);
+}
+
+body.garden-interface .diary-savings > b {
+  max-width: 50%;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+body.garden-interface .diary-savings svg {
+  width: 18px;
+  height: 18px;
+}
+
+body.garden-interface .diary-home-links {
+  display: grid;
+  gap: 0;
+}
+
+body.garden-interface .diary-module {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 78px;
+  padding: 16px 3px;
+  border: 0;
+  border-bottom: 1px solid var(--diary-line);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+
+body.garden-interface .diary-module > span:first-child {
+  flex-shrink: 0;
+  width: 37px;
+  font-size: 27px;
+  text-align: center;
+}
+
+body.garden-interface .diary-module > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+body.garden-interface .diary-module b {
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+body.garden-interface .diary-module small {
+  color: var(--diary-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+body.garden-interface .diary-module > svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  margin-left: auto;
+  color: var(--diary-muted);
+}
+
+body.garden-interface #lifeContent.diary-personal {
+  padding: 0 0 24px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+body.garden-interface .diary-personal-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 19px 0 24px;
+}
+
+body.garden-interface .diary-personal-heading h1 {
+  margin: 0;
+  font: 400 34px/1.1 Georgia, "Times New Roman", serif;
+  letter-spacing: -1px;
+}
+
+body.garden-interface .diary-personal-heading > span {
+  color: var(--diary-accent);
+  font: 400 30px/1 Georgia, "Times New Roman", serif;
+}
+
+body.garden-interface .diary-personal-layout {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 13px;
+  align-items: start;
+}
+
+body.garden-interface .diary-tabs {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  gap: 10px;
+  min-width: 0;
+}
+
+body.garden-interface .diary-tabs button {
+  width: 44px;
+  min-width: 44px;
+  min-height: 87px;
+  padding: 12px 9px;
+  border: 1px solid var(--diary-line);
+  border-radius: 5px;
+  background: var(--diary-paper);
+  color: var(--diary-muted);
+  font-size: 12px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+body.garden-interface .diary-tabs button[aria-current="page"],
+body.garden-interface .diary-tabs button[aria-selected="true"],
+body.garden-interface .diary-tabs button.active {
+  border-color: transparent;
+  background: var(--diary-pink);
+  color: var(--diary-ink);
+}
+
+body.garden-interface .diary-tabs button:active:not(:disabled) {
+  transform: rotate(180deg) scale(.97);
+}
+
+body.garden-interface .diary-personal-content {
+  min-width: 0;
+}
+
+body.garden-interface .diary-plans-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 0 12px;
+}
+
+body.garden-interface .diary-plans-heading h2 {
+  min-width: 0;
+  margin: 0;
+  font: 400 22px/1.2 Georgia, "Times New Roman", serif;
+  letter-spacing: -.4px;
+  overflow-wrap: anywhere;
+}
+
+body.garden-interface .diary-plans-heading > button {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--diary-soft);
+  color: var(--diary-accent);
+}
+
+body.garden-interface .diary-plans-heading > button svg {
+  width: 18px;
+  height: 18px;
+}
+
+body.garden-interface .diary-plan-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 78px;
+  margin: 0 0 9px;
+  padding: 18px 12px;
+  border: 1px solid var(--diary-line);
+  border-radius: 5px;
+  background: var(--diary-paper);
+  text-align: left;
+}
+
+body.garden-interface .diary-plan-row > span:first-child {
+  flex-shrink: 0;
+  font-size: 26px;
+}
+
+body.garden-interface .diary-plan-row > span:nth-child(2),
+body.garden-interface .diary-plan-row > div {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+
+body.garden-interface .diary-plan-row b {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+body.garden-interface .diary-plan-row small {
+  color: var(--diary-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+body.garden-interface .diary-plan-row > svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  color: var(--diary-muted);
+}
+
+body.garden-interface .diary-calendar-link {
+  margin-top: 24px;
+}
+
+body.garden-interface .diary-bingo {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+}
+
+body.garden-interface .diary-wish {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 106px;
+  gap: 9px;
+  padding: 13px 4px 11px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--diary-soft);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+body.garden-interface .diary-wish > span:first-child {
+  font-size: 25px;
+  line-height: 1.15;
+}
+
+body.garden-interface .diary-wish.done::after {
+  content: "✓";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--diary-accent);
+  color: var(--diary-on-accent);
+  font-size: 11px;
+  line-height: 1;
+}
+
+body.garden-interface .diary-wish.empty {
+  border-color: var(--diary-line);
+  border-style: dashed;
+  background: var(--diary-paper);
+  color: var(--diary-muted);
+}
+
+body.garden-interface .diary-wish > svg {
+  width: 21px;
+  height: 21px;
+}
+
+body.garden-interface .diary-bingo-banner,
+body.garden-interface .diary-bingo-celebration {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 15px 0;
+  color: var(--diary-accent);
+  font-size: 13px;
+}
+
+body.garden-interface .diary-win-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--diary-line);
+}
+
+body.garden-interface .diary-win-row > span:first-child {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 43px;
+  height: 43px;
+  border-radius: 12px;
+  background: var(--diary-soft);
+  font-size: 25px;
+  transform: rotate(-5deg);
+}
+
+body.garden-interface .diary-win-row > div {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+body.garden-interface .diary-win-row b {
+  font-size: 13px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+body.garden-interface .diary-win-row small {
+  color: var(--diary-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+body.garden-interface .diary-plan-detail {
+  min-width: 0;
+  padding-top: 14px;
+}
+
+body.garden-interface .diary-plan-detail > h1 {
+  margin: 2px 0 22px;
+  font: 400 29px/1.2 Georgia, "Times New Roman", serif;
+  letter-spacing: -.7px;
+  overflow-wrap: anywhere;
+}
+
+body.garden-interface .diary-plan-detail > small {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--diary-muted);
+  font-size: 11px;
+}
+
+body.garden-interface .diary-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-bottom: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--diary-muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+body.garden-interface .diary-back svg {
+  width: 15px;
+  height: 15px;
+}
+
+body.garden-interface .diary-step {
+  min-width: 0;
+  border-top: 1px solid var(--diary-line);
+}
+
+body.garden-interface .diary-step:last-child {
+  border-bottom: 1px solid var(--diary-line);
+}
+
+body.garden-interface .diary-step-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 58px;
+  padding: 17px 0;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  text-align: left;
+}
+
+body.garden-interface .diary-step-toggle > span:first-child {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 23px;
+  height: 23px;
+  border: 1px solid var(--diary-line);
+  border-radius: 50%;
+  color: var(--diary-muted);
+  font-size: 11px;
+}
+
+body.garden-interface .diary-step-toggle > span:nth-child(2) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+body.garden-interface .diary-step-toggle > span.done,
+body.garden-interface .diary-step-toggle[aria-pressed="true"] > span:first-child {
+  border-color: transparent;
+  background: var(--diary-pink);
+  color: var(--diary-ink);
+}
+
+body.garden-interface .diary-step-toggle > svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  color: var(--diary-muted);
+}
+
+body.garden-interface .diary-step-body {
+  min-width: 0;
+  padding: 0 0 17px 32px;
+}
+
+body.garden-interface .diary-step-body p {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+body.garden-interface .diary-step-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+
+body.garden-interface .diary-step-tools button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--diary-soft);
+  color: var(--diary-accent);
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: left;
+}
+
+body.garden-interface .diary-step-tools svg {
+  width: 13px;
+  height: 13px;
+}
+
+body.garden-interface .diary-personal .diary-step-done,
+body.garden-interface .diary-personal-content > .diary-add-win {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--diary-accent);
+  color: var(--diary-on-accent);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+body.garden-interface .diary-personal-content > .diary-add-win {
+  margin-top: 22px;
+  border-color: var(--diary-line);
+  background: var(--diary-paper);
+  color: var(--diary-ink);
+}
+
+body.garden-interface .diary-step-done svg {
+  width: 16px;
+  height: 16px;
+}
+
+body.garden-interface .diary-step-saved {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 0;
+  color: var(--diary-accent);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+body.garden-interface .diary-step-saved svg {
+  width: 15px;
+  height: 15px;
+}
+
+body.garden-interface .diary-empty {
+  margin: 14px 0 20px;
+  padding: 0;
+  color: var(--diary-muted);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+body.garden-interface .diary-timer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 0;
+}
+
+body.garden-interface .diary-timer strong {
+  color: var(--diary-accent);
+  font: 400 27px/1.1 Georgia, "Times New Roman", serif;
+  font-variant-numeric: tabular-nums;
+}
+
+body.garden-interface .diary-timer button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--diary-soft);
+}
+
+body.garden-interface .diary-wish-actions {
+  display: grid;
+  gap: 10px;
+}
+
+body.garden-interface .diary-wish-actions > button {
+  width: 100%;
+  min-height: 44px;
+}
+
+@media (max-width: 374px) {
+  body.garden-interface .diary-budget {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  body.garden-interface .diary-budget-top > span,
+  body.garden-interface .diary-budget-top > small {
+    max-width: 45%;
+    padding-right: 18px;
+  }
+
+  body.garden-interface .diary-balance-row {
+    gap: 0 8px;
+  }
+
+  body.garden-interface .diary-money-actions {
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  body.garden-interface .diary-budget-stats {
+    gap: 10px;
+  }
+
+  body.garden-interface .diary-personal-layout {
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 9px;
+  }
+
+  body.garden-interface .diary-plan-row {
+    gap: 8px;
+    padding-right: 9px;
+    padding-left: 9px;
+  }
+
+  body.garden-interface .diary-wish {
+    min-height: 116px;
+  }
+
+  body.garden-interface .garden-nav {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+}
+
+@media (pointer: coarse) {
+  body.garden-interface .finance-section-nav button,
+  body.garden-interface .diary-budget-top > button {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.garden-interface .diary-home button,
+  body.garden-interface .diary-personal button,
+  body.garden-interface .garden-nav button {
+    transition: none;
+  }
+}

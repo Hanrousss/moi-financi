@@ -15,13 +15,14 @@ import {
 import { NUTRITION_MEALS, createNutrition, nutritionWeekKey, nutritionDate, createNutritionWeek, nutritionEntries, nutritionRecipeTotals, nutritionDayTotals, nutritionBatches, nutritionShopping, validateNutrition, nutritionDayStatus, nutritionRecommendations, nutritionActiveMinutes, nutritionRecipePreference, nutritionSetPreference, nutritionFindRecipes, nutritionPlanMeals, nutritionSubstituteRecipe, NUTRITION_PREP_BASES, nutritionPrepOptions, nutritionBuildPrepPlan, nutritionSharedPrep } from './nutrition.js';
 import { ensureNutritionStarters } from './nutrition-starters.js';
 import { loadState, saveState, clearState } from './storage.js';
+import { validPersonal, createPersonalController, diaryDashboardHtml } from './personal.js';
 import { mascotSavedReaction, mascotDayScene, mascotRoomForDay } from './mascot.js';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.8.6';
+const APP_BUILD='1.8.7';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -558,7 +559,7 @@ Object.assign(THEME_PRESETS,{
   checkerRed:{...THEME_PRESETS.sand,label:'Шахматы · красный',description:'Чёрно-белый и вишнёвый',accent:'#b92d45',onAccent:'#ffffff',bg:'#f4f1ed',card:'#fffefa',ink:'#262422',muted:'#706964',dark:'#242322',onDark:'#fffaf5',line:'#e2dcd6',soft:'#eee7e0',success:'#47633e',checker:true},
   checkerPink:{...THEME_PRESETS.lilac,label:'Шахматы · розовый',description:'Чёрно-белый и bubblegum',accent:'#f2a8ce',bg:'#fbf1f7',card:'#fffafd',ink:'#302730',muted:'#796675',dark:'#29252b',onDark:'#fff7fc',line:'#eadce6',soft:'#f3e1ed',success:'#45644c',checker:true}
 });
-const APPROVED_THEME={label:'Бумажный чек',accent:'#d9d9d9',bg:'#f2f2f2',card:'#ffffff',ink:'#202020',muted:'#747474',dark:'#202020',onDark:'#fafafa',line:'#dddddd',soft:'#ededed',success:'#404040',red:'#333333',redSoft:'#e6e6e6',warning:'#555555',warningSoft:'#eeeeee'};
+const APPROVED_THEME={label:'Светлый ежедневник',accent:'#eed9e1',bg:'#fffaf4',card:'#fffefb',ink:'#54404a',muted:'#7b6873',dark:'#845969',onDark:'#fffafb',line:'#e9dedc',soft:'#f9edf1',success:'#845969',red:'#975263',redSoft:'#f9e9ee',warning:'#845969',warningSoft:'#f9edf1'};
 function selectedTheme(){return APPROVED_THEME;}
 function applyAppearance(){
   if(!state?.settings)return;
@@ -685,6 +686,7 @@ function toast(message){const el=$('#toast');el.textContent=message;el.hidden=fa
 let paymentViewPeriod='';
 let gardenReturnScreen='dashboard';
 function setScreen(id){
+  personalController?.leave();
   document.querySelector('.order-done')?.click();
   if(id==='month')id='home';
   if(!['life','settings'].includes(id))lifeSection='home';
@@ -703,7 +705,8 @@ function setScreen(id){
 function openOverlay(id){if(id==='settings')gardenReturnScreen=activeScreen;setScreen(id);}
 function closeOverlay(){setScreen(activeScreen==='settings'?gardenReturnScreen:lifeSection==='home'?'home':'life');}
 
-const GARDEN_SECTIONS=[{id:'dashboard',title:'Главная',icon:'home'},{id:'finance',title:'Финанси',icon:'wallet'},{id:'nutrition',title:'Питание',icon:'utensils'},{id:'activity',title:'Активность',icon:'dumbbell'},{id:'monthPlanner',title:'Ежедневник',icon:'calendar'}];
+const GARDEN_COMPANION_ENABLED=false;
+const GARDEN_SECTIONS=[{id:'dashboard',title:'Главная',icon:'home'},{id:'finance',title:'Финансы',icon:'wallet'},{id:'nutrition',title:'Питание',icon:'utensils'},{id:'activity',title:'Активность',icon:'dumbbell'},{id:'personal',title:'Моё',icon:'bookmark'}];
 const GARDEN_FINANCE_SCREENS=['home','food','savings','payments','purchases','pet','gifts'];
 function gardenLineIcon(name,size=20){return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name]||iconPaths.wallet}</svg>`;}
 function gardenCompanionState(free,hasActivity=true){
@@ -743,6 +746,7 @@ function refreshGardenPetDay(){
  hero.querySelector('[data-pet-state]').textContent=status.tag+' '+status.copy;
 }
 function playGardenPet(scene){
+ if(!GARDEN_COMPANION_ENABLED)return;
  if(!Object.hasOwn(GARDEN_PET_SCENES,scene))return;
  gardenPetReaction=scene;gardenPetReactionUntil=Date.now()+9500;
  clearTimeout(gardenPetReactionTimer);
@@ -767,14 +771,15 @@ function gardenNutritionPreview(data,today=todayISO()){
 }
 function gardenMainSection(){
  const screen=activeScreen==='settings'?gardenReturnScreen:activeScreen;
- return screen==='life'?lifeSection:GARDEN_FINANCE_SCREENS.includes(screen)?'finance':'dashboard';
+ return screen==='life'?(['personal','monthPlanner'].includes(lifeSection)?'personal':lifeSection):GARDEN_FINANCE_SCREENS.includes(screen)?'finance':'dashboard';
 }
 function openGardenSection(section){
+ if(section==='monthPlanner'){switchLife('monthPlanner');return;}
  if(!GARDEN_SECTIONS.some(s=>s.id===section))return;
  if(section==='finance'){
   selectedPeriodKey=currentPeriod().key;setScreen('home');void maybeAskCarryover();return;
  }
- if(['nutrition','activity','monthPlanner'].includes(section)){switchLife(section);return;}
+ if(['nutrition','activity','personal'].includes(section)){switchLife(section);return;}
  setScreen('dashboard');
 }
 function renderGardenShell(){
@@ -784,10 +789,25 @@ function renderGardenShell(){
  const finance=$('#financeSectionNav');finance.hidden=!GARDEN_FINANCE_SCREENS.includes(activeScreen);
  if(!finance.hidden)finance.innerHTML=[['home','Обзор'],['savings','Копилка'],['purchases','Покупки'],['payments','Платежи'],['pet',sectionLabel('pet')],['gifts','Подарки']].map(([id,title])=>`<button type="button" data-finance-screen="${id}" ${activeScreen===id?'aria-current="page"':''}>${esc(title)}</button>`).join('');
  if(activeScreen!=='dashboard')return;
- const period=currentPeriod(),free=freeAfterPlans(period),status=gardenPetStatus(period,free);
- const nutrition=nutritionData(),menu=gardenNutritionPreview(nutrition),activities=lifeData().activities.filter(a=>a.date===todayISO()),root=$('#gardenHome');
- root.dataset.mood=status.mood;root.dataset.room=mascotRoomForDay(gardenPetLastDay);
- root.innerHTML=gardenHeroHtml(status)+`<div class="fg-content"><div class="fg-section-heading"><h2>Твой день</h2><span>${esc(new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'}))}</span></div><button type="button" class="fg-finance-widget" data-garden-open="finance"><span class="fg-widget-top"><span>${gardenLineIcon('wallet',16)} Финанси</span>${gardenLineIcon('chevronRight',16)}</span><span class="fg-balance-label">${free<0?'После всех планов не хватает':'Свободно после планов'}</span><strong>${esc(formatByn(free))}</strong><span class="fg-budget-line">${esc(periodTitle(period.key))}<span class="fg-care-chip">${gardenLineIcon(free<0?'info':'check',12)} ${free<0?'Разобрать планы':'Планы учтены'}</span></span></button><button type="button" class="garden-expense" data-expense-picker>${gardenLineIcon('minus',18)} Записать расход</button><div class="fg-widget-grid"><button type="button" class="fg-small-widget" data-garden-open="nutrition"><span class="fg-widget-top">${gardenLineIcon('utensils',17)}${gardenLineIcon('chevronRight',16)}</span><h3>Питание</h3><span>${menu.count?`Меню с ${esc(new Date(menu.key+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long'}))}`:'Меню пока не заполнено'}</span><div class="fg-plates garden-meal-thumbs">${menu.recipes.length?menu.recipes.map(r=>nutritionSketch(r)).join(''):gardenLineIcon('utensils',30)}</div><small>${nutrition.profile.targets.kcal>0?'Цель · '+nutritionNumber(nutrition.profile.targets.kcal)+' ккал':'Подобрать блюда на неделю'}</small></button><button type="button" class="fg-small-widget" data-garden-open="activity"><span class="fg-widget-top">${gardenLineIcon('dumbbell',17)}${gardenLineIcon('chevronRight',16)}</span><h3>Активность</h3><span>${activities.length?'Отметок сегодня: '+activities.length:'Немного движения'}</span><div class="fg-walk">${gardenLineIcon('dumbbell',28)}</div><small>${activities.length?esc(activities.map(a=>a.title).join(', ')):'Отметить активность'}</small></button></div><div class="fg-gentle-note">${gardenLineIcon('heart',13)}<span>${esc(status.note)}</span></div></div>`;
+ const root=$('#gardenHome');
+ root.innerHTML=diaryDashboardHtml(diaryDashboardSummary(),esc,gardenLineIcon);
+}
+
+function diaryDashboardSummary(){
+ const period=currentPeriod(),next=state.payments.filter(p=>p.periodKey>=period.key&&num(p.planned)>num(p.paid)).sort((a,b)=>a.periodKey.localeCompare(b.periodKey)||String(a.dueDate||'').localeCompare(String(b.dueDate||'')))[0];
+ const spent=roundMoney(periodSpentTotal(state,period)-periodSavingsDepositedByn(state,period.key)-num(period.mandatory.reserveAllocated));
+ const usd=savingsBalanceUsd(state),byn=savingsBalanceByn(state);
+ return {free:formatByn(freeAfterPlans(period)),spent:formatByn(spent),remaining:formatByn(remainingPlannedOutflows(state,period)),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(roundMoney(num(next.planned)-num(next.paid)))}:null};
+}
+function diaryIncomeModal(){
+ openModal('Новый доход',[{name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true},{name:'date',label:'Дата',type:'date',required:true,value:todayISO()},{name:'note',label:'Комментарий'}],async v=>{
+  if(!Number.isFinite(v.amount)||v.amount<=0||!/^\d{4}-\d{2}-\d{2}$/.test(v.date)||Number.isNaN(Date.parse(v.date)))return;
+  const before=cloneState(state),period=ensurePeriod(state,accountPeriodKey(v.date)),oldExtra=num(period.extraIncome);
+  period.extraIncome=roundMoney(oldExtra+v.amount);
+  const tx=recordAccountDelta(v.amount,{type:'income',date:v.date,periodKey:period.key,note:v.note?.trim()||'Доход',linkedId:`income:${period.key}`});
+  if(tx)Object.assign(tx,{previousSalary:num(period.salary),previousExtraIncome:oldExtra,salaryDelta:0,extraIncomeDelta:v.amount,extraIncomeDate:v.date});
+  try{await commit();closeModal();}catch(error){state=before;renderAll();throw error;}
+ });
 }
 
 function gardenHeroHtml(status){
@@ -2138,6 +2158,7 @@ function bindStaticEvents(){
 }
 function bindDelegatedEvents(){
   document.addEventListener('click',e=>{
+    if(e.target.closest('[data-diary-income]')){diaryIncomeModal();return;}
     const pig=e.target.closest('[data-garden-pig]');
     if(pig){greetGardenPig(pig);return;}
     const section=e.target.closest('[data-garden-open]');
@@ -2226,11 +2247,16 @@ function bindDelegatedEvents(){
 }
 
 // Personal sections keep their records together in the existing full backup.
-const LIFE_SECTIONS={home:'Финанси',nutrition:'Питание',plans:'Планы',ideas:'Для дома',activity:'Активность',learning:'Изучение',media:'Книги, кино и игры',places:'Места',blog:'Блог',portfolio:'Портфолио',diary:'Дневник',monthPlanner:'Ежедневник'};
+const LIFE_SECTIONS={home:'Финанси',nutrition:'Питание',plans:'Планы',personal:'Моё',ideas:'Для дома',activity:'Активность',learning:'Изучение',media:'Книги, кино и игры',places:'Места',blog:'Блог',portfolio:'Портфолио',diary:'Дневник',monthPlanner:'Ежедневник'};
 let lifeSection='home',lifeDetail=null,activityMonth=toISODate(new Date()).slice(0,7);
+let personalController;
+function personalUI(){
+ return personalController??=createPersonalController({state:()=>state,restore:value=>{state=value;},save:()=>commit(true,{petReaction:false}),render:()=>renderAll(),container:()=>$('#lifeContent'),active:()=>activeScreen==='life'&&lifeSection==='personal',calendar:()=>switchLife('monthPlanner'),esc,icon:gardenLineIcon,uid,today:todayISO,modal:openModal,closeModal,toast});
+}
 function validLifeData(data){
   if(data==null)return true;
   if(typeof data!=='object'||Array.isArray(data))return false;
+  if(!validPersonal(data.personal))return false;
   if(!validPlannerMonths(data.monthPlanner))return false;
   if(data.nutrition!=null&&!validateNutrition(data.nutrition))return false;
   const record=x=>x&&typeof x.id==='string'&&typeof x.title==='string'&&['text','links','image','image2'].every(k=>x[k]==null||typeof x[k]==='string')&&(x.entries==null||Array.isArray(x.entries)&&x.entries.every(record));
@@ -2251,15 +2277,16 @@ function lifeUrl(value){try{const u=new URL(value);return ['https:','http:'].inc
 function lifeLinks(text){return String(text||'').split('\n').map(line=>{const url=lifeUrl(line.trim());return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(url).hostname)} ↗</a>`:''}).join('');}
 function lifePicture(src){return typeof src==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(src)?`<img src="${esc(src)}" alt="" loading="lazy">`:'';}
 function switchLife(section){
-  if(!['home','nutrition','activity','monthPlanner'].includes(section)&&!visibleSections().some(s=>s.id===section))return;
+  if(!['home','nutrition','activity','monthPlanner','personal'].includes(section)&&!visibleSections().some(s=>s.id===section))return;
   lifeSection=section;lifeDetail=null;
   setScreen(section==='home'?'home':'life');
 }
 function renderLife(){
   if(!$('#lifeContent'))return;
   const isLife=activeScreen==='life';
+  $('#lifeContent').classList.toggle('diary-personal',lifeSection==='personal');
   $('#lifeContent').classList.toggle('nutrition-book',lifeSection==='nutrition');
-  $('#lifeContent').classList.toggle('life-monochrome',!['nutrition','monthPlanner'].includes(lifeSection));
+  $('#lifeContent').classList.toggle('life-monochrome',!['nutrition','monthPlanner','personal'].includes(lifeSection));
   $('#screenTitle').textContent=sectionName(lifeSection);
   $('.bottom-nav').hidden=isLife||lifeSection!=='home';
   renderSectionMenu();renderSectionSettings();
@@ -2267,6 +2294,7 @@ function renderLife(){
   const data=lifeData();
   const custom=customSections().find(s=>s.id===lifeSection);if(custom){renderCustomSection(custom);return;}
   if(lifeSection==='nutrition'){renderNutrition();return;}
+  if(lifeSection==='personal'){personalUI().render();return;}
   if(lifeSection==='monthPlanner'){renderMonthPlanner();return;}
   if(lifeSection==='plans'){
     $('#lifeContent').innerHTML=`<form class="plan-entry"><input name="title" required aria-label="Новый план" placeholder="Что запланировать?" autocomplete="off"><button class="mini-icon" type="submit" aria-label="Добавить план">${icon('plus',20)}</button></form><div class="life-stack">${data.plans.map(plan=>`<div class="life-check-row"><label><input type="checkbox" data-plan-check="${esc(plan.id)}" ${plan.done?'checked':''}><span class="${plan.done?'life-done':''}">${esc(plan.title)}</span></label></div>`).join('')}</div>`;
@@ -3356,6 +3384,7 @@ function clearRetiredCloudSession(){try{localStorage.removeItem('finansi-cloud-m
 
 
 function bindPhonePetPreview(){
+  if(!GARDEN_COMPANION_ENABLED)return;
   // Demo controls are exposed only inside this site's dedicated iPhone wrapper.
   if(window.parent===window||new URLSearchParams(location.search).get('phone-preview')!=='1')return;
   try{
@@ -3385,10 +3414,10 @@ async function init(){
   if(syncAllAutoClosedWeeks()||iconsCentered||migrated||monthlyBalancesMigrated)await saveState(state);
   selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;observedCurrentPeriodKey=selectedPeriodKey;ensurePeriod(state,selectedPeriodKey);
   committedState=cloneState(state);
-  bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindMonthPlanner();bindDiary();bindSectionManager();bindNutrition();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('dashboard');
+  bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindMonthPlanner();personalUI().bind();bindDiary();bindSectionManager();bindNutrition();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('dashboard');
   registerServiceWorker();
   const route=new URLSearchParams(location.search).get('section');
-  if(['nutrition','activity','finance','monthPlanner'].includes(route))openGardenSection(route);
+  if(['nutrition','activity','finance','monthPlanner','personal'].includes(route))openGardenSection(route);
   bindPhonePetPreview();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
   window.addEventListener('focus',()=>refreshCurrentPeriod());

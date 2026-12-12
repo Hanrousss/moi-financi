@@ -33,12 +33,12 @@ export function nutritionApplyBalancedChoice(data,weekKey,{dayIndex,meal,extraIn
  const week=data.weeks[weekKey];if(!week)return {ok:false,error:'Неделя не найдена'};
  const candidate={...data,recipes:[...data.recipes,...newRecipes],weeks:{...data.weeks,[weekKey]:structuredClone(week)}};
  const options=nutritionPlanningOptions(candidate,candidate.weeks[weekKey],dayIndex,meal,extraIndex,{avoidProductId});
- const option=options.find(r=>r.recipe.id===recipeId);if(!option)return {ok:false,error:'Для этого блюда пока не найден день в заданных КБЖУ. Можно выбрать другой вариант или уточнить цели.'};
+ const option=options.find(r=>r.recipe.id===recipeId);if(!option)return {ok:false,error:'Для этого блюда пока не найдено сочетание в заданных КБЖУ. Можно выбрать другое блюдо.'};
  const portion=servings??option.servings;
  const requests=[{dayIndex,meal,extraIndex,recipeId,servings:portion},...(data.profile.targets.kcal>0&&data.profile.targets.protein>0?option.completion.map(r=>({...r,dayIndex})):[])];
  const result=nutritionPlanMeals(candidate,weekKey,requests,{replace:true});if(!result.ok)return result;
  const targets=data.profile.targets;
- if(targets.kcal>0&&targets.protein>0&&!nutritionDayStatus(candidate,candidate.weeks[weekKey].days[dayIndex]).fits)return {ok:false,error:'Эта порция выводит день за заданные КБЖУ. Подойдёт '+option.servings+' порции или другое блюдо.'};
+ if(targets.kcal>0&&targets.protein>0&&!nutritionDayStatus(candidate,candidate.weeks[weekKey].days[dayIndex]).fits)return {ok:false,error:'Эта порция не подходит к остальному меню по КБЖУ. Подойдёт '+option.servings+' порции или другое блюдо.'};
  const final=nutritionPlanMeals(data,weekKey,requests,{replace:true,newRecipes});return {...final,completion:option.completion};
 }
 export function nutritionIngredientUses(week,productId,recipes){

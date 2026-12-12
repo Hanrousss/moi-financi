@@ -10,7 +10,7 @@ function fixture(){const data=createNutrition();ensureNutritionStarters(data);en
 test('all weekly presets contain seven complete balanced days and do not mutate saved data',()=>{
  const data=fixture(),before=structuredClone(data),signatures=[];
  for(const preset of NUTRITION_WEEK_PRESETS){const result=nutritionBuildWeekPreset(data,key,preset.id);assert.equal(result.ok,true,result.error);assert.equal(result.days.length,7);assert(result.days.every(day=>['breakfast','lunch','dinner'].every(k=>day[k])&&nutritionDayStatus(data,day).fits));assert(result.days.every(day=>day.extras.length===0));assert.deepEqual(data,before);signatures.push(JSON.stringify(result.days));}
- assert.equal(new Set(signatures).size,3);
+ assert.equal(new Set(signatures).size,6);
 });
 test('default 1600 menu uses saved goals when present and never overwrites the profile',()=>{
  const data=fixture();data.profile.targets={kcal:null,protein:null,fat:null,carbs:null};const before=structuredClone(data.profile);const plan=nutritionBuildWeekPreset(data,key,'simple');assert(plan.ok);assert(plan.totals.every(t=>Math.abs(t.kcal-1600)<=100));assert.deepEqual(data.profile,before);data.profile.targets={kcal:1800,protein:100,fat:null,carbs:null};const other=nutritionBuildWeekPreset(data,key,'simple');assert(other.ok);assert(other.totals.every(t=>Math.abs(t.kcal-1800)<=100&&t.protein>=100));
@@ -26,4 +26,10 @@ test('a preview preserves already bought positions and impossible goals fail wit
 });
 test('whole-week extras cannot be erased by the lower-level planner without explicit replacement',()=>{
  const data=fixture(),week=data.weeks[key],extra=data.recipes.find(r=>r.meal==='snack'),r=data.recipes.find(r=>r.meal==='breakfast');week.days[0].extras=[{recipeId:extra.id,servings:1}];const before=structuredClone(data);assert.equal(nutritionPlanMeals(data,key,[{recipeId:r.id,meal:'breakfast',dayIndex:0,servings:1}],{replaceWeekExtras:true}).ok,false);assert.deepEqual(data,before);
+});
+test('six curated menu compositions stay stable when only pantry quantities change',()=>{
+ const data=fixture(),before=NUTRITION_WEEK_PRESETS.map(p=>nutritionBuildWeekPreset(data,key,p.id));data.weeks[key].pantry[data.products[0].id]=10000;const after=NUTRITION_WEEK_PRESETS.map(p=>nutritionBuildWeekPreset(data,key,p.id));assert.equal(before.length,6);for(let i=0;i<6;i++){assert(before[i].ok);assert(after[i].ok);assert.deepEqual(after[i].days,before[i].days);assert(before[i].description);}
+});
+test('the active menu pointer survives export and rejects missing or invalid calendar keys',()=>{
+ const data=fixture();assert(nutritionApplyWeekPreset(data,key,'simple').ok);assert.equal(data.activeMenuKey,key);assert(validateNutrition(JSON.parse(JSON.stringify(data))));for(const bad of ['__proto__','2026-12-15','2026-12-21',{},42])assert.equal(validateNutrition({...data,activeMenuKey:bad}),false);
 });

@@ -53,6 +53,7 @@ export function validateNutrition(value){
  const unique=rows=>Array.isArray(rows)&&rows.length<=2000&&rows.every(x=>object(x)&&id(x.id))&&new Set(rows.map(x=>x.id)).size===rows.length;
  const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&nutritionDate(x)===x;
  if(!object(value)||value.version!==1||!object(value.profile)||!unique(value.products)||!unique(value.recipes)||!object(value.weeks))return false;
+ if(value.activeMenuKey!=null&&(typeof value.activeMenuKey!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value.activeMenuKey)||Number.isNaN(Date.parse(value.activeMenuKey))||nutritionWeekKey(value.activeMenuKey)!==value.activeMenuKey||!Object.hasOwn(value.weeks,value.activeMenuKey)))return false;
  if(value.receiptImports!=null&&!validateReceiptHistory(value.receiptImports))return false;
  if(value.groceryCatalogStatus!=null&&!validateGroceryCatalogStatus(value.groceryCatalogStatus))return false;
  if(Object.values(value.weeks).some(w=>w&&w.planning!=null&&(!object(w.planning)||!['wishes','pantry'].includes(w.planning.mode)||!text(w.planning.wishes)||w.planning.wishes.length>500||!Number.isInteger(w.planning.startDay)||w.planning.startDay<0||w.planning.startDay>6||!Number.isInteger(w.planning.days)||w.planning.days<1||w.planning.startDay+w.planning.days>7||!nullable(w.planning.activeMinutes)||!Array.isArray(w.planning.avoidedProducts)||w.planning.avoidedProducts.some(id=>!value.products.some(p=>p.id===id)))))return false;

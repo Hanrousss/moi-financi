@@ -1,9 +1,12 @@
 import {createNutritionWeek,nutritionWeekKey,nutritionRecipeAllowed,nutritionRecipePreference,nutritionActiveMinutes,nutritionRecipeTotals,nutritionDayTotals,nutritionPlanMeals,nutritionShopping} from './nutrition.js';
 
 export const NUTRITION_WEEK_PRESETS=Object.freeze([
- {id:'simple',title:'Просто и вкусно',emoji:'🍝',description:'Простые блюда без долгой готовки',minutes:20},
- {id:'favorites',title:'Ветчина, сыр и грибы',emoji:'🧀',description:'Любимые сочетания на всю неделю',minutes:25},
- {id:'batch',title:'С заготовками',emoji:'🥘',description:'Повторы блюд, чтобы готовить сразу на пару дней',minutes:25}
+ {id:'simple',title:'Просто и вкусно',emoji:'🍝',description:'Лаваш, оладьи и простые домашние блюда',minutes:20,recipes:{breakfast:['b1','b2','b6','b8','b10','b12','b15'],lunch:['l1','l3','l6','l7','l9','l10','l14'],dinner:['d1','d3','d4','d9','d10','d11','d14']}},
+ {id:'favorites',title:'Ветчина, сыр и грибы',emoji:'🧀',description:'Омлеты, сырные соусы и любимые сочетания',minutes:25,recipes:{breakfast:['b1','b3','b7','b9','b10','b11','b14','b15'],lunch:['l3','l6','l7','l10','l11','l14','l15'],dinner:['d2','d3','d6','d8','d9','d10','d16']}},
+ {id:'batch',title:'Готовим на пару дней',emoji:'🥘',description:'Тефтели, запеканки и блюда на несколько порций',minutes:25,recipes:{breakfast:['b2','b6','b8','b11','b14','b15'],lunch:['l1','l2','l4','l5','l6','l11','l15'],dinner:['d2','d4','d5','d11','d13','d15','d16']}},
+ {id:'oven',title:'Духовка и вкусные соусы',emoji:'🫕',description:'Курица в соусе, картофель и ленивые запеканки',minutes:25,recipes:{breakfast:['b2','b8','b11','b12','b14','b15'],lunch:['l1','l5','l10','l11','l14','l15'],dinner:['d2','d3','d4','d8','d11','d13','d15','d16']}},
+ {id:'chicken',title:'Курица и любимые гарниры',emoji:'🍗',description:'Терияки, домашняя шаурма и сырные соусы',minutes:40,recipes:{breakfast:['b1','b2','b4','b6','b8','b10','b12','b14'],lunch:['l1','l3','l6','l13','l14'],dinner:['d1','d4','d6','d11','d13','d15']}},
+ {id:'comfort',title:'Паста и домашняя классика',emoji:'🍲',description:'Лазанья, паста, мясные соусы и сытные завтраки',minutes:40,recipes:{breakfast:['b1','b2','b5','b8','b9','b11','b14','b15'],lunch:['l2','l3','l4','l8','l11','l13','l16'],dinner:['d1','d2','d5','d9','d12','d14','d16']}}
 ]);
 const WEEK_MEALS=['breakfast','lunch','dinner'];
 const WEEK_MACROS=['kcal','protein','fat','carbs'];
@@ -25,9 +28,8 @@ function presetRecipeInfo(data,week,recipe,preset){
  if(/творог/.test(names)&&!/тесто|начинк|сырник|олад|блин|маффин/i.test(recipe.title+' '+recipe.instructions))return null;
  const favorite=Number(/ветчин/.test(names))+Number(/\bсыр\b|сыр полутв/i.test(names))+Number(/шампин|гриб/i.test(names));
  const batch=!!(recipe.batchRecommended||recipe.prepBaseId||/запек|в духовке/i.test(recipe.instructions));
- const stock=recipe.ingredients.filter(i=>(week.pantry[i.productId]||0)>=Math.min(50,i.quantity/recipe.portions)).length;
  const liked=nutritionRecipePreference(data,recipe)==='liked';
- const rank=active*.18-(liked?4:0)-Math.min(stock,3)*.7-(preset.id==='favorites'?favorite*5:0)-(preset.id==='batch'&&batch?6:0);
+ const rank=active*.18-(liked?4:0)-(preset.id==='favorites'?favorite*5:0)-(preset.id==='batch'&&batch?6:0);
  return {recipe,totals,rank,favorite,batch};
 }
 // Compute balanced day combinations once, then vary them across seven days.
@@ -37,7 +39,7 @@ export function nutritionBuildWeekPreset(data,weekKey,presetId){
  const preset=NUTRITION_WEEK_PRESETS.find(p=>p.id===presetId);
  if(!preset)return {ok:false,error:'Меню не найдено'};
  const original=data.weeks[weekKey]||createNutritionWeek(),targets=nutritionPresetTargets(data);
- const pools=WEEK_MEALS.map(meal=>data.recipes.filter(r=>r.meal===meal).map(r=>presetRecipeInfo(data,original,r,preset)).filter(Boolean).sort((a,b)=>a.rank-b.rank||a.recipe.id.localeCompare(b.recipe.id)).slice(0,16));
+ const pools=WEEK_MEALS.map(meal=>data.recipes.filter(r=>r.meal===meal&&preset.recipes[meal].includes(r.libraryKey)).map(r=>presetRecipeInfo(data,original,r,preset)).filter(Boolean).sort((a,b)=>a.rank-b.rank||a.recipe.id.localeCompare(b.recipe.id)));
  if(pools.some(p=>!p.length))return {ok:false,error:'Для этого меню пока не хватает подходящих блюд в библиотеке.'};
  const options=[],multipliers=[.75,1,1.25,1.5];
  for(const breakfast of pools[0])for(const lunch of pools[1])for(const dinner of pools[2]){
@@ -86,7 +88,7 @@ export function nutritionBuildWeekPreset(data,weekKey,presetId){
  if(days.some(day=>!presetFits(nutritionDayTotals(data,day),targets)))return {ok:false,error:'Не удалось точно проверить порции меню. Сохранённая неделя не изменена.'};
  const shopping=nutritionShopping(data,candidateWeek),previousShopping=nutritionShopping(data,original);
  const bought=original.bought.filter(id=>(shopping.rows.find(r=>r.id===id)?.toBuy||0)<=(previousShopping.rows.find(r=>r.id===id)?.toBuy||0));
- return {ok:true,id:preset.id,title:preset.title,emoji:preset.emoji,targets,days,totals:days.map(day=>nutritionDayTotals(data,day)),shopping,bought};
+ return {ok:true,id:preset.id,title:preset.title,description:preset.description,emoji:preset.emoji,targets,days,totals:days.map(day=>nutritionDayTotals(data,day)),shopping,bought};
 }
 
 export function nutritionApplyWeekPreset(data,weekKey,presetId,{replace=false}={}){
@@ -103,5 +105,6 @@ export function nutritionApplyWeekPreset(data,weekKey,presetId,{replace=false}={
  // Only the chosen week changes; pantry and the shopping/preparation progress
  // are reconciled by nutritionPlanMeals against the complete previous menu.
  data.weeks[weekKey]=candidate.weeks[weekKey];
+ data.activeMenuKey=weekKey;
  return {...result,preview};
 }

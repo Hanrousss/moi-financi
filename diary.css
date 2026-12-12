@@ -1,34 +1,79 @@
 /* Light diary skin. Loaded after styles.css; existing feature styles stay intact. */
-.nutrition-book .week-preset-choices{display:grid;gap:12px;margin:18px 0}
-.nutrition-book .week-preset-choice{display:flex;align-items:center;gap:15px;width:100%;padding:17px 15px;border:1px solid var(--line);border-radius:16px;background:var(--card);text-align:left}
-.nutrition-book .week-preset-emoji{font-size:30px;flex-shrink:0}
-.nutrition-book .week-preset-choice>span:last-child{display:grid;gap:7px;min-width:0}
-.nutrition-book .week-preset-choice b{font-size:15px;font-weight:500;overflow-wrap:anywhere}
-.nutrition-book .week-preset-choice small{font-size:12px;line-height:1.5;color:var(--muted)}
-.nutrition-book .week-preset-link{font-size:11px;color:var(--green-dark);margin-top:3px}
-.nutrition-book .week-preset-heading{display:flex;align-items:center;gap:12px;margin:18px 0}
-.nutrition-book .week-preset-heading>span{font-size:32px}
-.nutrition-book .week-preset-heading h2{margin:0 0 5px}
-.nutrition-book .week-preset-heading small{font-size:12px;color:var(--muted)}
-.nutrition-book .week-preset-preview{display:grid;gap:13px;margin:18px 0}
-.nutrition-book .week-preset-day{border-bottom:1px solid var(--line);padding-bottom:15px;min-width:0}
-.nutrition-book .week-preset-day header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
-.nutrition-book .week-preset-day header b{font-size:14px;font-weight:500}
-.nutrition-book .week-preset-day header>span{font-size:12px;white-space:nowrap;color:var(--muted)}
-.nutrition-book .week-preset-meals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-.nutrition-book .week-preset-meals button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:110px;padding:10px 5px;border:1px solid var(--line);border-radius:12px;background:var(--card);text-align:center}
-.nutrition-book .week-preset-meals small{font-size:11px;color:var(--muted)}
-.nutrition-book .week-preset-meals .cookbook-sketch{width:44px;height:42px;object-fit:contain;flex-shrink:0}
-.nutrition-book .week-preset-meals b{font-size:11px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;line-height:1.5}
-.nutrition-book .week-preset-macros{display:block;font-size:11px;line-height:1.6;color:var(--muted);margin:8px 0 0}
-.nutrition-book .week-preset-shopping{padding:14px 0;margin:0 0 15px;border-block:1px solid var(--line)}
-.nutrition-book .week-preset-shopping summary{font-size:14px;min-height:35px;line-height:1.7}
-.nutrition-book .week-preset-shopping ul{padding:0;list-style:none;margin:8px 0 12px}
-.nutrition-book .week-preset-shopping li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;font-size:12px;border-bottom:1px solid var(--line)}
-.nutrition-book .week-preset-shopping li span{min-width:0;overflow-wrap:anywhere}
-.nutrition-book .week-preset-shopping li b{font-weight:500;white-space:nowrap}
-.nutrition-book .week-preset-shopping>small{font-size:11px;line-height:1.6;color:var(--muted)}
-.nutrition-book .week-preset-apply{width:100%;margin:12px 0;min-height:46px}
+.nutrition-book .menu-catalog {
+  --menu-paper: var(--diary-paper, #fffefb);
+  --menu-ink: var(--diary-ink, #54404a);
+  --menu-muted: var(--diary-muted, #7b6873);
+  --menu-line: var(--diary-line, #e9dedc);
+  --menu-soft: var(--diary-soft, #f9edf1);
+  --menu-accent: var(--diary-accent, #845969);
+  min-width: 0;
+  color: var(--menu-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.nutrition-book .menu-catalog-heading { margin: 20px 0 18px; }
+.nutrition-book .menu-catalog-heading h2 { margin: 0; font: 400 28px/1.15 Georgia, serif; color: var(--menu-ink); }
+.nutrition-book .menu-catalog-heading p { margin: 7px 0 0; font-size: 12px; color: var(--menu-muted); }
+.nutrition-book .menu-catalog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 15px; align-items: stretch; }
+.nutrition-book .menu-catalog-card { display: flex; flex-direction: column; gap: 11px; min-width: 0; width: 100%; padding: 16px 14px 13px; border: 1px solid var(--menu-line); border-radius: 12px; background: var(--menu-paper); color: var(--menu-ink); text-align: left; }
+.nutrition-book .menu-catalog-card-heading { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+.nutrition-book .menu-catalog-card-heading > b { min-width: 0; font: 400 22px/1.2 Georgia, serif; overflow-wrap: anywhere; }
+.nutrition-book .menu-catalog-card-heading > span { flex-shrink: 0; font-size: 24px; line-height: 1.2; }
+.nutrition-book .menu-catalog-meta { font-size: 11px; line-height: 1.5; color: var(--menu-muted); }
+.nutrition-book .menu-catalog-cover { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px 8px; width: 100%; min-width: 0; padding: 9px 5px; border-radius: 9px; background: var(--menu-soft); }
+.nutrition-book .menu-catalog-cover > span { display: grid; place-items: center; min-width: 0; min-height: 50px; }
+.nutrition-book .menu-catalog-cover .cookbook-sketch { display: block; width: 53px; max-width: 100%; height: 49px; object-fit: contain; }
+.nutrition-book .menu-catalog-names { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 36px; font-size: 12px; line-height: 1.5; color: var(--menu-ink); overflow-wrap: anywhere; }
+.nutrition-book .menu-catalog-card-bottom { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin-top: auto; padding-top: 9px; border-top: 1px solid var(--menu-line); font-size: 12px; color: var(--menu-accent); }
+.nutrition-book .menu-catalog-card-bottom > span { font-size: 18px; line-height: 1; }
+.nutrition-book .menu-catalog-active { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-width: 0; margin: 4px 0 23px; padding: 13px 12px; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--menu-paper); text-align: left; }
+.nutrition-book .menu-catalog-active-copy { display: grid; gap: 5px; min-width: 0; }
+.nutrition-book .menu-catalog-active-copy > small { color: var(--menu-muted); font-size: 11px; }
+.nutrition-book .menu-catalog-active-copy > b { font-size: 14px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.nutrition-book .menu-catalog-active-copy > span { color: var(--menu-accent); font-size: 11px; }
+.nutrition-book .menu-catalog-active .menu-catalog-cover { flex-shrink: 0; width: 102px; gap: 2px; padding: 5px; background: transparent; }
+.nutrition-book .menu-catalog-active .menu-catalog-cover > span { min-height: 36px; }
+.nutrition-book .menu-catalog-active .cookbook-sketch { width: 29px; height: 32px; }
+.nutrition-book .menu-catalog-back { min-height: 44px; margin: 0 0 5px; padding: 7px 0; color: var(--menu-muted); font: 12px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.nutrition-book .menu-catalog-detail-heading { display: flex; align-items: center; gap: 13px; margin: 15px 0 18px; }
+.nutrition-book .menu-catalog-detail-heading > span { font-size: 35px; flex-shrink: 0; }
+.nutrition-book .menu-catalog-detail-heading > div { min-width: 0; }
+.nutrition-book .menu-catalog-detail-heading h2 { margin: 3px 0 7px; color: var(--menu-ink); font: 400 27px/1.15 Georgia, serif; overflow-wrap: anywhere; }
+.nutrition-book .menu-catalog-detail-heading small { display: block; color: var(--menu-muted); font-size: 11px; }
+.nutrition-book .menu-catalog-detail-heading p { margin: 0; color: var(--menu-muted); font-size: 12px; line-height: 1.5; }
+body.garden-interface .nutrition-book .menu-catalog-apply { width: 100%; min-height: 46px; margin: 0 0 12px; padding: 12px; border: 0; border-radius: 12px; background: var(--menu-accent); color: var(--diary-on-accent, #fffafb); font: 500 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.nutrition-book .menu-catalog-replace-note { margin: 0 0 16px; color: var(--menu-muted); font-size: 11px; line-height: 1.6; }
+.nutrition-book .menu-catalog-macros { margin: 0 0 23px; color: var(--menu-muted); font-size: 11px; line-height: 1.6; }
+.nutrition-book .menu-catalog-composition-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 7px 10px; margin: 24px 0 6px; }
+.nutrition-book .menu-catalog-composition-heading h3 { margin: 0; font: 400 23px/1.2 Georgia, serif; color: var(--menu-ink); }
+.nutrition-book .menu-catalog-composition-heading > span { color: var(--menu-muted); font-size: 11px; line-height: 1.5; }
+.nutrition-book .menu-catalog-recipe-note { margin: 0 0 20px; font-size: 11px; line-height: 1.5; color: var(--menu-muted); }
+.nutrition-book .menu-catalog-composition { display: grid; gap: 23px; }
+.nutrition-book .menu-catalog-group { min-width: 0; }
+.nutrition-book .menu-catalog-group > h3 { margin: 0 0 9px; color: var(--menu-accent); font: 400 21px/1.2 Georgia, serif; }
+.nutrition-book .menu-catalog-dishes { border-top: 1px solid var(--menu-line); }
+.nutrition-book .menu-catalog-dish { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 72px; padding: 10px 0; border: 0; border-bottom: 1px solid var(--menu-line); border-radius: 0; background: transparent; color: var(--menu-ink); text-align: left; }
+.nutrition-book .menu-catalog-dish .cookbook-sketch { flex-shrink: 0; width: 48px; height: 47px; object-fit: contain; }
+.nutrition-book .menu-catalog-dish > span:not(.menu-catalog-dish-arrow) { display: grid; gap: 5px; min-width: 0; flex: 1; }
+.nutrition-book .menu-catalog-dish b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; line-height: 1.4; }
+.nutrition-book .menu-catalog-dish small { font-size: 11px; line-height: 1.5; color: var(--menu-muted); }
+.nutrition-book .menu-catalog-dish-arrow { flex-shrink: 0; margin-left: auto; color: var(--menu-muted); font-size: 21px; }
+.nutrition-book .menu-catalog-shopping { margin: 27px 0 12px; padding: 0; border-top: 1px solid var(--menu-line); border-bottom: 1px solid var(--menu-line); }
+.nutrition-book .menu-catalog-shopping > summary { min-height: 46px; padding: 12px 0; color: var(--menu-ink); font-size: 14px; line-height: 1.5; }
+.nutrition-book .menu-catalog-shopping ul { margin: 0 0 14px; padding: 0; list-style: none; }
+.nutrition-book .menu-catalog-shopping li { display: flex; align-items: start; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid var(--menu-line); font-size: 12px; line-height: 1.5; }
+.nutrition-book .menu-catalog-shopping li > span { min-width: 0; overflow-wrap: anywhere; }
+.nutrition-book .menu-catalog-shopping li > b { flex-shrink: 0; max-width: 45%; font-weight: 500; overflow-wrap: anywhere; text-align: right; }
+.nutrition-book .menu-catalog-shopping > p { margin: 0 0 15px; font-size: 12px; line-height: 1.6; color: var(--menu-muted); }
+@media(max-width:374px) {
+  .nutrition-book .menu-catalog-card { padding: 14px 12px 12px; }
+  .nutrition-book .menu-catalog-active { gap: 8px; padding-inline: 10px; }
+  .nutrition-book .menu-catalog-active .menu-catalog-cover { width: 88px; padding: 2px; }
+  .nutrition-book .menu-catalog-active .cookbook-sketch { width: 27px; height: 29px; }
+  .nutrition-book .menu-catalog-detail-heading { gap: 10px; }
+  .nutrition-book .menu-catalog-detail-heading h2 { font-size: 25px; }
+  .nutrition-book .menu-catalog-dish { gap: 8px; }
+  .nutrition-book .menu-catalog-dish .cookbook-sketch { width: 43px; height: 43px; }
+}
 body.garden-interface {
   color-scheme: only light;
   --diary-bg: #fffaf4;

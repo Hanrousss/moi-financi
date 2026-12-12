@@ -220,7 +220,7 @@ export function nutritionFindRecipes(data,week,{products='',maxActiveMinutes=nul
 }
 // Plan all requested meals atomically. Occupied slots need an explicit replacement choice.
 export function nutritionPlanMeals(data,weekKey,requests,{replace=false,newRecipes=[],replaceWeekExtras=false}={}){
- if(nutritionWeekKey(weekKey)!==weekKey||!Array.isArray(requests)||!requests.length||requests.length>21)return {ok:false,error:'Проверь неделю и список блюд'};
+ if(nutritionWeekKey(weekKey)!==weekKey||!Array.isArray(requests)||!requests.length||requests.length>7*(3+30))return {ok:false,error:'Проверь неделю и список блюд'};
  const recipes=[...data.recipes,...newRecipes],known=new Map(recipes.map(r=>[r.id,r]));
  if(new Set(recipes.map(r=>r.id)).size!==recipes.length)return {ok:false,error:'Такой вариант блюда уже существует'};
  const before=data.weeks[weekKey]||createNutritionWeek(),next=structuredClone(before),conflicts=[],slots=new Set();

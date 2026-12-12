@@ -11,9 +11,22 @@ export const NUTRITION_WEEK_PRESETS=Object.freeze([
 const WEEK_MEALS=['breakfast','lunch','dinner'];
 const WEEK_MACROS=['kcal','protein','fat','carbs'];
 const presetRound=n=>Math.round((n+Number.EPSILON)*100)/100;
+// Indicative BYN per kilogram or litre. Actual package prices take priority.
+const planningRates={egg:7.2,chicken:15,beef:35.3,mince:13,ham:21,cheese:24,milk:2.45,cottage:12,yogurt:10,lavash:10,bread:6,rice:3.63,pasta:5,noodles:6,flour:2,sugar:3,oil:6,soy:19,passata:9,mushrooms:16.76,cucumber:7,tomato:9,cabbage:2,carrot:2,onion:2,potato:1.28,apple:4,berries:18,garlic:13,ginger:22,coffee:65,broccoli:13,banana:6,peanut:25,cocoa:48,chickpeas:12,tea:48,pear:7,cinnamon:65,starch:10};
+export function presetShopping(data,week){
+ const products=data.products.map(product=>{
+  const offer=product.marketOffers?.[data.grocery?.store||'edostavka'];
+  if(offer)return {...product,price:offer};
+  if(product.price?.byn!=null)return product;
+  const rate=planningRates[product.id.replace('starter-product-','')];
+  if(!rate||!product.price?.quantity)return product;
+  return {...product,price:{...product.price,byn:presetRound(rate*product.price.quantity/1000)}};
+ });
+ return nutritionShopping({...data,products},week);
+}
 export function nutritionPresetTargets(data){
  const goals=data.profile.targets;
- return {...goals,kcal:goals.kcal>0?goals.kcal:1600};
+ return goals.kcal||goals.protein||goals.fat||goals.carbs ? {...goals,kcal:goals.kcal||1620} : {kcal:1620,protein:124,fat:62,carbs:140};
 }
 function presetFits(totals,targets){
  return WEEK_MACROS.every(k=>Number.isFinite(totals[k]))&&Math.abs(presetRound(totals.kcal-targets.kcal))<=100&&(!(targets.protein>0)||totals.protein>=targets.protein)&&['fat','carbs'].every(k=>targets[k]==null||Math.abs(totals[k]-targets[k])<=Math.max(.1,targets[k]*.1)+1e-8);
@@ -24,7 +37,7 @@ function presetRecipeInfo(data,week,recipe,preset){
  const totals=nutritionRecipeTotals(data,recipe),active=nutritionActiveMinutes(recipe);
  if(!WEEK_MACROS.every(k=>Number.isFinite(totals[k]))||!(totals.kcal>0)||active==null||active>preset.minutes)return null;
  const names=recipe.ingredients.map(i=>data.products.find(p=>p.id===i.productId)?.name||'').join(' ').toLocaleLowerCase('ru');
- if(/овсян/.test(names))return null;
+ if(/апельсин|мандарин|овсян/.test(names)||(/перец сладкий|сладкий перец|болгарский перец/.test(names)&&!/фарширован/i.test(recipe.title)))return null;
  if(/творог/.test(names)&&!/тесто|начинк|сырник|олад|блин|маффин/i.test(recipe.title+' '+recipe.instructions))return null;
  const favorite=Number(/ветчин/.test(names))+Number(/\bсыр\b|сыр полутв/i.test(names))+Number(/шампин|гриб/i.test(names));
  const batch=!!(recipe.batchRecommended||recipe.prepBaseId||/запек|в духовке/i.test(recipe.instructions));
@@ -39,6 +52,9 @@ export function nutritionBuildWeekPreset(data,weekKey,presetId){
  const preset=NUTRITION_WEEK_PRESETS.find(p=>p.id===presetId);
  if(!preset)return {ok:false,error:'Меню не найдено'};
  const original=data.weeks[weekKey]||createNutritionWeek(),targets=nutritionPresetTargets(data);
+ const coffee=data.recipes.find(r=>r.libraryKey==='coffee'&&nutritionRecipeAllowed(data,r)&&!r.ingredients.some(i=>original.planning?.avoidedProducts?.includes(i.productId)));
+ const extras=coffee?[{recipeId:coffee.id,servings:3}]:[];
+ const drinks=coffee?nutritionRecipeTotals(data,coffee,3):{kcal:0,protein:0,fat:0,carbs:0};
  const pools=WEEK_MEALS.map(meal=>data.recipes.filter(r=>r.meal===meal&&preset.recipes[meal].includes(r.libraryKey)).map(r=>presetRecipeInfo(data,original,r,preset)).filter(Boolean).sort((a,b)=>a.rank-b.rank||a.recipe.id.localeCompare(b.recipe.id)));
  if(pools.some(p=>!p.length))return {ok:false,error:'Для этого меню пока не хватает подходящих блюд в библиотеке.'};
  const options=[],multipliers=[.75,1,1.25,1.5];
@@ -47,7 +63,7 @@ export function nutritionBuildWeekPreset(data,weekKey,presetId){
   if(preset.id==='batch'&&!(lunch.batch||dinner.batch))continue;
   let best=null;
   for(const bs of multipliers)for(const ls of multipliers){
-   const base=Object.fromEntries(WEEK_MACROS.map(k=>[k,presetRound(breakfast.totals[k]*bs)+presetRound(lunch.totals[k]*ls)]));
+   const base=Object.fromEntries(WEEK_MACROS.map(k=>[k,drinks[k]+presetRound(breakfast.totals[k]*bs)+presetRound(lunch.totals[k]*ls)]));
    let lo=.5,hi=2;
    for(const k of WEEK_MACROS){
     let min,max;
@@ -66,8 +82,8 @@ export function nutritionBuildWeekPreset(data,weekKey,presetId){
     const totals=Object.fromEntries(WEEK_MACROS.map(k=>[k,presetRound(base[k]+presetRound(dinner.totals[k]*ds))]));
     if(!presetFits(totals,targets))continue;
     const awkwardPortion=Math.abs(ds*4-Math.round(ds*4))>1e-8?6:0;
-    const score=Math.abs(totals.kcal-targets.kcal)/70+(Math.abs(bs-1)+Math.abs(ls-1)+Math.abs(ds-1))*25+awkwardPortion+breakfast.rank+lunch.rank+dinner.rank;
-    if(!best||score<best.score)best={score,totals,day:{breakfast:{recipeId:breakfast.recipe.id,servings:bs},lunch:{recipeId:lunch.recipe.id,servings:ls},dinner:{recipeId:dinner.recipe.id,servings:ds},extras:[]}};
+    const score=Math.abs(totals.kcal-targets.kcal)/8+(targets.protein?Math.abs(totals.protein-targets.protein)*1.5:0)+(Math.abs(bs-1)+Math.abs(ls-1)+Math.abs(ds-1))*25+awkwardPortion+breakfast.rank+lunch.rank+dinner.rank;
+    if(!best||score<best.score)best={score,totals,day:{breakfast:{recipeId:breakfast.recipe.id,servings:bs},lunch:{recipeId:lunch.recipe.id,servings:ls},dinner:{recipeId:dinner.recipe.id,servings:ds},extras}};
    }
   }
   if(best)options.push(best);
@@ -86,14 +102,28 @@ export function nutritionBuildWeekPreset(data,weekKey,presetId){
  }
  const candidateWeek={...structuredClone(original),days};
  if(days.some(day=>!presetFits(nutritionDayTotals(data,day),targets)))return {ok:false,error:'Не удалось точно проверить порции меню. Сохранённая неделя не изменена.'};
- const shopping=nutritionShopping(data,candidateWeek),previousShopping=nutritionShopping(data,original);
+ // Reuse a balanced day when that saves a package and keeps the week within budget.
+ const limit=data.profile.budget||200;
+ let shopping=presetShopping(data,candidateWeek);
+ while(shopping.total!=null&&shopping.total>limit){
+  let swap=null;
+  for(let i=0;i<days.length;i++)for(const alternate of days){
+   if(days[i]===alternate||days.filter(d=>JSON.stringify(d)===JSON.stringify(alternate)).length>=3)continue;
+   const candidateDays=days.slice();candidateDays[i]=alternate;
+   const basket=presetShopping(data,{...candidateWeek,days:candidateDays});
+   if(basket.total!=null&&basket.total<(swap?.basket.total??shopping.total))swap={i,alternate,basket};
+  }
+  if(!swap)break;
+  days[swap.i]=structuredClone(swap.alternate);shopping=swap.basket;
+ }
+ const previousShopping=nutritionShopping(data,original);
  const bought=original.bought.filter(id=>(shopping.rows.find(r=>r.id===id)?.toBuy||0)<=(previousShopping.rows.find(r=>r.id===id)?.toBuy||0));
  return {ok:true,id:preset.id,title:preset.title,description:preset.description,emoji:preset.emoji,targets,days,totals:days.map(day=>nutritionDayTotals(data,day)),shopping,bought};
 }
 
 export function nutritionApplyWeekPreset(data,weekKey,presetId,{replace=false}={}){
  const preview=nutritionBuildWeekPreset(data,weekKey,presetId);if(!preview.ok)return preview;
- const requests=preview.days.flatMap((day,dayIndex)=>WEEK_MEALS.map(meal=>({dayIndex,meal,...day[meal]})));
+ const requests=preview.days.flatMap((day,dayIndex)=>[...WEEK_MEALS.map(meal=>({dayIndex,meal,...day[meal]})),...day.extras.map(entry=>({dayIndex,meal:"extra",...entry}))]);
  const candidate=structuredClone(data);
  const before=candidate.weeks[weekKey];
  const occupied=before?.days.some(day=>WEEK_MEALS.some(meal=>day[meal])||day.extras.some(Boolean));

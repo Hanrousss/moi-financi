@@ -68,13 +68,14 @@ test('all scheduled payments and mandatory plans belong to the selected month', 
   const state = fresh(), period = ensurePeriod(state,'2027-01');
   period.mandatory.sections=['payment','reserve'];
   period.salary = 3000.99;
+  period.carryoverConfirmed=true; // Isolate this month's payment arithmetic from earlier fixtures.
   period.mandatory.housingPlan = 1200.50;
   period.mandatory.housingSpent = 200.25;
   period.mandatory.reservePlan = 10.01;
   period.mandatory.reserveAllocated = 0.01;
   state.payments.push({id:'one',periodKey:period.key,planned:100.10,paid:37.56},{id:'two',periodKey:period.key,planned:200.20,paid:200.21},{id:'elsewhere',periodKey:'2026-12',planned:9999,paid:8888});
-  assert.equal(periodSpentTotal(state,period),438.03);
-  assert.equal(remainingPlannedOutflows(state,period),1072.79);
+  assert.equal(periodSpentTotal(state,period),438.02);
+  assert.equal(remainingPlannedOutflows(state,period),1062.79);
   assert.equal(liveFreeBalance(state,period),1490.17);
   assert.equal(balance(state,'2026-09'),0);
 });

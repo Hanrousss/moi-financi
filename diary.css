@@ -1215,3 +1215,22 @@ body.garden-interface .diary-wish-actions > button {
     transition: none;
   }
 }
+
+/* Financial planning uses the existing diary paper, ink and button styles. */
+.forecast-badge{display:inline-block;font-size:.7rem;font-weight:400;border:1px solid currentColor;border-radius:6px;padding:1px 5px;margin-left:4px;opacity:.7}
+.receipt-totals .receipt-total-primary{gap:12px;align-items:baseline}
+.receipt-totals .receipt-total-primary b{text-align:right;white-space:nowrap}
+.reserve-summary-row .receipt-name small{display:block;font-size:.7rem;font-weight:400;opacity:.65}
+.financial-year-overview,.savings-planning{margin:20px 0;padding:14px 0;border-top:1px dashed var(--line,#d6c6b5)}
+.financial-year-overview>summary{cursor:pointer;font-size:1.1rem}
+.planning-year{display:flex;align-items:center;justify-content:center;gap:14px;margin:12px 0}
+.planning-table-scroll{overflow:auto;max-width:100%;border-radius:8px;overscroll-behavior-x:contain}
+.planning-table{border-collapse:collapse;font:inherit;width:100%;font-size:.78rem;text-align:right;font-variant-numeric:tabular-nums}
+.planning-table caption{caption-side:bottom;text-align:left;white-space:normal;font-size:.72rem;opacity:.7;margin-top:8px}
+.planning-table th,.planning-table td{padding:9px 10px;border-bottom:1px dashed var(--line,#d6c6b5);white-space:nowrap}
+.planning-table th:first-child{text-align:left}
+.planning-table td small{display:block;font-size:.65rem;opacity:.65}
+.planning-table thead th{font-weight:500;opacity:.75}
+.savings-planning .section-row{gap:12px}.savings-planning h2{margin:0}
+.savings-planning .planning-table .text-button{padding:0;text-align:left}
+@media(max-width:440px){.receipt-totals .receipt-total-primary{font-size:.84rem}.forecast-badge{margin-left:0}.planning-table th,.planning-table td{padding:8px 7px}}

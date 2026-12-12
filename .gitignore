@@ -1,3 +1,10 @@
 __pycache__/
 *.py[cod]
 .artifacts/
+
+# Personal exports never belong in the repository or release directory.
+*backup*.json
+Finansi-*.json
+Menu-*.json
+private-data/
+local-data/

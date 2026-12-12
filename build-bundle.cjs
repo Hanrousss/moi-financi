@@ -18,6 +18,24 @@ function stripImports(source) {
   return source.replace(/^import\s+\{[\s\S]*?\}\s+from\s+['"][^'"]+['"];\s*/gm, '');
 }
 
+// A release may contain public catalogs and manifests, never a personal export.
+function assertNoPersonalExports(dir) {
+  for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+    if(['.git','node_modules'].includes(entry.name))continue;
+    const file=path.join(dir,entry.name);
+    if(entry.isDirectory()){assertNoPersonalExports(file);continue;}
+    if(!entry.name.endsWith('.json'))continue;
+    let value;try{value=JSON.parse(fs.readFileSync(file,'utf8'));}catch{continue;}
+    if(value&&typeof value==='object'&&(
+      value.kind==='moi-dengi-full-backup'||
+      value.payload?.periods&&value.payload?.account||
+      value.periods&&value.account&&value.settings||
+      value.nutrition?.weeks&&value.nutrition?.profile
+    ))throw new Error(`Personal export must not be included in a release: ${path.relative(root,file)}`);
+  }
+}
+assertNoPersonalExports(root);
+
 const bundle = [
   "'use strict';",
   '// Generated fallback bundle for file:// and simple static hosting.',

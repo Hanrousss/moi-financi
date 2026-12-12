@@ -10,10 +10,10 @@
   <meta name="format-detection" content="telephone=no">
   <meta name="description" content="Личный трекер: финансы, питание, активность и ежедневник.">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1.8.9">
-  <link rel="icon" type="image/png" href="./icons/favicon.png?v=1.8.9">
-  <link rel="stylesheet" href="./styles.css?v=1.8.9">
-  <link rel="stylesheet" href="./diary.css?v=1.8.9">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1.9.0">
+  <link rel="icon" type="image/png" href="./icons/favicon.png?v=1.9.0">
+  <link rel="stylesheet" href="./styles.css?v=1.9.0">
+  <link rel="stylesheet" href="./diary.css?v=1.9.0">
   <title>Делишки</title>
 </head>
 <body>
@@ -50,6 +50,7 @@
 </div>
 
 
+        <details class="financial-year-overview"><summary>Годовой обзор</summary><div id="financialYear"></div></details>
         <button id="resetMonthBtn" class="text-button danger-row" type="button">Сбросить месяц полностью</button>
       </section>
 
@@ -57,7 +58,8 @@
         <article class="savings-hero"><span>Текущий итог</span><strong id="savingsBalance">$0</strong><small id="savingsEquivalent"></small></article>
         <article id="safetyCard" class="safety-card"></article>
         <div class="button-row"><button id="depositSavings" class="primary-button"></button><button id="withdrawSavings" class="secondary-button"></button></div>
-        <div class="section-row"><h2>По месяцам</h2></div><div id="monthlySavings" class="monthly-savings"></div>
+        <section id="savingsPlanning" class="savings-planning"></section>
+        <div class="section-row"><h2>По месяцам · операции</h2></div><div id="monthlySavings" class="monthly-savings"></div>
         <div class="section-row"><h2>История</h2></div><div id="savingsHistory" class="history-list"></div>
       </section>
 
@@ -127,6 +129,6 @@
       setTimeout(()=>unavailable('Приложение загружается дольше обычного. Можно попробовать открыть снова, не удаляя данные.'),12000);
     })();
   </script>
-  <script id="finansiBundle" src="./app.bundle.js?v=1.8.9"></script>
+  <script id="finansiBundle" src="./app.bundle.js?v=1.9.0"></script>
 </body>
 </html>

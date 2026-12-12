@@ -3,6 +3,7 @@ import { receiptParse, receiptFingerprint, receiptWasImported, receiptApply } fr
 import { receiptReadFile } from './receipt-reader.js';
 import { GROCERY_STORES, validateGrocerySettings, validateGroceryOffer, groceryApplyCatalog, groceryShopping, groceryPriceAge } from './groceries.js';
 import {
+  financialForecast, financialMonthForecast, financialYearOverview, savingsMonthPlan, setSavingsMonthPlan, setReserveTarget, releaseReserve, confirmPeriodCarryover,
   VERSION, MONTHS_RU, uid, roundMoney, parseMoney, formatByn, formatUsd,
   periodKeyForDate, shiftPeriodKey, periodTitle, formatPeriodRange,
   periodStart, periodEnd, currentWeekIndex, daysToNextSalary,
@@ -24,7 +25,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.8.9';
+const APP_BUILD='1.9.0';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -145,7 +146,7 @@ const iconPaths = {
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'
 };
 function icon(name,size=22){if(PACK_ICONS[name])return `<img class="pack-icon" src="${PACK_ICONS[name]}" width="${size}" height="${size}" alt="" aria-hidden="true">`;return `<svg class="icon pixel-action" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name]||iconPaths.wallet}</svg>`}
-function petAvatar(){return `<button class="pet-avatar-button" data-edit-pet-avatar aria-label="Изменить аватар питомца"><img src="${esc(state.pet?.avatarImage||'./icons/universal/04-avatar/pet-avatar.png')}" alt="Сэмми" loading="lazy"></button>`}
+function petAvatar(){return `<button class="pet-avatar-button" data-edit-pet-avatar aria-label="Изменить аватар питомца"><img src="${esc(state.pet?.avatarImage||'./icons/universal/04-avatar/pet-avatar.png')}" alt="Питомец" loading="lazy"></button>`}
 function migrateUniversalIcons(){
   if(state.settings.universalIconPackVersion===1)return false;
   state.settings.navIcons=state.settings.navIcons||{};
@@ -207,7 +208,7 @@ function normalizeState(){
   state.pet.avatarImage=state.pet.avatarImage||'';
   state.safety=state.safety&&typeof state.safety==='object'?state.safety:{};
   state.safety.amountUsd=num(state.safety.amountUsd);
-  state.safety.goalUsd=num(state.safety.goalUsd)||2000;
+  state.safety.goalUsd=num(state.safety.goalUsd);
   state.safety.icon=state.safety.icon||'shield';
   state.safety.iconImage=state.safety.iconImage||'';
   state.safety.transactions=Array.isArray(state.safety.transactions)?state.safety.transactions:[];
@@ -434,6 +435,7 @@ function deleteAccountOperation(id){
     if(purchase){purchase.completed=false;delete purchase.completedAt;delete purchase.paidFrom;}
   }
   deleteAccountTransaction(state,id);
+  if(transaction.type==='carryover'){const period=state.periods[accountTransactionPeriodKey(state,transaction)];if(period)period.carryoverAmountByn=roundMoney(state.account.transactions.filter(t=>t.type==='carryover'&&accountTransactionPeriodKey(state,t)===period.key).reduce((sum,t)=>sum+num(t.deltaByn),0));}
   return true;
 }
 function accountTransactionTitle(transaction){
@@ -622,6 +624,7 @@ function expensePickerModal(){
   $('#modalBody [data-picker-save]').focus();
 }
 function mandatoryExpenseModal(kind){
+  if(kind==='reserve'){reservePlanModal();return;}
   const period=currentPeriod(),name=kind==='payment'?sectionLabel('payments'):mandatoryLabel(kind);
   openModal('Трата · '+name,[{name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true}],async values=>{
     const amount=roundMoney(num(values.amount));if(amount<=0){toast('Введи сумму расхода');return;}
@@ -797,7 +800,7 @@ function renderGardenShell(){
 
 function diaryDashboardSummary(){
  const period=currentPeriod(),next=state.payments.filter(p=>p.periodKey>=period.key&&num(p.planned)>num(p.paid)).sort((a,b)=>a.periodKey.localeCompare(b.periodKey)||String(a.dueDate||'').localeCompare(String(b.dueDate||'')))[0];
- const spent=roundMoney(periodSpentTotal(state,period)-periodSavingsDepositedByn(state,period.key)-num(period.mandatory.reserveAllocated));
+ const spent=roundMoney(periodSpentTotal(state,period)-periodSavingsDepositedByn(state,period.key));
  const usd=savingsBalanceUsd(state),byn=savingsBalanceByn(state);
  return {free:formatByn(freeAfterPlans(period)),spent:formatByn(spent),remaining:formatByn(remainingPlannedOutflows(state,period)),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(roundMoney(num(next.planned)-num(next.paid)))}:null};
 }
@@ -899,7 +902,6 @@ function periodSpentDigest(period){
   const add=(name,spent)=>{const value=roundMoney(num(spent));if(value>0)rows.push({name,spent:value});};
   add(mandatoryLabel('housing'),mandatoryEnvelope(period,'housing',num(period.mandatory.housingPlan),num(period.mandatory.housingSpent)).spent);
   add(sectionLabel('payments'),mandatoryEnvelope(period,'payment',state.payments.filter(p=>p.periodKey===period.key).reduce((sum,p)=>sum+num(p.planned),0),periodPaymentsPaid(state,period.key)).spent);
-  add(mandatoryLabel('reserve'),mandatoryEnvelope(period,'reserve',num(period.mandatory.reservePlan),num(period.mandatory.reserveAllocated)).spent);
   add(sectionLabel('savings'),periodSavingsDepositedByn(state,period.key));
   state.categories.forEach(category=>{
     const budget=categoryBudget(period,category);
@@ -915,7 +917,7 @@ function renderHome(){
   const free=freeAfterPlans(p);
   const foodCategory=state.categories.find(c=>c.kind==='food');
   const weekPlan=envelopeSummary(p,foodCategory).remaining;
-  const account=accountBalanceAfterSpending(state,p), reserved=remainingPlannedOutflows(state,p);
+  const forecast=financialMonthForecast(state,p.key),account=forecast.availableNow,reserved=forecast.remaining;
   $('#dailyActions').hidden=!isCurrent;
   const salaryNote=$('#receiptSalaryNote');salaryNote.hidden=!isCurrent;salaryNote.textContent='До зарплаты — '+pluralDays(daysToNextSalary(new Date(),state.settings.salaryDay));
   $('#dailySummary').hidden=!isCurrent;
@@ -927,7 +929,7 @@ function renderHome(){
   balanceInput.value=String(roundMoney(free)).replace('.',',');
   balanceInput.style.width=Math.max(1,balanceInput.value.length)+'ch';
   balanceInput.style.setProperty?.('--balance-width',Math.max(1,balanceInput.value.length)+'ch');
-  $('#freeMeta').textContent=`Осталось по факту: ${formatByn(account)} · Запланированные траты: ${formatByn(reserved)}`;
+  $('#freeMeta').textContent=`С учётом переноса: ${formatByn(account)} · Осталось по плану: ${formatByn(reserved)} · Резерв на конец: ${formatByn(forecast.reserve)}`;
   $('#freeCard').className=`hero-card ${dashboardStatus(free)}`;
   $('#weekPlan').textContent=formatByn(weekPlan);
   $('#weekCard span').textContent=`${sectionLabel('food')} · осталось на месяц`;
@@ -972,7 +974,7 @@ function displayedPeriodSpent(period){
   let amount=periodSpentTotal(state,period);
   for(const c of state.categories){const e=envelopeSummary(period,c);if(e.fullySpent)amount+=e.spent-e.actualSpent;}
   const m=period.mandatory;
-  const values=[['housing',num(m.housingPlan),num(m.housingSpent)],['reserve',num(m.reservePlan),num(m.reserveAllocated)],['payment',state.payments.filter(item=>item.periodKey===period.key).reduce((sum,item)=>sum+num(item.planned),0),periodPaymentsPaid(state,period.key)]];
+  const values=[['housing',num(m.housingPlan),num(m.housingSpent)],['payment',state.payments.filter(item=>item.periodKey===period.key).reduce((sum,item)=>sum+num(item.planned),0),periodPaymentsPaid(state,period.key)]];
   for(const [kind,plan,spent] of values){const e=mandatoryEnvelope(period,kind,plan,spent);if(e.fullySpent)amount+=e.spent-e.actualSpent;}
   return roundMoney(amount);
 }
@@ -981,6 +983,7 @@ function mandatoryEnvelope(period,kind,plan,spent){
   return applyEnvelopeFullSpent(period,'mandatory:'+kind,{allocated,planned:plan,spent,remaining:roundMoney(allocated-spent)});
 }
 function renderMandatoryCard(name,plan,spent,kind){
+  if(kind==='reserve'){const r=financialMonthForecast(state,selectedPeriod().key);return `<article class="receipt-item"><div class="receipt-row reserve-summary-row"><button type="button" class="receipt-name text-button" data-edit-mandatory="reserve"><b>${esc(name)}</b><small>На конец месяца</small></button><span class="receipt-number"><input class="receipt-allocation" data-mandatory-allocation="reserve" ${moneyInputAttributes(0)} value="${r.reserve}" aria-label="Резерв на конец месяца, BYN"></span><button type="button" class="text-button" data-use-reserve>Использовать</button></div></article>`;}
   const action=kind==='payment'?'data-payment-card':`data-edit-mandatory="${kind}"`,e=mandatoryEnvelope(selectedPeriod(),kind,plan,spent);
   return `<article class="receipt-item"><div class="receipt-row"><button class="receipt-name text-button" ${action}>${kind==='housing'?envelopePin:''}<b class="${e.allocated>0&&e.remaining<=0?'paid-in-ink':''}">${esc(name)}</b></button><span class="receipt-number"><input class="receipt-allocation" data-mandatory-allocation="${kind}" ${moneyInputAttributes(0)} value="${e.allocated||''}" placeholder="${plan||'0'}" aria-label="Отложено: ${esc(name)}">${allocationRecommendation(selectedPeriod(),'mandatory:'+kind,e.allocated)}</span><span class="receipt-number ${e.remaining<0?'negative-number':''}">${e.remaining.toLocaleString('ru-RU')}</span></div></article>`;
 }
@@ -1261,6 +1264,48 @@ function renderCategoryCard(category,period){
   const e=envelopeSummary(period,category);
   return `<article class="category-card ${e.fullySpent?'spent-all-card':''}">${category.id==='pet'?`<div class="pet-envelope-avatar">${petAvatar()}</div>`:''}<div class="category-budget-fields"><div class="category-budget-field"><span>Потратить в этом месяце</span><label class="inline-money-input"><input class="number-field compact" data-category-plan="${esc(category.id)}" data-envelope-period="${esc(period.key)}" ${moneyInputAttributes(0)} value="${e.allocated||''}" placeholder="${e.planned||'0'}" aria-label="Потратить в этом месяце"><span>BYN</span></label>${allocationRecommendation(period,category.id,e.allocated)}</div></div><div class="category-remaining"><span>Осталось</span><strong class="${e.remaining<0?'negative-number':''}">${formatByn(e.remaining)}</strong></div><div class="category-remaining">${envelopeSpentToggle(period,category.id)}<strong>${formatByn(e.spent)}</strong></div>${checkpointList(period,category)}</article>`;
 }
+let financialViewYear=0,savingsViewYear=0;
+function financialMonthSummaryHtml(period){
+  const r=financialMonthForecast(state,period.key);
+  const line=(label,value,extra='')=>`<div class="receipt-total-primary ${extra}"><span>${label}</span><b>${formatByn(value)}</b></div>`;
+  return line(`Остаток прошлого месяца <small class="forecast-badge">${r.carryStatus==='confirmed'?'Подтверждено':'Прогноз'}</small>`,r.carry)+line('Доходы месяца',r.income)+line('Расходы по плану',r.expenses)+line('Пополнения накоплений · план и факт',roundMoney(r.savingsPlan.actualCost+r.savingsPlan.remainingByn))+(r.adjustments?line('Другие движения на счетах',r.adjustments):'')+line('Зарезервированные деньги',r.reserve)+line('Свободно для трат',r.free,'receipt-free-total '+(r.deficit?'negative-number':''))+line('Остаток на конец месяца · прогноз',r.closing)+(r.savingsPlan.missingRate?'<small>Для плана USD не задан курс или бюджет обмена.</small>':'');
+}
+function renderFinancialYear(){
+  const el=$('#financialYear');if(!el)return;
+  const year=financialViewYear||Number(selectedPeriod().key.slice(0,4)),rows=financialYearOverview(state,year);
+  el.innerHTML=`<div class="planning-year"><button type="button" class="mini-icon" data-financial-year-shift="-1" aria-label="Предыдущий год">‹</button><b>${year}</b><button type="button" class="mini-icon" data-financial-year-shift="1" aria-label="Следующий год">›</button></div><div class="planning-table-scroll" tabindex="0" aria-label="Прогноз по месяцам"><table class="planning-table"><caption>Все суммы в BYN, накопления — отдельно по валютам. Расходы включают выделенный бюджет платежей. Долг — по графику. Резерв входит в остаток.</caption><thead><tr><th>Месяц</th><th>Перенос</th><th>Доходы</th><th>Расходы</th><th>Долг · по графику</th><th>Резерв</th><th>Накопления · остаток</th><th>Свободно</th><th>Конец месяца</th></tr></thead><tbody>${rows.map(r=>`<tr><th scope="row">${esc(periodTitle(r.key))}</th><td>${formatByn(r.carry)}<small>${r.carryStatus==='confirmed'?'Подтверждено':'Прогноз'}</small></td><td>${formatByn(r.income)}</td><td>${formatByn(r.expenses)}</td><td>${formatByn(r.debt)}</td><td>${formatByn(r.reserve)}</td><td>${formatSavingsTotal(r.savingsUsd,r.savingsByn)}</td><td class="${r.deficit?'negative-number':''}">${formatByn(r.free)}</td><td>${formatByn(r.closing)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function reservePlanModal(){
+  const p=selectedPeriod(),r=financialMonthForecast(state,p.key);
+  openModal('Резерв бюджета',[{name:'amount',label:'Резерв на конец месяца, BYN',type:'money',min:0,required:true,value:r.reserve,help:'Это часть денег на счетах, закрытая для обычных трат. Не расход и не подушка. В следующих месяцах сохраняется итоговая сумма.'}],async v=>{setReserveTarget(p,v.amount);await commit();closeModal();});
+}
+function useReserveModal(){
+  const p=selectedPeriod(),r=financialMonthForecast(state,p.key);
+  openModal('Использовать резерв',[{name:'amount',label:'Освободить для запланированных расходов, BYN',type:'money',min:0.01,max:r.reserve,required:true,help:`Резерв ${formatByn(r.reserve)}. Сумма станет доступна бюджету. Уже запланированные расходы не добавляются повторно; оплата вносится в их категории.`}],async v=>{releaseReserve(state,p.key,v.amount);await commit();closeModal();});
+}
+function renderSavingsPlanning(){
+  const el=$('#savingsPlanning');if(!el)return;
+  const year=savingsViewYear||Number(selectedPeriod().key.slice(0,4)),goal=state.savingsPlanning;
+  const currency=goal?.currency||'byn',format=value=>currency==='usd'?formatUsd(value):formatByn(value),actual=currency==='usd'?savingsBalanceUsd(state):savingsBalanceByn(state);
+  el.innerHTML=`<div class="section-row"><h2>План накоплений</h2><button class="text-button" type="button" data-edit-savings-goal>${goal?'Изменить цель':'Добавить цель'}</button></div>${goal?`<p>${format(actual)} / ${format(goal.targetAmount)}${goal.targetDate?` · к ${dateLabel(goal.targetDate)}`:''}</p>`:''}<div class="planning-year"><button class="mini-icon" type="button" data-savings-year-shift="-1" aria-label="Предыдущий год плана">‹</button><b>${year}</b><button class="mini-icon" type="button" data-savings-year-shift="1" aria-label="Следующий год плана">›</button></div><div class="planning-table-scroll" tabindex="0" aria-label="План и факт накоплений"><table class="planning-table"><thead><tr><th>Месяц</th><th>План</th><th>Факт</th><th>Осталось</th></tr></thead><tbody>${Array.from({length:12},(_,i)=>{const key=`${year}-${String(i+1).padStart(2,'0')}`,r=savingsMonthPlan(state,key),fmt=value=>r.currency==='usd'?formatUsd(value):formatByn(value);return `<tr><th scope="row"><button type="button" class="text-button" data-edit-savings-plan="${key}" aria-label="План накоплений: ${esc(periodTitle(key))}">${esc(MONTHS_RU[i])}</button></th><td>${fmt(r.plan)}</td><td>${fmt(r.actual)}</td><td>${fmt(r.remaining)}${r.missingRate?'<small>Нужен бюджет USD</small>':''}</td></tr>`;}).join('')}</tbody></table></div>`;
+}
+function savingsGoalModal(){
+  const g=state.savingsPlanning||{};
+  openModal('Цель накоплений',[
+    {name:'target',label:'Целевая сумма',type:'money',min:0,required:true,value:g.targetAmount||0},
+    {name:'currency',label:'Валюта цели',type:'select',value:g.currency||'byn',options:[{value:'byn',label:'BYN'},{value:'usd',label:'USD'}]},
+    {name:'date',label:'Целевая дата',type:'date',value:g.targetDate||''}
+  ],async v=>{const target=parseMoney(v.target);if(!Number.isFinite(target)||target<0)throw new Error('Некорректная цель');state.savingsPlanning={...g,targetAmount:target,currency:v.currency==='usd'?'usd':'byn',targetDate:v.date||'',monthly:g.monthly||{}};await commit();closeModal();});
+}
+function savingsPlanModal(key){
+  const r=savingsMonthPlan(state,key),stored=state.savingsPlanning?.monthly?.[key];
+  openModal(`Пополнение · ${periodTitle(key)}`,[
+    {name:'amount',label:'Запланировать пополнение',type:'money',min:0,required:true,value:r.plan},
+    {name:'currency',label:'Валюта',type:'select',value:r.currency,options:[{value:'byn',label:'BYN'},{value:'usd',label:'USD'}]},
+    {name:'budget',label:'Бюджет покупки USD, BYN',type:'money',min:0,value:stored?.budgetByn??'',help:'Только для USD. Сколько BYN планируется потратить на обмен. Сохраняет расчёт без условного курса. Это план, не совершённый перевод.'}
+  ],async v=>{if(v.currency==='usd'&&num(v.amount)>0&&!(num(v.budget)>0)){toast('Для USD нужен положительный бюджет обмена в BYN');return;}setSavingsMonthPlan(state,key,{amount:v.amount,currency:v.currency,budgetByn:v.currency==='usd'?v.budget:undefined});await commit();closeModal();});
+}
+
 function renderMonth(){
   const opened=[...document.querySelectorAll('[data-receipt-category][open]')].map(el=>el.dataset.receiptCategory);
   const p=selectedPeriod();
@@ -1271,7 +1316,7 @@ function renderMonth(){
     renderMandatoryCard(mandatoryLabel('housing'),num(p.mandatory.housingPlan),num(p.mandatory.housingSpent),'housing'),
     ...orderedMonthCategories(p).filter(category=>(p.pinnedCategoryIds||[]).includes(category.id)).map(category=>renderCategorySummary(category,p)),
     sections.includes('payment')?renderMandatoryCard(sectionLabel('payments'),roundMoney(state.payments.filter(item=>item.periodKey===p.key).reduce((sum,item)=>sum+num(item.planned),0)),periodPaymentsPaid(state,p.key),'payment'):null,
-    sections.includes('reserve')?renderMandatoryCard(mandatoryLabel('reserve'),num(p.mandatory.reservePlan),num(p.mandatory.reserveAllocated),'reserve'):null,
+    (sections.includes('reserve')||financialMonthForecast(state,p.key).reserve>0)?renderMandatoryCard(mandatoryLabel('reserve'),num(p.mandatory.reservePlan),num(p.mandatory.reserveAllocated),'reserve'):null,
 
     ...orderedMonthCategories(p).filter(category=>!(p.pinnedCategoryIds||[]).includes(category.id)).map(category=>renderCategorySummary(category,p)),
     renderUtilityEnvelope(p)
@@ -1282,7 +1327,8 @@ function renderMonth(){
   if(sections.includes('payment')){const planned=state.payments.filter(item=>item.periodKey===p.key).reduce((sum,item)=>sum+num(item.planned),0);totals.push(mandatoryEnvelope(p,'payment',planned,periodPaymentsPaid(state,p.key)));}
   if(sections.includes('reserve'))totals.push(mandatoryEnvelope(p,'reserve',num(p.mandatory.reservePlan),num(p.mandatory.reserveAllocated)));
   const sum=key=>roundMoney(totals.reduce((total,e)=>total+num(e[key]),0));
-  $('#receiptTotals').innerHTML=`<div class="receipt-total-primary"><span>Распределено</span><b>${formatByn(sum('allocated'))}</b></div><div class="receipt-total-primary"><span>Потрачено</span><b>${num(sum('spent')).toLocaleString('ru-RU')} / ${formatByn(sum('allocated'))}</b></div><div class="receipt-total-primary receipt-free-total"><span>Свободная сумма</span><b>${formatByn(freeAfterPlans(p))}</b></div><p class="receipt-pencil-note">можно отложить или потратить</p>`;
+  $('#receiptTotals').innerHTML=financialMonthSummaryHtml(p);
+  renderFinancialYear();
   const accountRows=[...(state.account.transactions||[])].filter(transaction=>accountTransactionPeriodKey(state,transaction)===p.key).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   $('#accountHistory').innerHTML=accountRows.length?accountRows.map(transaction=>`<article class="history-row"><span class="history-icon ${num(transaction.deltaByn)>=0?'green':'red'}">${icon(num(transaction.deltaByn)>=0?'arrowDown':'arrowUp',18)}</span><div><b class="${num(transaction.deltaByn)<0?'negative-number':''}">${num(transaction.deltaByn)>=0?'+':'−'} ${formatByn(Math.abs(num(transaction.deltaByn)))}</b><small>${esc(accountTransactionTitle(transaction))} · ${dateLabel(transaction.date)}</small></div><button class="mini-icon" data-delete-account-tx="${transaction.id}" aria-label="Удалить операцию">${icon('trash',17)}</button></article>`).join(''):'<div class="empty-state">В этом периоде пока нет новых операций по счету</div>';
 }
@@ -1331,7 +1377,8 @@ function renderSavings(){
   const balance=savingsBalanceUsd(state), balanceByn=savingsBalanceByn(state);
   $('#savingsBalance').textContent=formatSavingsTotal(balance,balanceByn);
   $('#savingsEquivalent').innerHTML=balanceByn>0?`<button class="savings-alert" data-exchange-savings-byn>Обменять ${formatByn(balanceByn)} в USD</button>`:'Все накопления в USD';
-  $('#safetyCard').innerHTML=`<button class="safe-icon" data-edit-safety aria-label="Изменить подушку безопасности">${safetyIconHtml()}</button><div><span>Подушка безопасности</span><strong>${safetyProgressText()}</strong><small>Не участвует в расчетах и доступных накоплениях</small></div><button class="mini-icon" data-edit-safety>${icon('edit',16)}</button>`;
+  $('#safetyCard').innerHTML=`<button class="safe-icon" data-edit-safety aria-label="Изменить подушку безопасности">${safetyIconHtml()}</button><div><span>Подушка безопасности</span><strong>${safetyProgressText()}</strong><small>Отдельно от резерва бюджета и накоплений</small></div><button class="mini-icon" data-edit-safety>${icon('edit',16)}</button>`;
+  renderSavingsPlanning();
   const rows=monthlySavingsRows(state);
   $('#monthlySavings').innerHTML=rows.length?rows.map(row=>{const net=roundMoney(row.deposited-row.withdrawn), netByn=roundMoney(row.depositedByn-row.withdrawnByn);return `<article class="monthly-row"><div><b>${periodTitle(row.period)}</b><small>${row.notes.slice(0,2).map(esc).join(' · ')||'Без комментария'}</small></div><div><span>Отложила ${formatSavingsTotal(row.deposited,row.depositedByn)}</span><span>Взяла ${formatSavingsTotal(row.withdrawn,row.withdrawnByn)}</span><strong class="${net<0||netByn<0?'negative-number':''}">${formatSavingsTotal(net,netByn)}</strong></div></article>`}).join(''):'<div class="empty-state">В этом разделе пока нет данных</div>';
   $('#savingsHistory').innerHTML=state.savings.length?[...state.savings].sort((a,b)=>b.date.localeCompare(a.date)).map(t=>`<article class="history-row"><span class="history-icon ${t.type==='deposit'?'green':'red'}">${icon(t.type==='deposit'?'arrowDown':'arrowUp',18)}</span><div><b class="${t.type==='withdraw'?'negative-number':''}">${t.type==='deposit'?'+':'−'} ${formatSavingTx(t)}</b><small>${esc(t.note||'Без комментария')} · ${dateLabel(t.date)} · бюджет ${esc(periodTitle(savingsTransactionPeriodKey(state,t)))}${num(t.exchangeRate)>0&&txSavingCurrency(t)==='usd'?` · курс ${num(t.exchangeRate).toLocaleString('ru-RU')} BYN`:''}</small></div>${t.accountTransactionId||state.account.transactions.some(entry=>entry.linkedId===`savings:${t.id}`)?`<button class="mini-icon" data-saving-period="${esc(t.id)}" aria-label="Изменить месяц перевода">${icon('edit',17)}</button>`:''}<button class="mini-icon" data-delete-saving="${t.id}" aria-label="Удалить">${icon('trash',17)}</button></article>`).join(''):'<div class="empty-state">История пока пустая</div>';
@@ -1534,36 +1581,30 @@ function openMonthCalendar(){
   }
   draw();
 }
-function openPeriodEditor(){const p=selectedPeriod(), utility=p.passThroughs?.[0]||{amount:120};openModal(`Параметры · ${periodTitle(p.key)}`,[
+function openPeriodEditor(){const p=selectedPeriod(),saving=savingsMonthPlan(state,p.key),explicitSaving=state.savingsPlanning?.monthly?.[p.key], utility=p.passThroughs?.[0]||{amount:120};openModal(`Параметры · ${periodTitle(p.key)}`,[
   {name:'salary',label:'Зарплата, BYN',type:'money',value:p.salary},
   {name:'extra',label:'Дополнительный доход, BYN',type:'money',value:p.extraIncome},
   {name:'cash',label:'Отдельно отложено / наличные, BYN',type:'money',value:p.cashNow},
   {name:'housingPlan',label:`${mandatoryLabel('housing')} — план, BYN`,type:'money',value:p.envelopeAllocations?.housing??p.mandatory.housingPlan},
   {name:'housingSpent',label:`${mandatoryLabel('housing')} — оплачено, BYN`,type:'money',value:p.mandatory.housingSpent},
-  {name:'reservePlan',label:`${mandatoryLabel('reserve')} — план, BYN`,type:'money',value:p.envelopeAllocations?.reserve??p.mandatory.reservePlan},
-  {name:'reserveAllocated',label:`${mandatoryLabel('reserve')} — уже отложено, BYN`,type:'money',value:p.mandatory.reserveAllocated},
-  {name:'savingsUsd',label:`${sectionLabel('savings')} — план, $`,type:'money',value:p.mandatory.savingsPlanUsd},
-  {name:'savingsByn',label:`${sectionLabel('savings')} — план, BYN`,type:'money',value:p.mandatory.savingsPlanByn??0,help:'Из свободного остатка резервируется только план в BYN. USD — отдельная цель.'},
+  {name:'reservePlan',label:`${mandatoryLabel('reserve')} на конец месяца, BYN`,type:'money',min:0,value:financialMonthForecast(state,p.key).reserve,help:'Итоговая сумма, а не новый ежемесячный взнос. Уже имеющийся резерв переносится.'},
+  {name:'savingsUsd',label:`${sectionLabel('savings')} — план, $`,type:'money',value:explicitSaving&&saving.currency==='usd'?saving.plan:p.mandatory.savingsPlanUsd},
+  {name:'savingsByn',label:`${sectionLabel('savings')} — план, BYN`,type:'money',value:explicitSaving?saving.budgetByn:p.mandatory.savingsPlanByn??0,help:'Бюджет пополнения в BYN. Для плана USD — бюджет обмена, без второго списания.'},
   {name:'utilities',label:'Коммунальные из аванса, BYN',type:'money',value:utility.amount},
   {name:'utilitiesPaid',label:'Коммунальные оплачены',type:'checkbox',value:!!utility.paid},
   {name:'note',label:'Комментарий',type:'textarea',value:p.note}
 ],async v=>{
-  const oldSalary=num(p.salary),oldExtraIncome=num(p.extraIncome),oldIncome=periodIncome(p), oldHousing=num(p.mandatory.housingSpent), oldReserve=num(p.mandatory.reserveAllocated);
-  p.salary=num(v.salary);p.extraIncome=num(v.extra);p.cashNow=num(v.cash);p.mandatory.housingPlan=num(v.housingPlan);if(num(v.housingPlan)>0)p.housingHidden=false;(p.envelopeAllocations??={}).housing=num(v.housingPlan);p.mandatory.housingSpent=num(v.housingSpent);p.mandatory.reservePlan=num(v.reservePlan);(p.envelopeAllocations??={}).reserve=num(v.reservePlan);p.mandatory.reserveAllocated=num(v.reserveAllocated);p.mandatory.savingsPlanUsd=num(v.savingsUsd);p.mandatory.savingsPlanByn=num(v.savingsByn);p.passThroughs=[{...(p.passThroughs?.[0]||{id:`${p.key}-utilities`,name:'Коммунальные',dueDay:25}),amount:num(v.utilities),paid:v.utilitiesPaid,note:'Аванс приходит и сразу уходит'}];p.note=v.note;
+  if(explicitSaving)setSavingsMonthPlan(state,p.key,{currency:saving.currency,amount:saving.currency==='usd'?v.savingsUsd:v.savingsByn,budgetByn:saving.currency==='usd'?v.savingsByn:undefined});
+  const oldSalary=num(p.salary),oldExtraIncome=num(p.extraIncome),oldIncome=periodIncome(p), oldHousing=num(p.mandatory.housingSpent);
+  p.salary=num(v.salary);p.extraIncome=num(v.extra);p.cashNow=num(v.cash);p.mandatory.housingPlan=num(v.housingPlan);if(num(v.housingPlan)>0)p.housingHidden=false;(p.envelopeAllocations??={}).housing=num(v.housingPlan);p.mandatory.housingSpent=num(v.housingSpent);p.mandatory.reservePlan=num(v.reservePlan);(p.envelopeAllocations??={}).reserve=num(v.reservePlan);setReserveTarget(p,num(v.reservePlan));p.mandatory.savingsPlanUsd=num(v.savingsUsd);p.mandatory.savingsPlanByn=num(v.savingsByn);p.passThroughs=[{...(p.passThroughs?.[0]||{id:`${p.key}-utilities`,name:'Коммунальные',dueDay:25}),amount:num(v.utilities),paid:v.utilitiesPaid,note:'Аванс приходит и сразу уходит'}];p.note=v.note;
   const operationDate=toISODate(periodStart(p.key,state.settings.salaryDay));
   const incomeTransaction=recordAccountDelta(periodIncome(p)-oldIncome,{type:'income',date:operationDate,periodKey:p.key,note:`Доход · ${periodTitle(p.key)}`,linkedId:`income:${p.key}`});
   if(incomeTransaction){incomeTransaction.previousSalary=oldSalary;incomeTransaction.previousExtraIncome=oldExtraIncome;incomeTransaction.salaryDelta=roundMoney(p.salary-oldSalary);incomeTransaction.extraIncomeDelta=roundMoney(p.extraIncome-oldExtraIncome);if(incomeTransaction.extraIncomeDelta&&p.key===accountPeriodKey())incomeTransaction.extraIncomeDate=todayISO();}
   recordAccountDelta(-(num(p.mandatory.housingSpent)-oldHousing),{type:'expense',date:todayISO(),periodKey:p.key,categoryId:'mandatory:housing',note:mandatoryLabel('housing')});
-  recordAccountDelta(-(num(p.mandatory.reserveAllocated)-oldReserve),{type:'transfer_out',date:todayISO(),periodKey:p.key,categoryId:'mandatory:reserve',note:mandatoryLabel('reserve')});
   await commit();closeModal();
 });}
-function saveCarryover(period, amount){
-  const value=parseMoney(amount);
-  if(!Number.isFinite(value)||value<0)throw new Error('Введи сумму не меньше нуля');
-  if(period.carryoverConfirmed)return;
-  recordAccountDelta(value,{type:'carryover',date:toISODate(periodStart(period.key,state.settings.salaryDay)),periodKey:period.key,note:`Перенос с прошлого месяца · ${periodTitle(shiftPeriodKey(period.key,-1))}`});
-  period.carryoverConfirmed=true;
-}
+function saveCarryover(period, amount){return confirmPeriodCarryover(state,period,amount);}
+
 async function maybeAskCarryover({force=false}={}){
   const period=currentPeriod();
   if(!state.settings.carryoverStartPeriod){
@@ -1575,9 +1616,10 @@ async function maybeAskCarryover({force=false}={}){
   const firstPrompt=!period.carryoverPrompted;
   period.carryoverPrompted=true;
   const previous=state.periods[shiftPeriodKey(period.key,-1)];
-  const hint=previous?`В прошлом бюджете осталось ${formatByn(accountBalanceAfterSpending(state,previous))}. `:'';
+  const forecast=financialMonthForecast(state,period.key);
+  const hint=`Прогноз переноса ${formatByn(forecast.carry)}. `;
   openModal('Сколько перенести с прошлого месяца?',[
-    {name:'amount',label:'Перенести в новый бюджет, BYN',type:'money',value:0,required:true,help:hint+'Укажи фактическую сумму для нового периода или 0. Деньги в конвертах уже сохранены отдельно. Итоги прошлого месяца не изменятся.'}
+    {name:'amount',label:'Перенести в новый бюджет, BYN',type:'money',min:0,value:Math.max(0,forecast.carry),required:true,help:hint+'Полный остаток на счетах, включая резерв. Фактическая сумма заменит прогноз. Накопления и подушка сюда не входят.'}
   ],async values=>{
     saveCarryover(period,values.amount);
     await commit();closeModal();
@@ -1621,7 +1663,7 @@ function quickExpenseModal(categoryId=null){
     toast(`${formatByn(amount)} · ${category.name}`);
   },{submitLabel:'Учесть расход'});
 }
-function openMandatoryEditor(kind){const p=selectedPeriod();if(kind==='payment'&&state.payments.filter(item=>item.periodKey===p.key).length>1){showPeriodLayer(p,{panel:'payments'});return;}const pay=state.payments.find(item=>item.periodKey===p.key)||{id:uid(),periodKey:p.key,title:'',planned:0,paid:0,note:''};const config={housing:{title:mandatoryLabel('housing'),plan:mandatoryEnvelope(p,'housing',num(p.mandatory.housingPlan),num(p.mandatory.housingSpent)).allocated,spent:p.mandatory.housingSpent},payment:{title:sectionLabel('payments'),plan:pay.planned,spent:pay.paid},reserve:{title:mandatoryLabel('reserve'),plan:mandatoryEnvelope(p,'reserve',num(p.mandatory.reservePlan),num(p.mandatory.reserveAllocated)).allocated,spent:p.mandatory.reserveAllocated}}[kind];let detailedSpent=num(config.spent);openModal(config.title,[{name:'name',label:'Название',value:config.title},{name:'plan',label:'Потратить в этом месяце, BYN',type:'money',value:config.plan},{name:'spent',label:'Потрачено, BYN',type:'money',value:config.spent},{name:'fullSpent',label:'Вся сумма потрачена',type:'checkbox',value:isEnvelopeFullySpent(p,'mandatory:'+kind)}],async v=>{const oldSpent=num(config.spent),newActual=v.fullSpent?detailedSpent:num(v.spent);setEnvelopeFullySpent(p,'mandatory:'+kind,!!v.fullSpent);if(kind!=='payment')(p.envelopeAllocations??={})[kind]=num(v.plan);if(kind==='payment')setSectionLabel('payments',v.name);else setMandatoryLabel(kind,v.name);if(kind==='housing'){p.mandatory.housingPlan=num(v.plan);p.mandatory.housingSpent=newActual}else if(kind==='payment'){if(!state.payments.includes(pay))state.payments.push(pay);pay.planned=num(v.plan);pay.paid=newActual}else{p.mandatory.reservePlan=num(v.plan);p.mandatory.reserveAllocated=newActual}const newSpent=kind==='housing'?num(p.mandatory.housingSpent):kind==='payment'?num(pay.paid):num(p.mandatory.reserveAllocated);recordAccountDelta(-(newSpent-oldSpent),{type:kind==='reserve'?'transfer_out':'expense',date:todayISO(),periodKey:p.key,categoryId:`mandatory:${kind}`,linkedId:kind==='payment'?`payment:${pay.id}`:'',note:v.name.trim()||config.title});await commit();closeModal();});
+function openMandatoryEditor(kind){if(kind==='reserve'){reservePlanModal();return;}const p=selectedPeriod();if(kind==='payment'&&state.payments.filter(item=>item.periodKey===p.key).length>1){showPeriodLayer(p,{panel:'payments'});return;}const pay=state.payments.find(item=>item.periodKey===p.key)||{id:uid(),periodKey:p.key,title:'',planned:0,paid:0,note:''};const config={housing:{title:mandatoryLabel('housing'),plan:mandatoryEnvelope(p,'housing',num(p.mandatory.housingPlan),num(p.mandatory.housingSpent)).allocated,spent:p.mandatory.housingSpent},payment:{title:sectionLabel('payments'),plan:pay.planned,spent:pay.paid},reserve:{title:mandatoryLabel('reserve'),plan:mandatoryEnvelope(p,'reserve',num(p.mandatory.reservePlan),num(p.mandatory.reserveAllocated)).allocated,spent:p.mandatory.reserveAllocated}}[kind];let detailedSpent=num(config.spent);openModal(config.title,[{name:'name',label:'Название',value:config.title},{name:'plan',label:'Потратить в этом месяце, BYN',type:'money',value:config.plan},{name:'spent',label:'Потрачено, BYN',type:'money',value:config.spent},{name:'fullSpent',label:'Вся сумма потрачена',type:'checkbox',value:isEnvelopeFullySpent(p,'mandatory:'+kind)}],async v=>{const oldSpent=num(config.spent),newActual=v.fullSpent?detailedSpent:num(v.spent);setEnvelopeFullySpent(p,'mandatory:'+kind,!!v.fullSpent);if(kind!=='payment')(p.envelopeAllocations??={})[kind]=num(v.plan);if(kind==='payment')setSectionLabel('payments',v.name);else setMandatoryLabel(kind,v.name);if(kind==='housing'){p.mandatory.housingPlan=num(v.plan);p.mandatory.housingSpent=newActual}else if(kind==='payment'){if(!state.payments.includes(pay))state.payments.push(pay);pay.planned=num(v.plan);pay.paid=newActual}else{p.mandatory.reservePlan=num(v.plan);p.mandatory.reserveAllocated=newActual}const newSpent=kind==='housing'?num(p.mandatory.housingSpent):kind==='payment'?num(pay.paid):num(p.mandatory.reserveAllocated);recordAccountDelta(-(newSpent-oldSpent),{type:kind==='reserve'?'transfer_out':'expense',date:todayISO(),periodKey:p.key,categoryId:`mandatory:${kind}`,linkedId:kind==='payment'?`payment:${pay.id}`:'',note:v.name.trim()||config.title});await commit();closeModal();});
   if(typeof document!=='undefined'){
     const body=$('#modalBody'),amount=body.querySelector('[name=spent]'),all=body.querySelector('[name=fullSpent]'),plan=body.querySelector('[name=plan]');
     const update=()=>{if(!amount||!all)return;if(all.checked){if(!amount.readOnly)detailedSpent=num(amount.value);amount.value=plan.value;amount.readOnly=true;}else{if(amount.readOnly)amount.value=detailedSpent;amount.readOnly=false;}};
@@ -1716,20 +1758,19 @@ function savingsPeriodModal(id){
 
 function safetyModal(){openModal('Подушка безопасности',[
   {name:'amount',label:'Сумма в сейфе, USD',type:'money',min:0,value:state.safety.amountUsd},
-  {name:'accountByn',label:'Изменение обычного счета, BYN',type:'money',min:0,help:'Укажи реальные BYN перевода. Пополнение автоматически учтется в отложенном резерве этого месяца.'},
-  {name:'goal',label:'Цель, USD',type:'money',min:1,value:state.safety.goalUsd||2000},
+  {name:'accountByn',label:'Изменение обычного счета, BYN',type:'money',min:0,help:'Укажи реальные BYN перевода. Подушка учитывается отдельно от резерва бюджета.'},
+  {name:'goal',label:'Цель, USD',type:'money',min:0,value:state.safety.goalUsd||0},
   {name:'icon',label:'Иконка',type:'select',value:state.safety.icon||'shield',options:iconOptions},
   {name:'iconImage',label:'Своя иконка сейфа',type:'file',crop:true,preview:state.safety.iconImage||'',help:'Картинка будет обрезана в квадрат без потери прозрачности, кроп можно настроить вручную.'}
 ],async v=>{
   const oldAmount=num(state.safety.amountUsd),newAmount=num(v.amount),difference=roundMoney(newAmount-oldAmount),accountAmount=num(v.accountByn);
   if(difference!==0&&accountAmount<=0){toast('Введи изменение обычного счета в BYN');return;}
-  state.safety.amountUsd=newAmount;state.safety.goalUsd=num(v.goal)||2000;state.safety.icon=v.icon||'shield';
+  state.safety.amountUsd=newAmount;state.safety.goalUsd=num(v.goal);state.safety.icon=v.icon||'shield';
   if(v.iconImage)state.safety.iconImage=await imageToDataUrl(v.iconImage,256,cropOptions(v,'iconImage'));
   if(difference!==0){
     const transaction={id:uid(),type:difference>0?'topup':'spend',amountUsd:Math.abs(difference),accountAmountByn:accountAmount,date:todayISO(),note:'Подушка безопасности'};
     const key=accountPeriodKey(transaction.date),period=ensurePeriod(state,key);
-    if(difference>0)period.mandatory.reserveAllocated=roundMoney(num(period.mandatory.reserveAllocated)+accountAmount);
-    const accountTransaction=recordAccountDelta(difference>0?-accountAmount:accountAmount,{type:difference>0?'transfer_out':'transfer_in',date:transaction.date,periodKey:key,categoryId:difference>0?'mandatory:reserve':'',note:transaction.note,linkedId:`safety:${transaction.id}`});
+    const accountTransaction=recordAccountDelta(difference>0?-accountAmount:accountAmount,{type:difference>0?'transfer_out':'transfer_in',date:transaction.date,periodKey:key,categoryId:'',note:transaction.note,linkedId:`safety:${transaction.id}`});
     transaction.accountTransactionId=accountTransaction?.id||'';state.safety.transactions.push(transaction);
   }
   await commit();closeModal();
@@ -2002,7 +2043,7 @@ function migrateBackupState(input){
   restored.pet=restored.pet&&typeof restored.pet==='object'?restored.pet:{balanceByn:0,avatarImage:'',transactions:[],needs:[]};
   restored.pet.transactions=Array.isArray(restored.pet.transactions)?restored.pet.transactions:[];
   restored.pet.needs=Array.isArray(restored.pet.needs)?restored.pet.needs:[];
-  restored.safety=restored.safety&&typeof restored.safety==='object'?restored.safety:{amountUsd:0,goalUsd:2000,icon:'shield',iconImage:''};
+  restored.safety=restored.safety&&typeof restored.safety==='object'?restored.safety:{amountUsd:0,goalUsd:0,icon:'shield',iconImage:''};
   restored.safety.transactions=Array.isArray(restored.safety.transactions)?restored.safety.transactions:[];
   restored.gifts=restored.gifts&&typeof restored.gifts==='object'?restored.gifts:{balanceByn:0,transactions:[],plans:[],recipients:['Близким','Семье','Другому']};
   restored.gifts.transactions=Array.isArray(restored.gifts.transactions)?restored.gifts.transactions:[];
@@ -2193,7 +2234,8 @@ function bindDelegatedEvents(){
       const period=ensurePeriod(state,recommendation.dataset.recommendPeriod),id=recommendation.dataset.recommendAllocation;
       const amount=recommendedAllocation(period,id);
       if(!amount)return;
-      if(id.startsWith('mandatory:'))(period.envelopeAllocations??={})[id.slice(10)]=amount;
+      if(id==='mandatory:reserve')setReserveTarget(period,amount);
+      else if(id.startsWith('mandatory:'))(period.envelopeAllocations??={})[id.slice(10)]=amount;
       else{const category=categoryById(id);if(!category)return;setEnvelopeAllocation(period,category,amount);}
       await commit();return;
     }
@@ -2228,12 +2270,17 @@ function bindDelegatedEvents(){
     const editGift=e.target.closest('[data-edit-gift]');if(editGift){giftModal(state.gifts.plans.find(g=>g.id===editGift.dataset.editGift));return;}
     const giftDelete=e.target.closest('[data-delete-gift-tx]');if(giftDelete){if(!confirm('Удалить операцию и отменить ее влияние на баланс?'))return;const transaction=state.gifts.transactions.find(t=>t.id===giftDelete.dataset.deleteGiftTx);if(transaction?.giftPlanId){const gift=state.gifts.plans.find(item=>item.id===transaction.giftPlanId);if(gift)gift.completed=false;}if(transaction?.accountTransactionId)deleteAccountOperation(transaction.accountTransactionId);else{if(transaction?.type==='topup'&&num(transaction.amountByn)>giftBalanceByn()){toast('Сначала отмени связанные траты подарков.');return;}state.gifts.transactions=state.gifts.transactions.filter(t=>t.id!==giftDelete.dataset.deleteGiftTx);}await commit();return;}
     const editPayment=e.target.closest('[data-edit-payment]');if(editPayment){const payment=state.payments.find(p=>String(p.id)===editPayment.dataset.editPayment);if(payment)paymentModal(payment);return;}
+    if(e.target.closest('[data-use-reserve]')){useReserveModal();return;}
+    if(e.target.closest('[data-edit-savings-goal]')){savingsGoalModal();return;}
+    const savingPlan=e.target.closest('[data-edit-savings-plan]');if(savingPlan){savingsPlanModal(savingPlan.dataset.editSavingsPlan);return;}
+    const yearShift=e.target.closest('[data-financial-year-shift]');if(yearShift){financialViewYear=Math.max(1900,Math.min(9998,(financialViewYear||Number(selectedPeriod().key.slice(0,4)))+Number(yearShift.dataset.financialYearShift)));renderFinancialYear();return;}
+    const savingYearShift=e.target.closest('[data-savings-year-shift]');if(savingYearShift){savingsViewYear=Math.max(1900,Math.min(9998,(savingsViewYear||Number(selectedPeriod().key.slice(0,4)))+Number(savingYearShift.dataset.savingsYearShift)));renderSavingsPlanning();return;}
     if(e.target.closest('[data-exchange-savings-byn]')){exchangeSavingsBynModal();return;}
   });
   document.addEventListener('change',async e=>{
     if(e.target.matches('[data-money]')&&!validateMoneyInput(e.target)){e.target.reportValidity();return;}
     if(e.target.matches('[data-envelope-full-spent]')){const p=ensurePeriod(state,e.target.dataset.envelopePeriod);setEnvelopeFullySpent(p,e.target.dataset.envelopeFullSpent,e.target.checked);await commit();return;}
-    if(e.target.matches('[data-mandatory-allocation]')){const p=selectedPeriod();(p.envelopeAllocations??={})[e.target.dataset.mandatoryAllocation]=Math.max(0,parseMoney(e.target.value));await commit();return;}
+    if(e.target.matches('[data-mandatory-allocation]')){const p=selectedPeriod();if(e.target.dataset.mandatoryAllocation==='reserve')setReserveTarget(p,Math.max(0,parseMoney(e.target.value)));else (p.envelopeAllocations??={})[e.target.dataset.mandatoryAllocation]=Math.max(0,parseMoney(e.target.value));await commit();return;}
     if(e.target.matches('[data-category-plan]')){const p=e.target.dataset.envelopePeriod?ensurePeriod(state,e.target.dataset.envelopePeriod):selectedPeriod(),c=categoryById(e.target.dataset.categoryPlan);if(c){const amount=Math.max(0,parseMoney(e.target.value));setEnvelopeAllocation(p,c,amount);await commit()}return;}
     if(e.target.matches('[data-category-spent]')){const p=selectedPeriod(),c=categoryById(e.target.dataset.categorySpent);if(c){const minimum=checkpointTotal(p.categoryBudgets[c.id]?.checkpoints||[],true);if(parseMoney(e.target.value)<minimum){e.target.value=categoryBudget(p,c).spent;toast('Минимальная сумма по списку трат — '+formatByn(minimum));return;}setCategorySpent(p,c,parseMoney(e.target.value));await commit()}return;}
     if(e.target.matches('[data-food-total-plan]')){const p=ensurePeriod(state,foodPeriodKey);setEnvelopeAllocation(p,state.categories.find(c=>c.kind==='food'),Math.max(0,parseMoney(e.target.value)));await commit();return;}

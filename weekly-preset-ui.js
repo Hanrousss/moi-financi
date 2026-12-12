@@ -59,6 +59,7 @@ export function nutritionPresetPanelHtml(data,week,{catalog=[],activePreview=nul
   return [...found.values()];
  };
  const overview=menu=>{
+  if(menu.needsGoals)return 'Порции после выбора цели калорий';
   const averages=completeMenu(menu,recipes)?averageMacros(menu):null;
   return averages&&averages.kcal>0?`На неделю · ≈${number(Math.round(averages.kcal/10)*10)} ккал в день`:'Сохранённые блюда';
  };
@@ -68,12 +69,12 @@ export function nutritionPresetPanelHtml(data,week,{catalog=[],activePreview=nul
 
  if(!validPreview){
   const selected=activePreview?.ok&&groupsFor(activePreview).length?`<button type="button" class="menu-catalog-active" data-week-preset-active aria-label="Открыть выбранное меню"><span class="menu-catalog-active-copy"><small>Выбранное меню</small><b>${esc(activePreview.title||'Моё меню')}</b><span>Состав и покупки →</span></span>${cover(activePreview,3)}</button>`:'';
-  const menus=catalog.filter(menu=>menu?.ok&&groupsFor(menu).length);
+  const menus=catalog.filter(menu=>(menu?.ok||menu?.needsGoals)&&groupsFor(menu).length);
   return `<section class="nutrition-week-presets menu-catalog">${selected}<header class="menu-catalog-heading"><h2>Готовые меню</h2><p>На неделю</p></header><div class="menu-catalog-grid">${menus.map(menu=>`<button type="button" class="menu-catalog-card" data-week-preset="${esc(menu.id)}" aria-label="${esc(menu.title)} — посмотреть состав"><span class="menu-catalog-card-heading"><b>${esc(menu.title)}</b><span aria-hidden="true">${esc(menu.emoji||'🍽️')}</span></span><small class="menu-catalog-meta">${esc(overview(menu))}</small>${cover(menu)}<span class="menu-catalog-names">${coverNames(menu)}</span><span class="menu-catalog-card-bottom">Посмотреть состав<span aria-hidden="true">↗</span></span></button>`).join('')}</div>${menus.length?'':'<p class="nutrition-meta" role="status">Меню пока не загрузились.</p>'}</section>`;
  }
 
  const back='<button type="button" class="text-button menu-catalog-back" data-week-preset-back>‹ Каталог меню</button>';
- if(!preview.ok)return `<section class="nutrition-week-presets menu-catalog">${back}<h2>Меню</h2><p class="nutrition-meta" role="status">${esc(preview.error||'Не удалось открыть состав меню.')}</p></section>`;
+ if(!preview.ok)return `<section class="nutrition-week-presets menu-catalog">${back}<h2>Меню</h2><p class="nutrition-meta" role="status">${esc(preview.error||'Не удалось открыть состав меню.')}</p>${preview.needsGoals?'<button type="button" class="text-button" data-nutrition-profile>Настройки питания</button>':''}</section>`;
 
  const groups=groupsFor(preview),active=!!preview.active;
  const occupied=(week?.days||[]).some(combination=>MENU_GROUPS.slice(0,3).some(group=>combination?.[group.meal])||(combination?.extras||[]).some(Boolean));

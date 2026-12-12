@@ -13,7 +13,7 @@ const WEEK_MACROS=['kcal','protein','fat','carbs'];
 const presetRound=n=>Math.round((n+Number.EPSILON)*100)/100;
 export function nutritionPresetTargets(data){
  const goals=data.profile.targets;
- return {...goals,kcal:goals.kcal>0?goals.kcal:1600};
+ return {...goals};
 }
 function presetFits(totals,targets){
  return WEEK_MACROS.every(k=>Number.isFinite(totals[k]))&&Math.abs(presetRound(totals.kcal-targets.kcal))<=100&&(!(targets.protein>0)||totals.protein>=targets.protein)&&['fat','carbs'].every(k=>targets[k]==null||Math.abs(totals[k]-targets[k])<=Math.max(.1,targets[k]*.1)+1e-8);
@@ -24,8 +24,6 @@ function presetRecipeInfo(data,week,recipe,preset){
  const totals=nutritionRecipeTotals(data,recipe),active=nutritionActiveMinutes(recipe);
  if(!WEEK_MACROS.every(k=>Number.isFinite(totals[k]))||!(totals.kcal>0)||active==null||active>preset.minutes)return null;
  const names=recipe.ingredients.map(i=>data.products.find(p=>p.id===i.productId)?.name||'').join(' ').toLocaleLowerCase('ru');
- if(/овсян/.test(names))return null;
- if(/творог/.test(names)&&!/тесто|начинк|сырник|олад|блин|маффин/i.test(recipe.title+' '+recipe.instructions))return null;
  const favorite=Number(/ветчин/.test(names))+Number(/\bсыр\b|сыр полутв/i.test(names))+Number(/шампин|гриб/i.test(names));
  const batch=!!(recipe.batchRecommended||recipe.prepBaseId||/запек|в духовке/i.test(recipe.instructions));
  const liked=nutritionRecipePreference(data,recipe)==='liked';
@@ -39,6 +37,11 @@ export function nutritionBuildWeekPreset(data,weekKey,presetId){
  const preset=NUTRITION_WEEK_PRESETS.find(p=>p.id===presetId);
  if(!preset)return {ok:false,error:'Меню не найдено'};
  const original=data.weeks[weekKey]||createNutritionWeek(),targets=nutritionPresetTargets(data);
+ if(!(targets.kcal>0)){
+  const pools=Object.fromEntries(WEEK_MEALS.map(meal=>[meal,data.recipes.filter(r=>r.meal===meal&&preset.recipes[meal].includes(r.libraryKey)&&nutritionRecipeAllowed(data,r))]));
+  const days=pools.breakfast.length&&pools.lunch.length&&pools.dinner.length?Array.from({length:7},(_,i)=>Object.fromEntries([...WEEK_MEALS.map(meal=>[meal,{recipeId:pools[meal][i%pools[meal].length].id,servings:1}]),['extras',[]]])):[];
+  return {ok:false,needsGoals:true,id:preset.id,title:preset.title,emoji:preset.emoji,days,error:'Для расчёта порций нужна цель калорий в настройках питания.'};
+ }
  const pools=WEEK_MEALS.map(meal=>data.recipes.filter(r=>r.meal===meal&&preset.recipes[meal].includes(r.libraryKey)).map(r=>presetRecipeInfo(data,original,r,preset)).filter(Boolean).sort((a,b)=>a.rank-b.rank||a.recipe.id.localeCompare(b.recipe.id)));
  if(pools.some(p=>!p.length))return {ok:false,error:'Для этого меню пока не хватает подходящих блюд в библиотеке.'};
  const options=[],multipliers=[.75,1,1.25,1.5];

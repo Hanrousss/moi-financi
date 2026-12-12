@@ -213,7 +213,7 @@ export function seedState(now=new Date()) {
     purchases: [],
     account: {balanceByn:0,transactions:[],migratedAt:toISODate(now),monthlyBalancesVersion:1},
     pet: {balanceByn:0,avatarImage:'',transactions:[],needs:[]},
-    safety: {amountUsd:0,goalUsd:2000,icon:'shield',iconImage:'',transactions:[]},
+    safety: {amountUsd:0,goalUsd:0,icon:'shield',iconImage:'',transactions:[]},
     gifts: {balanceByn:0,transactions:[],plans:[],recipients:['Близким','Семье','Другому']}
   };
 }
@@ -302,7 +302,7 @@ function balanceSnapshotSpentTotal(snapshot){
   );
 }
 export function periodSpentTotal(state,period){
-  const mandatorySpend=Number(period.mandatory.housingSpent||0)+Number(period.mandatory.reserveAllocated||0)+periodPaymentsPaid(state,period.key)+periodSavingsDepositedByn(state,period.key);
+  const mandatorySpend=Number(period.mandatory.housingSpent||0)+legacySafetyOutflow(state,period)+periodPaymentsPaid(state,period.key)+periodSavingsDepositedByn(state,period.key);
   // Category removal changes its presentation and future plans, never history.
   const foodIds=new Set(state.categories.filter(c=>c.kind==='food').map(c=>c.id));
   foodIds.add('food');
@@ -310,8 +310,115 @@ export function periodSpentTotal(state,period){
     +period.foodWeeks.reduce((sum,week)=>sum+Number(week.spent||0),0);
   return roundMoney(mandatorySpend+categorySpend);
 }
+// A legacy safety transfer was booked under reserve; it really left the account.
+// Ordinary reserve allocations stay physical cash and are never an expense.
+function legacySafetyOutflow(state,period){
+  return roundMoney((state.account?.transactions||[]).filter(t=>t.categoryId==='mandatory:reserve'&&String(t.linkedId||'').startsWith('safety:')&&accountTransactionPeriodKey(state,t)===period.key).reduce((sum,t)=>sum-Number(t.deltaByn||0),0));
+}
+function legacyReserveHeld(state,period){
+  return Math.max(0,roundMoney(Number(period.mandatory?.reserveAllocated||0)-legacySafetyOutflow(state,period)));
+}
+export function savingsMonthPlan(state,key){
+  const period=state.periods[key],override=state.savingsPlanning?.monthly?.[key];
+  const deposits=state.savings.filter(t=>t.type==='deposit'&&!t.exchangeId&&savingsTransactionPeriodKey(state,t)===key);
+  const actualUsd=roundMoney(deposits.reduce((sum,t)=>sum+savingUsdAmount(t),0));
+  const actualByn=roundMoney(deposits.reduce((sum,t)=>sum+(t.currency==='byn'?Number(t.amountByn||0):0),0));
+  const actualCost=roundMoney(deposits.reduce((sum,t)=>sum+Number(t.accountAmountByn??savingAmountByn(state,t)),0));
+  const currency=override?.currency||(Number(period?.mandatory?.savingsPlanByn)>0?'byn':Number(period?.mandatory?.savingsPlanUsd)>0?'usd':state.savingsPlanning?.currency||'byn');
+  const plan=override?Number(override.amount||0):Number(currency==='usd'?period?.mandatory?.savingsPlanUsd||0:period?.mandatory?.savingsPlanByn||0);
+  const actual=currency==='usd'?actualUsd:actualByn;
+  const rate=Number(override?.rate??(state.settings.usdRate||0));
+  const missingRate=currency==='usd'&&plan>actual&&(override?!(rate>0)&&!(override.budgetByn>0):!(Number(period?.mandatory?.savingsPlanByn)>0));
+  const budgetByn=override?(currency==='byn'?plan:override.budgetByn!=null?Number(override.budgetByn):rate>0?roundMoney(plan*rate):0):Number(period?.mandatory?.savingsPlanByn||0);
+  // Reaching a currency target releases unused exchange-rate allowance.
+  const matchingCost=override?deposits.filter(t=>(t.currency||'usd')===currency).reduce((sum,t)=>sum+Number(t.accountAmountByn??savingAmountByn(state,t)),0):actualCost;
+  const remainingByn=override&&actual>=plan?0:Math.max(0,roundMoney(budgetByn-matchingCost));
+  return {key,currency,plan,actual,actualByn,actualUsd,actualCost,budgetByn,remainingByn,missingRate,remaining:Math.max(0,roundMoney(plan-actual)),deviation:roundMoney(actual-plan),targetDate:state.savingsPlanning?.targetDate||''};
+}
+export function setSavingsMonthPlan(state,key,{amount,currency='byn',budgetByn,rate}={}){
+  const value=parseMoney(amount);
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)||!Number.isFinite(value)||value<0||!['byn','usd'].includes(currency))throw new Error('Некорректный план накоплений');
+  const row={amount:value,currency};
+  if(budgetByn!=null){row.budgetByn=parseMoney(budgetByn);if(!Number.isFinite(row.budgetByn)||row.budgetByn<0)throw new Error('Некорректный бюджет обмена');}
+  if(rate!=null){row.rate=parseMoney(rate);if(!Number.isFinite(row.rate)||row.rate<=0)throw new Error('Некорректный курс');}
+  if(currency==='usd'&&value>0&&!(row.budgetByn>0)&&!(row.rate>0))throw new Error('Для USD нужен бюджет обмена или курс');
+  ensurePeriod(state,key);
+  state.savingsPlanning??={currency:'byn',targetAmount:0,targetDate:'',monthly:{}};
+  state.savingsPlanning.monthly??={};state.savingsPlanning.monthly[key]=row;
+  return row;
+}
+export function setReserveTarget(period,amount){
+  const value=parseMoney(amount);if(!Number.isFinite(value)||value<0)throw new Error('Некорректный резерв');
+  period.reserveTargetByn=value;
+  period.mandatory.reservePlan=value;(period.envelopeAllocations??={}).reserve=value;
+}
+export function releaseReserve(state,key,amount){
+  const row=financialMonthForecast(state,key),value=parseMoney(amount);
+  if(!Number.isFinite(value)||value<=0||value>Math.min(row.reserve,Math.max(0,row.availableNow)))throw new Error('Сумма превышает резерв');
+  setReserveTarget(ensurePeriod(state,key),roundMoney(row.reserve-value));
+}
+export function confirmPeriodCarryover(state,period,amount){
+  const value=parseMoney(amount);if(!Number.isFinite(value)||value<0)throw new Error('Введи сумму не меньше нуля');
+  if(period.carryoverConfirmed)return false;
+  // Older backups may contain an unflagged carryover: add only the difference.
+  const booked=roundMoney((state.account?.transactions||[]).filter(t=>t.type==='carryover'&&accountTransactionPeriodKey(state,t)===period.key).reduce((sum,t)=>sum+Number(t.deltaByn||0),0));
+  addAccountTransaction(state,{deltaByn:roundMoney(value-booked),type:'carryover',date:toISODate(periodStart(period.key,state.settings.salaryDay)),periodKey:period.key,note:'Подтверждённый перенос остатка',affectsBalance:false});
+  period.carryoverConfirmed=true;period.carryoverAmountByn=value;
+  return true;
+}
+export function financialForecast(state,throughKey,fromKey=throughKey){
+  const keys=Object.keys(state.periods).filter(key=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&key<=throughKey).sort();
+  const rows=[];let previous=null;
+  const start=keys[0]&&keys[0]<fromKey?keys[0]:fromKey;
+  for(let key=start;key<=throughKey;key=shiftPeriodKey(key,1)){
+    const period=state.periods[key]||createPeriod(key);
+    const carryTransactions=(state.account?.transactions||[]).filter(t=>t.type==='carryover'&&accountTransactionPeriodKey(state,t)===key);
+    const booked=roundMoney(carryTransactions.reduce((sum,t)=>sum+Number(t.deltaByn||0),0));
+    const confirmed=!!period.carryoverConfirmed||carryTransactions.length>0;
+    const carry=confirmed?Number(period.carryoverAmountByn??booked):(previous?.closing??0);
+    const raw=accountBalanceAfterSpending(state,period);
+    const availableNow=roundMoney(carry+raw-booked);
+    const savings=savingsMonthPlan(state,key);
+    const remaining=remainingPlannedOutflows(state,period);
+    const closing=roundMoney(availableNow-remaining);
+    const legacyPlan=Number(period.envelopeAllocations?.reserve??period.mandatory.reservePlan??0);
+    const reserve=roundMoney(period.reserveTargetByn!=null?Number(period.reserveTargetByn):legacyPlan>0?legacyPlan:Math.max(previous?.reserve||0,legacyReserveHeld(state,period)));
+    const free=roundMoney(closing-reserve);
+    const expenses=roundMoney(periodSpentTotal(state,period)-periodSavingsDepositedByn(state,key)+remaining-savings.remainingByn);
+    const debtPayment=roundMoney(state.payments.filter(p=>p.periodKey===key).reduce((sum,p)=>sum+Math.max(Number(p.paid||0),Number(p.planned||0)),0));
+    const adjustments=roundMoney(closing-carry-periodIncome(period)+expenses+savings.actualCost+savings.remainingByn);
+    previous={key,carry,adjustments,carryStatus:confirmed?'confirmed':'forecast',income:periodIncome(period),expenses,reserve,free,closing,availableNow,remaining,savingsPlan:savings,deficit:Math.max(0,-free),debtPayment};
+    rows.push(previous);
+    if(key===throughKey)break;
+  }
+  return rows;
+}
+export function financialMonthForecast(state,key){return financialForecast(state,key).at(-1);}
+export function financialYearOverview(state,year,{now=new Date()}={}){
+  const rows=financialForecast(state,`${year}-12`,`${year}-01`);
+  const initial=state.settings.paymentPageTotalByn!=null?Number(state.settings.paymentPageTotalByn):Number(state.settings.debtInitial)||state.payments.reduce((sum,p)=>sum+Number(p.planned||0),0);
+  const firstKey=rows[0].key,currentKey=periodKeyForDate(now,state.settings.salaryDay);
+  let debt=Math.max(0,roundMoney(initial-state.payments.filter(p=>p.periodKey<firstKey).reduce((sum,p)=>sum+Number(p.paid||0),0)));
+  let usd=0,byn=0;
+  for(const t of state.savings.filter(t=>savingsTransactionPeriodKey(state,t)<firstKey)){
+    usd=roundMoney(usd+savingSign(t)*savingUsdAmount(t));
+    if(t.currency==='byn')byn=roundMoney(byn+savingSign(t)*Number(t.amountByn||0));
+  }
+  for(const row of rows){
+    debt=Math.max(0,roundMoney(debt-row.debtPayment));
+    for(const t of state.savings.filter(t=>savingsTransactionPeriodKey(state,t)===row.key)){
+      usd=roundMoney(usd+savingSign(t)*savingUsdAmount(t));
+      if(t.currency==='byn')byn=roundMoney(byn+savingSign(t)*Number(t.amountByn||0));
+    }
+    const p=row.savingsPlan;
+    if(row.key>=currentKey&&!p.missingRate){if(p.currency==='usd')usd=roundMoney(usd+p.remaining);else byn=roundMoney(byn+p.remaining);}
+    row.debt=debt;row.savingsByn=byn;row.savingsUsd=usd;
+  }
+  return rows.filter(row=>row.key.startsWith(`${year}-`));
+}
+
 export function plannedFreeBalance(state,period){
-  return roundMoney(accountBalanceAfterSpending(state,period)-remainingPlannedOutflows(state,period));
+  return financialMonthForecast(state,period.key).free;
 }
 export function accountBalanceAfterSpending(state,period){
   // Income and spending stored in the period already include their ledger entries.
@@ -327,11 +434,10 @@ export function accountBalanceAfterSpending(state,period){
   return roundMoney(Number(period.accountOpeningAdjustmentByn||0)+periodIncome(period)-periodSpentTotal(state,period)+otherOperations);
 }
 export function remainingPlannedOutflows(state,period){
-  const saved=periodSavingsDepositedByn(state,period.key),savingsPlanByn=Number(period.mandatory.savingsPlanByn||0);
+  const savingsRemaining=savingsMonthPlan(state,period.key).remainingByn;
   const sections=Array.isArray(period.mandatory.sections)?period.mandatory.sections:['payment','reserve'];
   const remainingPayment=sections.includes('payment')?(period.envelopeAllocations?.payment!=null?Math.max(0,Number(period.envelopeAllocations.payment)-periodPaymentsPaid(state,period.key)):state.payments.filter(payment=>payment.periodKey===period.key).reduce((sum,payment)=>sum+Math.max(0,Number(payment.planned||0)-Number(payment.paid||0)),0)):0;
-  const remainingReserve=sections.includes('reserve')?Math.max(0,Number(period.envelopeAllocations?.reserve??period.mandatory.reservePlan??0)-Number(period.mandatory.reserveAllocated||0)):0;
-  const remainingMandatory=Math.max(0,Number(period.envelopeAllocations?.housing??period.mandatory.housingPlan??0)-Number(period.mandatory.housingSpent||0))+remainingPayment+remainingReserve+Math.max(0,savingsPlanByn-saved);
+  const remainingMandatory=Math.max(0,Number(period.envelopeAllocations?.housing??period.mandatory.housingPlan??0)-Number(period.mandatory.housingSpent||0))+remainingPayment+savingsRemaining;
   const remainingCategories=state.categories.reduce((sum,c)=>{
     if(c.kind==='food') return sum+(period.foodAllocated==null?period.foodWeeks.reduce((s,w)=>s+(w.closed?0:Math.max(0,Number(w.plan||0)-Number(w.spent||0))),0):Math.max(0,Number(period.foodAllocated)-foodBudget(period).spent));
     const b=categoryBudget(period,c);return sum+Math.max(0,Number(b.plan||0)-Number(b.spent||0));
@@ -371,7 +477,7 @@ export function migrateMonthlyBalances(state){
   // period only. Subsequent months must not inherit this starting amount.
   const key=accountTransactionPeriodKey(state,{date:state.account.migratedAt||toISODate(new Date())});
   const period=ensurePeriod(state,key),transactions=state.account.transactions||[];
-  const totalDelta=roundMoney(transactions.reduce((sum,t)=>sum+Number(t.deltaByn||0),0));
+  const totalDelta=roundMoney(transactions.filter(t=>t.affectsAccountBalance!==false).reduce((sum,t)=>sum+Number(t.deltaByn||0),0));
   const periodDelta=roundMoney(transactions.filter(t=>accountTransactionPeriodKey(state,t)===key).reduce((sum,t)=>sum+Number(t.deltaByn||0),0));
   const budgetOpening=roundMoney(accountBalanceAfterSpending(state,period)-periodDelta);
   period.accountOpeningAdjustmentByn=roundMoney(accountBalanceByn(state)-totalDelta-budgetOpening);
@@ -393,12 +499,13 @@ export function migrateLegacyAccount(state,period){
   state.account={balanceByn:roundMoney(balance),transactions:[],migratedAt:toISODate(new Date())};
   return state.account;
 }
-export function addAccountTransaction(state,{deltaByn=0,type='adjustment',date=toISODate(new Date()),periodKey='',categoryId='',note='',linkedId=''}={}){
+export function addAccountTransaction(state,{deltaByn=0,type='adjustment',date=toISODate(new Date()),periodKey='',categoryId='',note='',linkedId='',affectsBalance=true}={}){
   migrateLegacyAccount(state);
   const delta=roundMoney(deltaByn);
   if(!delta)return null;
   const transaction={id:uid(),deltaByn:delta,type,date,periodKey,categoryId,note,linkedId};
-  state.account.balanceByn=roundMoney(accountBalanceByn(state)+delta);
+  if(affectsBalance)state.account.balanceByn=roundMoney(accountBalanceByn(state)+delta);
+  else transaction.affectsAccountBalance=false;
   state.account.transactions.push(transaction);
   return transaction;
 }
@@ -406,7 +513,7 @@ export function deleteAccountTransaction(state,id){
   migrateLegacyAccount(state);
   const transaction=state.account.transactions.find(item=>item.id===id);
   if(!transaction)return null;
-  state.account.balanceByn=roundMoney(accountBalanceByn(state)-Number(transaction.deltaByn||0));
+  if(transaction.affectsAccountBalance!==false)state.account.balanceByn=roundMoney(accountBalanceByn(state)-Number(transaction.deltaByn||0));
   state.account.transactions=state.account.transactions.filter(item=>item.id!==id);
   return transaction;
 }
@@ -438,7 +545,14 @@ export function validateState(v){
   if(new Set(v.categories.map(c=>c?.id)).size!==v.categories.length||!v.categories.every(c=>object(c)&&typeof c.id==='string'&&c.id.length>0))return false;
   if(v.categories.filter(c=>c.kind==='food').length!==1)return false;
   if(!Object.entries(v.periods).every(([key,p])=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&(p.housingHidden==null||typeof p.housingHidden==='boolean')&&(p.spentEnvelopeIds==null||Array.isArray(p.spentEnvelopeIds)&&p.spentEnvelopeIds.every(id=>typeof id==='string'))&&moneyFields(p,['salary','extraIncome','cashNow','accountOpeningAdjustmentByn','foodAllocated'])&&moneyFields(p.mandatory,['housingPlan','housingSpent','reservePlan','reserveAllocated','savingsPlanUsd','savingsPlanByn'])&&(p.envelopeAllocations==null||object(p.envelopeAllocations)&&moneyFields(p.envelopeAllocations,['housing','payment','reserve']))&&object(p.categoryBudgets)&&Object.values(p.categoryBudgets).every(b=>moneyFields(b,['plan','spent','envelopeAllocated'])&&(b.checkpoints==null||Array.isArray(b.checkpoints)&&new Set(b.checkpoints.map(r=>r?.id)).size===b.checkpoints.length&&b.checkpoints.every(r=>object(r)&&typeof r.id==='string'&&typeof r.title==='string'&&moneyFields(r,['amount','bookedPlan','bookedSpent'])&&Number(r.amount)>0&&typeof r.paid==='boolean')))&&Array.isArray(p.foodWeeks)&&p.foodWeeks.every(w=>moneyFields(w,['plan','spent']))))return false;
-  if(!money(v.account.balanceByn)||!Array.isArray(v.account.transactions)||!v.account.transactions.every(t=>moneyFields(t,['deltaByn'])&&date(t.date)))return false;
+  const month=value=>typeof value==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+  const nonnegative=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
+  if(Object.values(v.periods).some(p=>p.reserveTargetByn!=null&&!nonnegative(p.reserveTargetByn)||p.carryoverAmountByn!=null&&!nonnegative(p.carryoverAmountByn)))return false;
+  if(v.savingsPlanning!=null){
+    const p=v.savingsPlanning;
+    if(!object(p)||!['byn','usd'].includes(p.currency)||!nonnegative(p.targetAmount)||typeof p.targetDate!=='string'||p.targetDate!==''&&!date(p.targetDate)||!object(p.monthly)||!Object.entries(p.monthly).every(([key,row])=>month(key)&&object(row)&&['byn','usd'].includes(row.currency)&&nonnegative(row.amount)&&(row.budgetByn==null||nonnegative(row.budgetByn))&&(row.rate==null||typeof row.rate==='number'&&Number.isFinite(row.rate)&&row.rate>0)))return false;
+  }
+  if(!money(v.account.balanceByn)||!Array.isArray(v.account.transactions)||!v.account.transactions.every(t=>moneyFields(t,['deltaByn'])&&date(t.date)&&(t.affectsAccountBalance==null||typeof t.affectsAccountBalance==='boolean')))return false;
   if(!v.payments.every(p=>moneyFields(p,['planned','paid'])&&/^\d{4}-(0[1-9]|1[0-2])$/.test(p.periodKey)))return false;
   if(!v.savings.every(t=>moneyFields(t,['amountUsd','amountByn','accountAmountByn'])&&date(t.date)))return false;
   return money(v.pet.balanceByn)&&Array.isArray(v.pet.transactions)&&Array.isArray(v.pet.needs);

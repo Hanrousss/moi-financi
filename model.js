@@ -318,22 +318,129 @@ function balanceSnapshotSpentTotal(snapshot){
     (snapshot?.food||[]).reduce((sum,value)=>sum+Number(value||0),0)
   );
 }
-export function periodSpentTotal(state,period){
-  const mandatorySpend=Number(period.mandatory.housingSpent||0)+legacySafetyOutflow(state,period)+periodPaymentsPaid(state,period.key)+periodSavingsDepositedByn(state,period.key);
-  // Category removal changes its presentation and future plans, never history.
-  const foodIds=new Set(state.categories.filter(c=>c.kind==='food').map(c=>c.id));
-  foodIds.add('food');
-  const categorySpend=Object.entries(period.categoryBudgets).reduce((sum,[id,budget])=>sum+(foodIds.has(id)?0:Number(budget.spent||0)),0)
-    +period.foodWeeks.reduce((sum,week)=>sum+Number(week.spent||0),0);
-  return roundMoney(mandatorySpend+categorySpend);
+// One calculation for the receipt, the dashboard and the cash forecast.
+// A closed envelope covers only the difference not already itemised.
+function closeEnvelope(period,id,allocated,planned,spent,remaining){
+  const closed=id!=='food'&&!!period.spentEnvelopeIds?.includes(id);
+  const extra=closed?Math.max(0,remaining):0;
+  return {allocated,planned,spent:roundMoney(spent+extra),remaining:closed?0:remaining,
+    actualSpent:spent,extra,fullySpent:closed};
 }
+export function mandatoryBudget(state,period,kind){
+  const payment=kind==='payment';
+  const planned=payment?periodPaymentPlan(state,period.key):Number(period.mandatory.housingPlan||0);
+  const allocated=Number(period.envelopeAllocations?.[kind]??planned);
+  const spent=payment?periodPaymentsPaid(state,period.key):Number(period.mandatory.housingSpent||0);
+  const left=payment&&allocated>=spent?periodPaymentDue(state,period):roundMoney(allocated-spent);
+  return closeEnvelope(period,'mandatory:'+kind,allocated,planned,spent,left);
+}
+export function giftPeriod(state,t){
+  return t.budgetPeriodKey||t.periodKey||(t.date?accountTransactionPeriodKey(state,t):state.settings.undatedGiftPeriod||periodKeyForDate(new Date(),state.settings.salaryDay));
+}
+export function giftItems(state,period){
+  const fallback=state.settings.undatedGiftPeriod||periodKeyForDate(new Date(),state.settings.salaryDay);
+  return (state.gifts?.plans||[]).filter(g=>{
+    if(period.excludedGiftPlanIds?.includes(g.id))return false;
+    if(g.periodKey)return g.periodKey===period.key;
+    if(!g.completed)return fallback===period.key;
+    const purchase=state.gifts.transactions?.find(t=>t.giftPlanId===g.id);
+    return purchase&&giftPeriod(state,purchase)===period.key;
+  });
+}
+function giftFlows(state){
+  const flows=new Map();
+  for(const t of state.gifts?.transactions||[]){
+    const key=giftPeriod(state,t);
+    if(!flows.has(key))flows.set(key,{funded:0,purchases:0});
+    flows.get(key)[t.type==='topup'?'funded':'purchases']+=Number(t.amountByn||0);
+  }
+  return flows;
+}
+function giftBreakdown(state,period,b,{funded=0,purchases=0}={}){
+  const plans=giftItems(state,period);
+  const pending=roundMoney(plans.reduce((sum,g)=>sum+(g.completed?0:Number(g.costByn||0)),0));
+  const planned=roundMoney(plans.reduce((sum,g)=>sum+Number(g.costByn||0),0));
+  // Older top-ups already debited the ordinary account. A purchase uses
+  // those funds first. Only the uncovered part consumes more cash.
+  const direct=Math.max(0,roundMoney(Number(b.spent||0)-funded));
+  const spent=roundMoney(direct+purchases);
+  const allocated=Math.max(Number(b.plan||0),planned);
+  const left=roundMoney(pending?Math.max(allocated-spent,pending):allocated-spent);
+  const e=closeEnvelope(period,'gifts',allocated,planned,spent,left);
+  return {e,direct,funded,purchases};
+}
+function priorGiftCredit(state,throughKey,currentKey,flows){
+  let carried=Number(state.gifts?.balanceByn||0);
+  if(!carried&&!flows.size)return 0;
+  const keys=new Set([...flows.keys(),...Object.keys(state.periods)]);
+  for(const key of [...keys].filter(k=>k<throughKey).sort()){
+    const prior=state.periods[key]||createPeriod(key);
+    const prev=giftBreakdown(state,prior,prior.categoryBudgets.gifts||{},flows.get(key));
+    // Direct purchases cannot create a negative envelope. Future plans
+    // may use earlier funding once, while expired plans release it.
+    const committed=key>=currentKey?Math.max(0,prev.e.remaining):0;
+    carried=Math.max(0,roundMoney(carried+prev.funded-prev.purchases-prev.e.extra-committed));
+  }
+  return Math.max(0,carried);
+}
+export function giftCredit(state){
+  return priorGiftCredit(state,'9999-13','9999-13',giftFlows(state));
+}
+function giftBudget(state,period,b,currentKey){
+  const flows=giftFlows(state);
+  const carried=priorGiftCredit(state,period.key,currentKey,flows);
+  const {e,direct,funded,purchases}=giftBreakdown(state,period,b,flows.get(period.key));
+  const credit=roundMoney(Math.max(0,carried)+funded);
+  e.budgetSpent=roundMoney(direct+funded+Math.max(0,purchases+e.extra-credit));
+  e.budgetRemaining=roundMoney(Math.max(0,e.remaining-Math.max(0,credit-purchases)));
+  return e;
+}
+export function categoryEnvelope(state,period,category,currentKey=periodKeyForDate(new Date(),state.settings.salaryDay)){
+  const b=categoryBudget(period,category);
+  if(category.kind==='gift')return giftBudget(state,period,b,currentKey);
+  const spent=Number(b.spent||0);
+  if(category.kind==='food'){
+    const allocated=Number(period.foodAllocated??b.plan);
+    const left=period.foodAllocated==null
+      ?period.foodWeeks.reduce((sum,w)=>sum+(w.closed?0:Math.max(0,Number(w.plan||0)-Number(w.spent||0))),0)
+      :allocated-spent;
+    return closeEnvelope(period,'food',allocated,b.plan,spent,roundMoney(left));
+  }
+  const rows=b.checkpoints||[];
+  const planned=roundMoney(rows.reduce((sum,r)=>sum+Number(r.amount||0),0));
+  const unpaid=roundMoney(rows.reduce((sum,r)=>sum+(r.paid?0:Number(r.amount||0)),0));
+  const allocated=Math.max(Number(b.plan||0),planned);
+  // An unrelated expense cannot pay an unchecked item.
+  const remaining=roundMoney(unpaid?Math.max(unpaid,allocated-spent):allocated-spent);
+  return closeEnvelope(period,category.id,allocated,planned,spent,remaining);
+}
+function monthAmounts(state,period,currentKey){
+  const housing=mandatoryBudget(state,period,'housing'),payment=mandatoryBudget(state,period,'payment');
+  const sections=period.mandatory.sections??['payment'];
+  let spent=housing.spent+payment.spent,debited=spent;
+  let pending=Math.max(0,housing.remaining)+(sections.includes('payment')?Math.max(0,payment.remaining):0);
+  const active=new Set(['food']);
+  for(const c of state.categories){
+    active.add(c.id);
+    const e=categoryEnvelope(state,period,c,currentKey);
+    spent+=e.spent;
+    debited+=e.budgetSpent??e.spent;
+    pending+=e.budgetRemaining??Math.max(0,e.remaining);
+  }
+  for(const [id,b] of Object.entries(period.categoryBudgets)){
+    if(active.has(id))continue;
+    spent+=Number(b.spent||0)+Number(b.archivedExtra||0);
+    debited+=Number(b.spent||0)+Number(b.archivedDebitExtra||0);
+  }
+  const transfers=legacySafetyOutflow(state,period)+periodSavingsDepositedByn(state,period.key);
+  return {spent:roundMoney(spent),debited:roundMoney(debited+transfers),pending:roundMoney(pending),payment};
+}
+export function periodSpentTotal(state,period){return monthAmounts(state,period).debited;}
+export function periodExpenses(state,period){return monthAmounts(state,period).spent;}
 // A legacy safety transfer was booked under reserve; it really left the account.
 // Ordinary reserve allocations stay physical cash and are never an expense.
 function legacySafetyOutflow(state,period){
   return roundMoney((state.account?.transactions||[]).filter(t=>t.categoryId==='mandatory:reserve'&&String(t.linkedId||'').startsWith('safety:')&&accountTransactionPeriodKey(state,t)===period.key).reduce((sum,t)=>sum-Number(t.deltaByn||0),0));
-}
-function legacyReserveHeld(state,period){
-  return Math.max(0,roundMoney(Number(period.mandatory?.reserveAllocated||0)-legacySafetyOutflow(state,period)));
 }
 export function savingsMonthPlan(state,key){
   const period=state.periods[key],override=state.savingsPlanning?.monthly?.[key];
@@ -364,16 +471,6 @@ export function setSavingsMonthPlan(state,key,{amount,currency='byn',budgetByn,r
   state.savingsPlanning.monthly??={};state.savingsPlanning.monthly[key]=row;
   return row;
 }
-export function setReserveTarget(period,amount){
-  const value=parseMoney(amount);if(!Number.isFinite(value)||value<0)throw new Error('Некорректный резерв');
-  period.reserveTargetByn=value;
-  period.mandatory.reservePlan=value;(period.envelopeAllocations??={}).reserve=value;
-}
-export function releaseReserve(state,key,amount){
-  const row=financialMonthForecast(state,key),value=parseMoney(amount);
-  if(!Number.isFinite(value)||value<=0||value>Math.min(row.reserve,Math.max(0,row.availableNow)))throw new Error('Сумма превышает резерв');
-  setReserveTarget(ensurePeriod(state,key),roundMoney(row.reserve-value));
-}
 export function confirmPeriodCarryover(state,period,amount){
   const value=parseMoney(amount);if(!Number.isFinite(value)||value<0)throw new Error('Введи сумму не меньше нуля');
   if(period.carryoverConfirmed)return false;
@@ -383,7 +480,8 @@ export function confirmPeriodCarryover(state,period,amount){
   period.carryoverConfirmed=true;period.carryoverAmountByn=value;
   return true;
 }
-export function financialForecast(state,throughKey,fromKey=throughKey){
+export function financialForecast(state,throughKey,fromKey=throughKey,now=new Date()){
+  const currentKey=periodKeyForDate(now,state.settings.salaryDay),today=toISODate(now);
   const keys=Object.keys(state.periods).filter(key=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&key<=throughKey).sort();
   const rows=[];let previous=null;
   const start=keys[0]&&keys[0]<fromKey?keys[0]:fromKey;
@@ -392,19 +490,34 @@ export function financialForecast(state,throughKey,fromKey=throughKey){
     const carryTransactions=(state.account?.transactions||[]).filter(t=>t.type==='carryover'&&accountTransactionPeriodKey(state,t)===key);
     const booked=roundMoney(carryTransactions.reduce((sum,t)=>sum+Number(t.deltaByn||0),0));
     const confirmed=!!period.carryoverConfirmed||carryTransactions.length>0;
+    // At rollover unused plans expire. The confirmed cash amount replaces
+    // this estimate, including a confirmed zero, without crediting it again.
     const carry=confirmed?Number(period.carryoverAmountByn??booked):(previous?.closing??0);
-    const raw=accountBalanceAfterSpending(state,period);
+    const amounts=monthAmounts(state,period,currentKey);
+    const raw=accountBalanceAfterSpending(state,period,amounts.debited);
     const availableNow=roundMoney(carry+raw-booked);
     const savings=savingsMonthPlan(state,key);
-    const remaining=remainingPlannedOutflows(state,period);
-    const closing=roundMoney(availableNow-remaining);
-    const legacyPlan=Number(period.envelopeAllocations?.reserve??period.mandatory.reservePlan??0);
-    const reserve=roundMoney(period.reserveTargetByn!=null?Number(period.reserveTargetByn):legacyPlan>0?legacyPlan:Math.max(previous?.reserve||0,legacyReserveHeld(state,period)));
-    const free=roundMoney(closing-reserve);
-    const expenses=roundMoney(periodSpentTotal(state,period)-periodSavingsDepositedByn(state,key)+remaining-savings.remainingByn);
-    const debtPayment=roundMoney(state.payments.filter(p=>p.periodKey===key).reduce((sum,p)=>sum+Number(p.paid||0)+paymentDue(p),0));
-    const adjustments=roundMoney(closing-carry-periodIncome(period)+expenses+savings.actualCost+savings.remainingByn);
-    previous={key,carry,adjustments,carryStatus:confirmed?'confirmed':'forecast',income:periodIncome(period),expenses,reserve,free,closing,availableNow,remaining,savingsPlan:savings,deficit:Math.max(0,-free),debtPayment};
+    const settled=key<currentKey;
+    const pending=settled?0:amounts.pending;
+    const afterExpenses=roundMoney(availableNow-pending);
+    const wanted=settled?0:savings.remainingByn;
+    const funded=roundMoney(Math.min(wanted,Math.max(0,afterExpenses)));
+    const savingsShortfall=roundMoney(wanted-funded);
+    const remaining=roundMoney(pending+funded);
+    const closing=roundMoney(afterExpenses-funded);
+    const expenses=roundMoney(amounts.spent+pending);
+    const debtPayment=roundMoney(state.payments.filter(p=>p.periodKey===key).reduce((sum,p)=>sum+Number(p.paid||0)+(settled?0:paymentDue(p)),0));
+    const adjustments=roundMoney(closing-carry-periodIncome(period)+expenses+savings.actualCost+funded);
+    const expected=key!==currentKey?0:roundMoney(state.account.transactions.reduce((sum,t)=>
+      t.linkedId==='income:'+key&&(t.extraIncomeDate||t.date)>today?sum+Number(t.extraIncomeDelta??t.deltaByn):sum,0));
+    const beforeSavings=roundMoney(afterExpenses-expected);
+    const spendable=roundMoney(beforeSavings-Math.min(wanted,Math.max(0,beforeSavings)));
+    const growth=roundMoney(closing-carry);
+    const goal=Number(period.piggyGoalByn||0);
+    const goalShortfall=goal?Math.max(0,roundMoney(goal-Math.max(0,growth))):0;
+    previous={key,carry,adjustments,carryStatus:confirmed?'confirmed':'forecast',income:periodIncome(period),expenses,
+      free:closing,closing,spendable,beforeSavings,wanted,received:roundMoney(periodIncome(period)-expected),availableNow,remaining,savingsPlan:savings,funded,savingsShortfall,goalShortfall,
+      deficit:Math.max(0,-afterExpenses),debtPayment};
     rows.push(previous);
     if(key===throughKey)break;
   }
@@ -412,7 +525,7 @@ export function financialForecast(state,throughKey,fromKey=throughKey){
 }
 export function financialMonthForecast(state,key){return financialForecast(state,key).at(-1);}
 export function financialYearOverview(state,year,{now=new Date()}={}){
-  const rows=financialForecast(state,`${year}-12`,`${year}-01`);
+  const rows=financialForecast(state,`${year}-12`,`${year}-01`,now);
   const initial=state.settings.paymentPageTotalByn!=null?Number(state.settings.paymentPageTotalByn):Number(state.settings.debtInitial)||state.payments.reduce((sum,p)=>sum+Number(p.planned||0),0);
   const firstKey=rows[0].key,currentKey=periodKeyForDate(now,state.settings.salaryDay);
   let debt=Math.max(0,roundMoney(initial-state.payments.filter(p=>p.periodKey<firstKey).reduce((sum,p)=>sum+Number(p.paid||0),0)));
@@ -428,7 +541,10 @@ export function financialYearOverview(state,year,{now=new Date()}={}){
       if(t.currency==='byn')byn=roundMoney(byn+savingSign(t)*Number(t.amountByn||0));
     }
     const p=row.savingsPlan;
-    if(row.key>=currentKey&&!p.missingRate){if(p.currency==='usd')usd=roundMoney(usd+p.remaining);else byn=roundMoney(byn+p.remaining);}
+    if(row.key>=currentKey&&!p.missingRate&&p.remainingByn>0){
+      const achievable=Math.min(p.remaining,roundMoney(p.remaining*row.funded/p.remainingByn));
+      if(p.currency==='usd')usd=roundMoney(usd+achievable);else byn=roundMoney(byn+achievable);
+    }
     row.debt=debt;row.savingsByn=byn;row.savingsUsd=usd;
   }
   return rows.filter(row=>row.key.startsWith(`${year}-`));
@@ -437,7 +553,7 @@ export function financialYearOverview(state,year,{now=new Date()}={}){
 export function plannedFreeBalance(state,period){
   return financialMonthForecast(state,period.key).free;
 }
-export function accountBalanceAfterSpending(state,period){
+export function accountBalanceAfterSpending(state,period,debited=periodSpentTotal(state,period)){
   // Income and spending stored in the period already include their ledger entries.
   // Only add operations absent from those totals, such as account reconciliation
   // and returns from envelopes. Never use the shared account as a monthly base.
@@ -448,26 +564,21 @@ export function accountBalanceAfterSpending(state,period){
     if(transaction.linkedId===`income:${period.key}`||budgetCategories.has(transaction.categoryId)||savingsDeposits.has(transaction.linkedId))return sum;
     return sum+Number(transaction.deltaByn||0);
   },0);
-  return roundMoney(Number(period.accountOpeningAdjustmentByn||0)+periodIncome(period)-periodSpentTotal(state,period)+otherOperations);
+  return roundMoney(Number(period.accountOpeningAdjustmentByn||0)+periodIncome(period)-debited+otherOperations);
 }
 export function remainingPlannedOutflows(state,period){
-  const savingsRemaining=savingsMonthPlan(state,period.key).remainingByn;
-  const sections=Array.isArray(period.mandatory.sections)?period.mandatory.sections:['payment','reserve'];
-  const remainingPayment=sections.includes('payment')?periodPaymentDue(state,period):0;
-  const remainingMandatory=Math.max(0,Number(period.envelopeAllocations?.housing??period.mandatory.housingPlan??0)-Number(period.mandatory.housingSpent||0))+remainingPayment+savingsRemaining;
-  const remainingCategories=state.categories.reduce((sum,c)=>{
-    if(c.kind==='food') return sum+(period.foodAllocated==null?period.foodWeeks.reduce((s,w)=>s+(w.closed?0:Math.max(0,Number(w.plan||0)-Number(w.spent||0))),0):Math.max(0,Number(period.foodAllocated)-foodBudget(period).spent));
-    const b=categoryBudget(period,c);return sum+Math.max(0,Number(b.plan||0)-Number(b.spent||0));
-  },0);
-  return roundMoney(remainingMandatory+remainingCategories);
+  return financialMonthForecast(state,period.key).remaining;
 }
 export function liveFreeBalance(state,period){
-  return plannedFreeBalance(state,period);
+  return financialMonthForecast(state,period.key).spendable;
 }
 export function reconcileFreeBalance(state,period,target,{date=toISODate(new Date()),note='Корректировка свободного остатка'}={}){
   const amount=parseMoney(target);
   if(!Number.isFinite(amount))throw new Error('Некорректная сумма остатка');
-  return addAccountTransaction(state,{deltaByn:roundMoney(amount-liveFreeBalance(state,period)),type:'adjustment',date,periodKey:period.key,note});
+  const row=financialMonthForecast(state,period.key);
+  if(amount===row.spendable)return null;
+  const delta=amount+(amount>0?row.wanted:0)-row.beforeSavings;
+  return addAccountTransaction(state,{deltaByn:roundMoney(delta),type:'adjustment',date,periodKey:period.key,note});
 }
 
 function legacyPreviousFreeBalance(state,period,seen=new Set()){
@@ -477,8 +588,7 @@ function legacyPreviousFreeBalance(state,period,seen=new Set()){
   const savingsPlanByn=Number(previous.mandatory?.savingsPlanByn??previous.mandatory?.savingsPlanUsd??0);
   const sections=Array.isArray(previous.mandatory?.sections)?previous.mandatory.sections:['payment','reserve'];
   const paymentPlan=sections.includes('payment')?Number(state.payments.find(p=>p.periodKey===previous.key)?.planned||0):0;
-  const reservePlan=sections.includes('reserve')?Number(previous.mandatory?.reservePlan||0):0;
-  const base=periodIncome(previous)+legacyPreviousFreeBalance(state,previous,seen)-Number(previous.mandatory?.housingPlan||0)-paymentPlan-reservePlan-savingsPlanByn-plannedCategoryTotal(state,previous);
+  const base=periodIncome(previous)+legacyPreviousFreeBalance(state,previous,seen)-Number(previous.mandatory?.housingPlan||0)-paymentPlan-savingsPlanByn-plannedCategoryTotal(state,previous);
   const overCategories=state.categories.filter(c=>c.visible&&c.kind!=='food').reduce((sum,c)=>{const budget=categoryBudget(previous,c);return sum+Math.min(0,Number(budget.plan||0)-Number(budget.spent||0))},0);
   const foodVariance=(previous.foodWeeks||[]).reduce((sum,week)=>{const delta=Number(week.plan||0)-Number(week.spent||0);return sum+(week.closed?delta:Math.min(0,delta))},0);
   return Math.max(0,roundMoney(base+overCategories+foodVariance));
@@ -496,7 +606,11 @@ export function migrateMonthlyBalances(state){
   const period=ensurePeriod(state,key),transactions=state.account.transactions||[];
   const totalDelta=roundMoney(transactions.filter(t=>t.affectsAccountBalance!==false).reduce((sum,t)=>sum+Number(t.deltaByn||0),0));
   const periodDelta=roundMoney(transactions.filter(t=>accountTransactionPeriodKey(state,t)===key).reduce((sum,t)=>sum+Number(t.deltaByn||0),0));
-  const budgetOpening=roundMoney(accountBalanceAfterSpending(state,period)-periodDelta);
+  // An old single-account balance already includes earlier months. Anchor
+  // that opening once instead of also adding a computed carry to it.
+  const row=financialMonthForecast(state,key);
+  const inherited=row.carryStatus==='confirmed'?0:row.carry;
+  const budgetOpening=roundMoney(accountBalanceAfterSpending(state,period)+inherited-periodDelta);
   period.accountOpeningAdjustmentByn=roundMoney(accountBalanceByn(state)-totalDelta-budgetOpening);
   state.account.monthlyBalancesVersion=1;
   return true;
@@ -561,10 +675,12 @@ export function validateState(v){
   if(v.settings.salaryDay!=null&&(!Number.isInteger(Number(v.settings.salaryDay))||Number(v.settings.salaryDay)<1||Number(v.settings.salaryDay)>28))return false;
   if(new Set(v.categories.map(c=>c?.id)).size!==v.categories.length||!v.categories.every(c=>object(c)&&typeof c.id==='string'&&c.id.length>0))return false;
   if(v.categories.filter(c=>c.kind==='food').length!==1)return false;
-  if(!Object.entries(v.periods).every(([key,p])=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&(p.housingHidden==null||typeof p.housingHidden==='boolean')&&(p.spentEnvelopeIds==null||Array.isArray(p.spentEnvelopeIds)&&p.spentEnvelopeIds.every(id=>typeof id==='string'))&&moneyFields(p,['salary','extraIncome','cashNow','accountOpeningAdjustmentByn','foodAllocated'])&&moneyFields(p.mandatory,['housingPlan','housingSpent','reservePlan','reserveAllocated','savingsPlanUsd','savingsPlanByn'])&&(p.envelopeAllocations==null||object(p.envelopeAllocations)&&moneyFields(p.envelopeAllocations,['housing','payment','reserve']))&&object(p.categoryBudgets)&&Object.values(p.categoryBudgets).every(b=>moneyFields(b,['plan','spent','envelopeAllocated'])&&(b.checkpoints==null||Array.isArray(b.checkpoints)&&new Set(b.checkpoints.map(r=>r?.id)).size===b.checkpoints.length&&b.checkpoints.every(r=>object(r)&&typeof r.id==='string'&&typeof r.title==='string'&&moneyFields(r,['amount','bookedPlan','bookedSpent'])&&Number(r.amount)>0&&typeof r.paid==='boolean')))&&Array.isArray(p.foodWeeks)&&p.foodWeeks.every(w=>moneyFields(w,['plan','spent']))))return false;
+  if(!Object.entries(v.periods).every(([key,p])=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&(p.housingHidden==null||typeof p.housingHidden==='boolean')&&(p.spentEnvelopeIds==null||Array.isArray(p.spentEnvelopeIds)&&p.spentEnvelopeIds.every(id=>typeof id==='string'))&&moneyFields(p,['salary','extraIncome','cashNow','accountOpeningAdjustmentByn','foodAllocated'])&&moneyFields(p.mandatory,['housingPlan','housingSpent','reservePlan','reserveAllocated','savingsPlanUsd','savingsPlanByn'])&&(p.envelopeAllocations==null||object(p.envelopeAllocations)&&moneyFields(p.envelopeAllocations,['housing','payment','reserve']))&&object(p.categoryBudgets)&&Object.values(p.categoryBudgets).every(b=>moneyFields(b,['plan','spent','envelopeAllocated','archivedExtra','archivedDebitExtra'])&&(b.checkpoints==null||Array.isArray(b.checkpoints)&&new Set(b.checkpoints.map(r=>r?.id)).size===b.checkpoints.length&&b.checkpoints.every(r=>object(r)&&typeof r.id==='string'&&typeof r.title==='string'&&moneyFields(r,['amount','bookedPlan','bookedSpent'])&&Number(r.amount)>0&&typeof r.paid==='boolean')))&&Array.isArray(p.foodWeeks)&&p.foodWeeks.every(w=>moneyFields(w,['plan','spent']))))return false;
   const month=value=>typeof value==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(value);
   const nonnegative=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
-  if(Object.values(v.periods).some(p=>p.reserveTargetByn!=null&&!nonnegative(p.reserveTargetByn)||p.carryoverAmountByn!=null&&!nonnegative(p.carryoverAmountByn)||p.carryoverReserveByn!=null&&!nonnegative(p.carryoverReserveByn)))return false;
+  if(v.settings.undatedGiftPeriod!=null&&!month(v.settings.undatedGiftPeriod))return false;
+  if(Object.values(v.periods).some(p=>p.envelopeClosedOn!=null&&(!object(p.envelopeClosedOn)||!Object.values(p.envelopeClosedOn).every(date))))return false;
+  if(Object.values(v.periods).some(p=>p.piggyGoalByn!=null&&!nonnegative(p.piggyGoalByn)||p.reserveTargetByn!=null&&!nonnegative(p.reserveTargetByn)||p.carryoverAmountByn!=null&&!nonnegative(p.carryoverAmountByn)||p.carryoverReserveByn!=null&&!nonnegative(p.carryoverReserveByn)))return false;
   if(v.savingsPlanning!=null){
     const p=v.savingsPlanning;
     if(!object(p)||!['byn','usd'].includes(p.currency)||!nonnegative(p.targetAmount)||typeof p.targetDate!=='string'||p.targetDate!==''&&!date(p.targetDate)||!object(p.monthly)||!Object.entries(p.monthly).every(([key,row])=>month(key)&&object(row)&&['byn','usd'].includes(row.currency)&&nonnegative(row.amount)&&(row.budgetByn==null||nonnegative(row.budgetByn))&&(row.rate==null||typeof row.rate==='number'&&Number.isFinite(row.rate)&&row.rate>0)))return false;

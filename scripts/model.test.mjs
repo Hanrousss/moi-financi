@@ -45,7 +45,8 @@ test('every month uses its own income and spending, regardless of the shared acc
   assert.equal(balance(JSON.parse(JSON.stringify(state)),'2026-10'), 3013.43);
 });
 
-test('future plans immediately affect the balance and spending is counted only once', () => {
+test('future plans immediately affect the balance and spending is counted only once', t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date(2026,9,10,12)});
   const state = fresh(), period = ensurePeriod(state,'2026-10');
   period.salary = 3000;
   period.categoryBudgets.everyday.plan = 1200;
@@ -64,7 +65,8 @@ test('future plans immediately affect the balance and spending is counted only o
   assert.equal(liveFreeBalance(state,period),1800);
 });
 
-test('all scheduled payments and mandatory plans belong to the selected month', () => {
+test('all scheduled payments and mandatory plans belong to the selected month', t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date(2026,9,10,12)});
   const state = fresh(), period = ensurePeriod(state,'2027-01');
   period.mandatory.sections=['payment','reserve'];
   period.salary = 3000.99;
@@ -77,7 +79,7 @@ test('all scheduled payments and mandatory plans belong to the selected month', 
   assert.equal(periodSpentTotal(state,period),438.02);
   // The outstanding 62.54 rounds to 63. Already booked expenses retain cents.
   assert.equal(remainingPlannedOutflows(state,period),1063.25);
-  assert.equal(liveFreeBalance(state,period),1489.71);
+  assert.equal(liveFreeBalance(state,period),1499.72);
   assert.equal(balance(state,'2026-09'),0);
 });
 
@@ -155,7 +157,8 @@ test('fractional savings, pets and monthly totals retain cents', () => {
   assert.equal(petBalanceByn(state),37.55);
 });
 
-test('reconciliation targets the free balance and subsequent spending obeys remaining plans',()=>{
+test('reconciliation targets the free balance and subsequent spending obeys remaining plans',t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date(2026,9,10,12)});
   const state=fresh(),period=ensurePeriod(state,'2026-10');
   period.salary=1000;period.categoryBudgets.everyday.plan=700;
   const correction=reconcileFreeBalance(state,period,'125,56');
@@ -175,7 +178,8 @@ test('reconciliation targets the free balance and subsequent spending obeys rema
   assert.equal(liveFreeBalance(state,ensurePeriod(state,'2026-09')),0);
 });
 
-test('USD savings goals never reserve a nominally equal amount of BYN',()=>{
+test('USD savings goals never reserve a nominally equal amount of BYN',t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date(2026,9,10,12)});
   const state=fresh(),period=ensurePeriod(state,'2026-10');
   period.salary=1000;period.mandatory.savingsPlanUsd=100;
   delete period.mandatory.savingsPlanByn;
@@ -200,7 +204,8 @@ test('savings and linked account operations stay in the same month when salary d
   assert.equal(balance(state,'2026-10'),0);
 });
 
-test('hiding a category preserves its reserved funds and its spending',()=>{
+test('hiding a category preserves its reserved funds and its spending',t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date(2026,9,10,12)});
   const state=fresh(),period=ensurePeriod(state,'2026-10');
   period.salary=1000;period.categoryBudgets.everyday.plan=300;period.categoryBudgets.everyday.spent=100;
   state.categories.find(c=>c.id==='everyday').visible=false;

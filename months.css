@@ -111,18 +111,8 @@ body.garden-interface:has(#home.active) #app>.topbar{min-height:62px;padding:8px
 #weekCard strong{font:600 16px var(--plum-font);color:var(--plum-ink);white-space:nowrap;font-variant-numeric:tabular-nums}
 #weekCard.card-negative strong{color:#ff979f}
 #weekCard:not([hidden])+#financeSectionNav:not([hidden]){margin-top:5px}
-#home .reserve-line{
-  width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;
-  margin-top:10px;padding:10px var(--pad-end) 10px var(--pad-start);
-  min-height:46px;border:0;border-block:1px solid var(--line);border-radius:0;
-  background:none;color:var(--plum-soft);font:500 14px/1.25 var(--plum-font);text-align:left;
-}
-#home .reserve-line b{color:var(--plum-ink);font-weight:550;white-space:nowrap;font-variant-numeric:tabular-nums}
-.reserve-choice{margin:3px 0 0;padding:0;border:0;min-width:0}
-.reserve-choice legend{font-weight:600;line-height:1.35;padding:0 0 8px}
-.reserve-choice label{display:flex;align-items:center;gap:9px;min-height:44px;font-size:15px}
-.reserve-choice input{width:19px;height:19px;accent-color:var(--green-dark)}
-.reserve-choice small{display:block;color:var(--muted)}
+#freeTimeline .goal-gap,.db-board .goal-gap{display:block;color:#dbbff4;font:500 13px/1.35 var(--db-font);margin-top:8px}
+.db-board .goal-gap{margin:0 0 3px}
 .month-piggy{margin:12px auto 16px;text-align:center;--wire:#ecb0d7}
 #home #editBalanceBtn{
   display:block;position:relative;margin:0 auto 5px;padding:4px 13px;border:0;border-radius:99px;

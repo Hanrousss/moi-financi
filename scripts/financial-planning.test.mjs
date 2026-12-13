@@ -1,26 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {seedState,ensurePeriod,financialMonthForecast,financialYearOverview,financialForecast,setReserveTarget,releaseReserve,confirmPeriodCarryover,setSavingsMonthPlan,savingsMonthPlan,addAccountTransaction,periodSpentTotal,validateState} from '../model.js';
+import {seedState,ensurePeriod,financialMonthForecast,financialYearOverview,financialForecast,confirmPeriodCarryover,setSavingsMonthPlan,savingsMonthPlan,addAccountTransaction,periodSpentTotal,validateState} from '../model.js';
 
 // All scenarios use invented data, unrelated to a real profile or bank statement.
 function fixture(){const s=seedState(new Date(2032,0,10));s.periods={};return s;}
-function plan(s,key,income,expense,reserve){const p=ensurePeriod(s,key);p.salary=income;p.categoryBudgets.everyday.plan=expense;if(reserve!=null)setReserveTarget(p,reserve);return p;}
+function plan(s,key,income,expense,reserve){const p=ensurePeriod(s,key);p.salary=income;p.categoryBudgets.everyday.plan=expense;if(reserve!=null)p.reserveTargetByn=reserve;return p;}
 
 test('forecast carries physical closing cash, including reserve, and confirmation replaces it once',()=>{
  const s=fixture();plan(s,'2032-01',618,0,618);const p=plan(s,'2032-02',2700,2684.25,633.75);
  const before=financialMonthForecast(s,p.key);
- assert.equal(before.carry,618);assert.equal(before.free,0);assert.equal(before.reserve,633.75);assert.equal(before.closing,633.75);assert.equal(before.deficit,0);
+ assert.equal(before.carry,618);assert.equal(before.free,633.75);assert.equal(before.reserve,undefined);assert.equal(before.closing,633.75);assert.equal(before.deficit,0);
  const history=JSON.stringify(s.savings);assert.equal(confirmPeriodCarryover(s,p,618),true);
- const after=financialMonthForecast(s,p.key);for(const field of ['carry','free','closing','reserve','deficit'])assert.equal(after[field],before[field]);
+ const after=financialMonthForecast(s,p.key);for(const field of ['carry','free','closing','deficit'])assert.equal(after[field],before[field]);
  assert.equal(after.carryStatus,'confirmed');assert.equal(confirmPeriodCarryover(s,p,618),false);assert.equal(s.account.transactions.length,1);assert.equal(JSON.stringify(s.savings),history);
  const restored=JSON.parse(JSON.stringify(s));assert.deepEqual(financialMonthForecast(restored,p.key),after);assert.equal(validateState(restored),true);
 });
 test('budget edits recalculate every successor, including empty months and the next year',()=>{
  const s=fixture();const p=plan(s,'2032-11',1000,620,300);plan(s,'2033-02',800,700);
  assert.equal(financialMonthForecast(s,'2033-02').carry,380);
- assert.equal(financialMonthForecast(s,'2033-02').free,180);
+ assert.equal(financialMonthForecast(s,'2033-02').free,480);
  p.categoryBudgets.everyday.plan=700;
- assert.equal(financialMonthForecast(s,'2033-02').carry,300);assert.equal(financialMonthForecast(s,'2033-02').free,100);
+ assert.equal(financialMonthForecast(s,'2033-02').carry,300);assert.equal(financialMonthForecast(s,'2033-02').free,400);
 });
 test('confirmed carryover is an anchor; zero is meaningful and upstream edits cannot override it',()=>{
  const s=fixture(),p=plan(s,'2032-01',1000,300),q=plan(s,'2032-02',600,400);
@@ -32,21 +32,26 @@ test('legacy carryover operation anchors even without a confirmation flag and is
  addAccountTransaction(s,{deltaByn:210,type:'carryover',date:'2032-02-05',periodKey:p.key});
  assert.equal(financialMonthForecast(s,p.key).free,310);confirmPeriodCarryover(s,p,210);assert.equal(s.account.transactions.length,1);assert.equal(financialMonthForecast(s,p.key).free,310);
 });
-test('reserve is a persistent total, never an expense or an additive monthly contribution',()=>{
+test('all old reserve formats are inert even when each month contains the same amount',()=>{
  const s=fixture(),p=plan(s,'2032-01',900,400,300);p.mandatory.reserveAllocated=300;
+ p.envelopeAllocations={reserve:300};p.mandatory.reservePlan=300;p.carryoverReserveByn=300;
  plan(s,'2032-02',600,500);plan(s,'2032-03',600,500,300);
+ const before=JSON.stringify(s);
  assert.equal(periodSpentTotal(s,p),0);
- assert.equal(financialMonthForecast(s,'2032-03').reserve,300);assert.equal(financialMonthForecast(s,'2032-03').closing,700);assert.equal(financialMonthForecast(s,'2032-03').free,400);
- const before=JSON.stringify(s.account);releaseReserve(s,'2032-02',120);
- assert.equal(financialMonthForecast(s,'2032-02').reserve,180);assert.equal(financialMonthForecast(s,'2032-02').free,420);assert.equal(JSON.stringify(s.account),before);
- // A later explicit total is retained; an inherited total follows the edit.
- assert.equal(financialMonthForecast(s,'2032-03').reserve,300);setReserveTarget(s.periods['2032-03'],0);assert.equal(financialMonthForecast(s,'2032-03').free,700);
+ assert.equal(financialMonthForecast(s,'2032-03').closing,700);
+ assert.equal(financialMonthForecast(s,'2032-03').free,700);
+ assert.equal(JSON.stringify(s),before);
 });
-test('releasing reserve funds an already planned major expense without adding a second expense',()=>{
- const s=fixture();plan(s,'2032-01',700,0,700);const p=plan(s,'2032-02',600,900);
- assert.equal(financialMonthForecast(s,p.key).free,-300);releaseReserve(s,p.key,300);
- const r=financialMonthForecast(s,p.key);assert.equal(r.free,0);assert.equal(r.deficit,0);assert.equal(r.expenses,900);assert.equal(r.reserve,400);assert.equal(s.account.transactions.length,0);
- assert.throws(()=>releaseReserve(s,p.key,401));assert.throws(()=>releaseReserve(s,p.key,-1));
+test('a major purchase uses accumulated cash exactly once, with a year of linked forecasts',()=>{
+ const s=fixture(),first=plan(s,'2032-01',700,0,700);
+ const purchase=plan(s,'2032-09',600,900);
+ const end=()=>financialMonthForecast(s,'2033-01');
+ assert.equal(end().free,400);assert.equal(end().deficit,0);
+ purchase.categoryBudgets.everyday.spent=900;
+ assert.equal(end().free,400);
+ first.salary=450;assert.equal(end().free,150);
+ first.salary=180;assert.equal(end().deficit,120);
+ assert.equal(s.account.transactions.length,0);
 });
 test('partial payment consumes the plan once; overspending reduces all later forecasts',()=>{
  const s=fixture(),p=plan(s,'2032-01',1000,600,200);plan(s,'2032-02',1000,900);
@@ -58,10 +63,10 @@ test('negative physical closing is propagated, so a later month cannot hide a ge
  const s=fixture();plan(s,'2032-01',100,250,0);plan(s,'2032-02',300,200);
  const r=financialMonthForecast(s,'2032-02');assert.equal(r.carry,-150);assert.equal(r.free,-50);assert.equal(r.deficit,50);
 });
-test('independent safety transfers leave reserve intact, including old JSON bookkeeping',()=>{
+test('old safety transfers stay separate from a retired reserve',()=>{
  const s=fixture(),p=plan(s,'2032-01',1000,0,200);p.mandatory.reserveAllocated=290;
  addAccountTransaction(s,{deltaByn:-90,type:'transfer_out',date:'2032-01-08',periodKey:p.key,categoryId:'mandatory:reserve',linkedId:'safety:fictional'});
- assert.equal(periodSpentTotal(s,p),90);assert.equal(financialMonthForecast(s,p.key).free,710);assert.equal(financialMonthForecast(s,p.key).reserve,200);
+ assert.equal(periodSpentTotal(s,p),90);assert.equal(financialMonthForecast(s,p.key).free,910);assert.equal(financialMonthForecast(s,p.key).reserve,undefined);
  const old=JSON.stringify(s);financialYearOverview(s,2032);assert.equal(JSON.stringify(s),old);
 });
 test('monthly savings budgets vary, reserve only remaining contributions and persist as optional fields',()=>{
@@ -92,7 +97,7 @@ test('year overview has twelve months, debt remaining and separate currency bala
 test('new schema rejects malformed planning data; a clean legacy JSON remains valid',()=>{
  const s=fixture();plan(s,'2032-01',0,0);assert.equal(validateState(s),true);
  for(const row of [{amount:-1,currency:'byn'},{amount:1,currency:'cad'},{amount:1,currency:'usd',budgetByn:NaN}]){const bad=structuredClone(s);bad.savingsPlanning={currency:'byn',targetAmount:0,targetDate:'',monthly:{'2032-01':row}};assert.equal(validateState(bad),false);}
- assert.throws(()=>setSavingsMonthPlan(s,'not-month',{amount:1}));assert.throws(()=>setReserveTarget(s.periods['2032-01'],Infinity));
+ assert.throws(()=>setSavingsMonthPlan(s,'not-month',{amount:1}));s.periods['2032-01'].piggyGoalByn=-10;assert.equal(validateState(s),false);
 });
 test('reading forecasts never mutates periods, history, nutrition or other personal sections',()=>{
  const s=fixture();plan(s,'2032-01',600,300,120);s.life={nutrition:{fictionalMarker:true}};const before=JSON.stringify(s);

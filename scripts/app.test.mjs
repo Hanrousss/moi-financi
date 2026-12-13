@@ -1285,8 +1285,8 @@ test('garden companion treats fully allocated money as healthy and flags only a 
 test('compact dashboard uses actual money, keeps other records intact and assigns no daily tasks',()=>{
  const a=app([2026,11,5,12]);a.run(`lifeData().nutrition=createNutrition();lifeData().nutrition.profile.budget=123;reconcileSpendable(currentPeriod(),700);lifeData().activities.push({id:'walk',date:'2026-12-05',kind:'steps',title:'Шаги'});globalThis.gardenBefore=cloneState(state);globalThis.nodes=new Map();document={body:{classList:{add(){}}},querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{dataset:{},innerHTML:'',hidden:false});return nodes.get(selector);}};activeScreen='dashboard';renderGardenShell();`);
  const html=a.value("nodes.get('#gardenHome').innerHTML");assert.doesNotMatch(html,/data-garden-pig|fg-hero|data-personal|Питание|Меню и покупки|data-garden-open="nutrition"|Разобрать планы|Отметить активность/);assert.match(html,/700 BYN/);assert.match(html,/Потрачено/);assert.match(html,/Ещё по плану/);assert.doesNotMatch(html,/В резерве/);assert.match(html,/Доходы/);assert.doesNotMatch(html,/Ближайший платёж|Пачка открыта|Путешествие/);assert.match(html,/data-board="layout"/);assert.match(html,/data-expense-picker/);assert.match(html,/data-diary-income/);assert.doesNotMatch(html,/1.?240/);
- assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,5);
- assert.match(a.value("nodes.get('#primaryNav').innerHTML"),/data-garden-open="personal".*Моё/);
+ assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,3);
+ assert.doesNotMatch(a.value("nodes.get('#primaryNav').innerHTML"),/data-garden-open="(pet|personal)"/);
  assert.deepEqual(a.value('state'),a.value('gardenBefore'));
 });
 
@@ -1578,6 +1578,7 @@ test('older raw JSON and signed full backup import without a layout, preserving 
     assert.deepEqual(a.value('saved.at(-1).life.activities'),a.value('old.life.activities'));
     assert.equal(a.run('state.purchases[0].costUsd'),17);
     assert.equal(a.run('state.life.organizer'),undefined);
+    assert.deepEqual(a.value('boardState().menu'),['activity','pet','personal']);
   }
 });
 
@@ -1627,7 +1628,7 @@ test('widget views persist independently from menu, and display only real record
   await a.run("saveBoard(b=>{b.views={finance:1,wishlist:1,activity:1}})");
   a.run('state=migrateBackupState(JSON.parse(JSON.stringify(saved.at(-1))))');
   assert.deepEqual(a.value('boardState().views'),{finance:1,wishlist:1,activity:1});
-  assert.deepEqual(a.value('boardState().menu'),['activity','pet','personal']);
+  assert.deepEqual(a.value('boardState().menu'),['activity']);
   assert.match(a.run('diaryDashboardHtml(info)'),/Two/);
   assert.doesNotMatch(a.run('diaryDashboardHtml(info)'),/db-stats/);
   assert.equal(a.run("validOrganizer({...boardState(),views:{history:17}})"),false);
@@ -1778,4 +1779,70 @@ test('cardio art is available offline and survives edits and backup restore',asy
    assert.ok(a.value('sportList(dates)').includes(file));
    assert.equal(a.value('boardState().types[0].days[dates[0]]'),false);
  }
+});
+
+test('undated pet shopping stays out of forecasts and survives a full backup until explicitly assigned',async()=>{
+ const a=app([2035,11,12,12]);
+ a.run(`normalizeState();currentPeriod().salary=840;
+ const future='2036-01',stats=()=>[freeAfterPlans(currentPeriod()),financialMonthForecast(state,future).free,monthOperations(currentPeriod()).length];
+ petShoppingEditor();`);
+ await a.run("modal.submit({title:'Example',amount:83})");
+ assert.deepEqual(a.value('stats()'),[840,840,0]);
+ a.run("state=migrateBackupState(JSON.parse(JSON.stringify(saved.at(-1))));normalizeState();const item=state.pet.shoppingList[0],q=ensurePeriod(state,future);");
+ assert.equal(a.run("planPetItem(q,item.id)"),true);
+ assert.equal(a.run('planPetItem(q,item.id)'),false);
+ assert.equal(a.run("q.selectedCategoryIds.includes('pet')"),true);
+ assert.deepEqual(a.value('stats()'),[840,757,0]);
+ assert.equal(a.run('periodExpenses(state,q)'),0);
+ assert.equal(a.run('returnPetItem(q,item.id)'),true);
+ assert.deepEqual(a.value('stats()'),[840,840,0]);
+ assert.equal(a.run('state.pet.shoppingList.length'),1);
+});
+test('existing pet plans can return to the list without affecting paid items or manual funding',()=>{
+ const a=app();
+ a.run(`const p=currentPeriod(),c=categoryById('pet');p.salary=500;
+ setEnvelopeAllocation(p,c,52);
+ changeCheckpoint(p,c,null,{id:'paid',title:'Example A',amount:19,paid:true});
+ changeCheckpoint(p,c,null,{id:'plan',title:'Example B',amount:84,paid:false});
+ const ledger=cloneState(state.account);`);
+ assert.equal(a.run("returnPetItem(p,'paid')"),false);
+ assert.equal(a.run("returnPetItem(p,'plan')"),true);
+ assert.equal(a.run('freeAfterPlans(p)'),448);
+ assert.equal(a.run('p.categoryBudgets.pet.plan'),52);
+ assert.equal(a.run("planPetItem(p,'plan')"),true);
+ assert.equal(a.run('freeAfterPlans(p)'),397);
+ assert.deepEqual(a.value('state.account'),a.value('ledger'));
+ a.run("const r=p.categoryBudgets.pet.checkpoints[1];changeCheckpoint(p,c,r,{...r,paid:true})");
+ assert.equal(a.run('periodExpenses(state,p)'),103);
+ assert.equal(a.run('freeAfterPlans(p)'),397);
+ assert.equal(a.run('monthOperations(p).length'),2);
+});
+test('pet shopping supports a missing price and protects a closed month',async()=>{
+ const a=app();a.run("const p=currentPeriod();p.salary=810;petShoppingEditor()");
+ await a.run("modal.submit({title:'Example',amount:null})");
+ a.run("const id=state.pet.shoppingList[0].id");
+ assert.equal(a.run('planPetItem(p,id)'),false);
+ a.run("setEnvelopeFullySpent(p,'pet',true)");
+ assert.equal(a.run('planPetItem(p,id,34)'),false);
+ assert.equal(a.run('freeAfterPlans(p)'),810);
+ a.run("setEnvelopeFullySpent(p,'pet',false)");
+ assert.equal(a.run('planPetItem(p,id,34)'),true);
+ assert.equal(a.run('freeAfterPlans(p)'),776);
+ assert.equal(a.run('state.pet.shoppingList.length'),0);
+ assert.equal(a.run('returnPetItem(p,id)'),true);
+ assert.equal(a.run('state.pet.shoppingList[0].amount'),34);
+ assert.equal(a.run('validateState(state)'),true);
+ a.run("state.pet.shoppingList.push({...state.pet.shoppingList[0]})");
+ assert.equal(a.run('validateState(state)'),false);
+});
+
+test('first launch hides optional tabs, preserving their availability and saved order',async()=>{
+ const a=app();
+ a.run('activeScreen="dashboard";const tabs=()=>Array.from(boardNav().matchAll(/data-garden-open="([^"]+)"/g),m=>m[1]);');
+ assert.deepEqual(a.value('tabs()'),['dashboard','finance','activity']);
+ assert.equal(a.run("['pet','personal'].every(id=>boardOptions.menu.includes(id))"),true);
+ assert.equal(await a.run("saveBoard(b=>b.menu.push('personal','pet'))"),true);
+ a.run("state=migrateBackupState(JSON.parse(JSON.stringify(saved.at(-1))));normalizeState()");
+ assert.deepEqual(a.value('tabs()'),['dashboard','finance','activity','personal','pet']);
+ assert.deepEqual(a.value('boardState().cards'),['activity','wishlist']);
 });

@@ -18,7 +18,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.9.8';
+const APP_BUILD='1.9.9';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -601,8 +601,8 @@ function applyAppearance(){
   Object.entries(tokens).forEach(([key,value])=>root.style.setProperty(`--${key}`,value));
   root.dataset.theme='receipt';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#19131f');
-  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.9.8');
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.9.8');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.9.9');
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.9.9');
 }
 function navItemIconHtml(item,size=21){
   const custom=navIconSettings()[item.id]||{};
@@ -812,6 +812,7 @@ const sportIcons={
 };
 const sportDays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 function boardState(){
+  // Profiles created before layouts were saved keep their original tabs.
   return state.life?.organizer??{cards:['activity','wishlist'],menu:['activity','pet','personal'],types:[]};
 }
 function validOrganizer(data){
@@ -1361,9 +1362,94 @@ function homeInfoModal(){
     state.settings.homeInfo=values.mode;await commit();closeModal();
   });
 }
+// The shopping list is shared across months. Only items moved into a
+// period become budget checkpoints. No transfer or payment is booked.
+function petShoppingHtml(period,rows){
+  const month=periodTitle(period.key),closed=isEnvelopeFullySpent(period,'pet');
+  const items=state.pet.shoppingList||[];
+  const move=(item,back)=>`<button type="button" class="pet-move" data-pet-${back?'return':'plan'}="${esc(item.id)}" aria-label="${back?'Вернуть в список покупок':'Добавить в план · '+month} · ${esc(item.title)}">${gardenLineIcon(back?'minus':'plus',19)}</button>`;
+  const name=(item,planned)=>`<button type="button" class="pet-entry" ${planned?'data-check-edit':'data-pet-edit'}="${esc(item.id)}"><span>${esc(item.title)}</span><b>${item.amount?formatByn(item.amount):''}</b></button>`;
+  return `<section class="pet-shopping" data-pet-period="${period.key}" data-checkpoints="pet">
+    <div class="pet-shopping-head"><h3>Список покупок</h3><button type="button" data-pet-new>Добавить</button></div>
+    ${items.map(item=>`<div class="pet-shopping-row">${name(item,false)}${move(item,false)}</div>`).join('')}
+    ${rows.length?`<h3>План · ${month}</h3>${rows.map(item=>`<div class="pet-shopping-row">
+      <label><input type="checkbox" data-check-paid="${esc(item.id)}" aria-label="Оплачено · ${esc(item.title)}" ${item.paid?'checked':''}></label>
+      ${name(item,true)}${item.paid?'':move(item,true)}</div>`).join('')}`:
+      items.length?`<small>Плюс добавит покупку в план · ${month}</small>`:''}
+  </section>`;
+}
+function planPetItem(period,id,price){
+  const item=state.pet.shoppingList?.find(x=>x.id===id);
+  if(!item||isEnvelopeFullySpent(period,'pet'))return false;
+  const amount=price??item.amount;
+  if(!Number.isFinite(amount)||amount<=0)return false;
+  const budget=period.categoryBudgets.pet??={plan:0,spent:0};
+  if(budget.checkpoints?.some(x=>x.id===id))return false;
+  changeCheckpoint(period,categoryById('pet'),null,{id,title:item.title,amount,paid:false});
+  state.pet.shoppingList=state.pet.shoppingList.filter(x=>x.id!==id);
+  const ids=monthCategoryIds(period);
+  if(!ids.includes('pet'))ids.push('pet');
+  return true;
+}
+function returnPetItem(period,id){
+  const row=period.categoryBudgets.pet?.checkpoints?.find(x=>x.id===id);
+  if(!row||row.paid||isEnvelopeFullySpent(period,'pet'))return false;
+  const list=state.pet.shoppingList??=[];
+  list.push({id:list.some(x=>x.id===id)?uid():id,title:row.title,amount:num(row.amount)});
+  changeCheckpoint(period,categoryById('pet'),row,null);
+  return true;
+}
+async function savePetShopping(change){
+  const before=cloneState(state);
+  if(!change())return false;
+  try{await commit();return true;}
+  catch{state=before;renderAll();return false;}
+}
+function petShoppingEditor(item){
+  openModal(item?'Изменить покупку':'В список покупок',[
+    {name:'title',label:'Что купить',required:true,value:item?.title||''},
+    {name:'amount',label:'Стоимость, BYN',type:'money',whole:true,min:1,allowEmpty:true,placeholder:'Необязательно',value:item?.amount??''}
+  ],async values=>{
+    const title=values.title.trim(),amount=values.amount??null;
+    if(!title||amount!==null&&(!Number.isFinite(amount)||amount<=0))return;
+    if(await savePetShopping(()=>{
+      const list=state.pet.shoppingList??=[];
+      if(!item)list.push({id:uid(),title,amount});
+      else{
+        const entry=list.find(x=>x.id===item.id);
+        if(!entry)return false;
+        Object.assign(entry,{title,amount});
+      }
+      return true;
+    }))closeModal();
+  },{extraAction:item?{label:'Удалить из списка',handler:async()=>{
+    if(!confirm('Удалить покупку из списка?'))return;
+    if(await savePetShopping(()=>{
+      state.pet.shoppingList=state.pet.shoppingList.filter(x=>x.id!==item.id);
+      return true;
+    }))closeModal();
+  }}:null});
+}
+async function handlePetShopping(button){
+  const key=button.closest('[data-pet-period]').dataset.petPeriod;
+  const period=state.periods[key];
+  if(!period)return;
+  if(button.hasAttribute('data-pet-new'))return petShoppingEditor();
+  const {petEdit,petPlan,petReturn}=button.dataset;
+  const item=state.pet.shoppingList?.find(x=>x.id===(petEdit??petPlan));
+  if(petEdit)return item&&petShoppingEditor(item);
+  if(isEnvelopeFullySpent(period,'pet'))return toast('Конверт закрыт отметкой «Потрачено»');
+  if(petReturn)return savePetShopping(()=>returnPetItem(period,petReturn));
+  if(!item)return;
+  const add=price=>savePetShopping(()=>planPetItem(state.periods[key],item.id,price));
+  if(item.amount)return add();
+  openModal(item.title,[{name:'amount',label:'Стоимость, BYN',type:'money',whole:true,min:1,required:true}],
+    async values=>{if(await add(values.amount))closeModal();},{submitLabel:'В план · '+periodTitle(key)});
+}
 function checkpointList(period,category){
   if(!['monthly','pet'].includes(category.kind))return '';
   const rows=period.categoryBudgets[category.id]?.checkpoints||[];
+  if(category.kind==='pet')return petShoppingHtml(period,rows);
   const rowHtml=r=>`<div class="checkpoint-row"><input type="checkbox" aria-label="Оплачено: ${esc(r.title)}" data-check-paid="${esc(r.id)}" ${r.paid?'checked':''}><button type="button" class="text-button checkpoint-title" data-check-edit="${esc(r.id)}">${esc(r.title)}</button><label class="inline-money-input"><input class="number-field compact" data-check-amount="${esc(r.id)}" ${moneyInputAttributes(0.01)} value="${r.amount}" aria-label="Стоимость: ${esc(r.title)}"><span>BYN</span></label></div>`;
   if(category.id==='health'){
     const planned=rows.filter(r=>!r.paid),paid=rows.filter(r=>r.paid);
@@ -1492,7 +1578,10 @@ function bindCheckpoints(list=$('#categoryList')){
   async function save(el){const id=el.closest('[data-checkpoints]').dataset.checkpoints;await commit();const d=[...list.querySelectorAll('[data-checkpoints]')].find(x=>x.dataset.checkpoints===id);if(d)d.open=true;}
   list.addEventListener('change',async e=>{const el=e.target.closest('[data-check-amount]');if(!el)return;const row=context(el)?.checkpoints?.find(r=>r.id===el.dataset.checkAmount);if(!row)return;if(!validateMoneyInput(el)){el.value=row.amount;el.setCustomValidity('');toast('Введи положительную сумму с точностью до копеек');return;}change(el,row,{...row,amount:parseMoney(el.value)});await save(el);});
   list.addEventListener('change',async e=>{const el=e.target.closest('[data-check-paid]');if(!el)return;const row=context(el)?.checkpoints?.find(r=>r.id===el.dataset.checkPaid);if(row){change(el,row,{...row,paid:el.checked});await save(el);}});
-  list.addEventListener('click',e=>{const el=e.target.closest('[data-check-add],[data-check-edit]');if(!el)return;const b=context(el);if(!b)return;
+  list.addEventListener('click',e=>{
+    const button=e.target.closest('[data-pet-new],[data-pet-edit],[data-pet-plan],[data-pet-return]');
+    if(button){void handlePetShopping(button);return;}
+    const el=e.target.closest('[data-check-add],[data-check-edit]');if(!el)return;const b=context(el);if(!b)return;
     const row=b.checkpoints?.find(r=>r.id===el.dataset.checkEdit);
     openModal(row?'Изменить трату':'Добавить трату',[{name:'title',label:'Что оплатить',required:true,value:row?.title||''},{name:'amount',label:'Стоимость, BYN',type:'money',min:0.01,required:true,value:row?.amount??''}],async v=>{
       if(!v.title.trim()||!Number.isFinite(v.amount)||v.amount<=0){toast('Введи название и стоимость больше нуля');return;}
@@ -1699,7 +1788,7 @@ function renderPayments(){
 
 function renderSettings(){
   $('#editAppearanceBtn').hidden=true;
-  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.9.8')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
+  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.9.9')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
   $('#editProfileAvatarBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(profileAvatarSource())}" alt=""><span><b>Моя аватарка</b><small>Выбрать фото и настроить кадр</small></span></span>${icon('chevronRight',18)}`;
   $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryDay} числа</small></span>${icon('chevronRight',18)}`;
   $('#editAppearanceBtn').innerHTML=`<span><span class="theme-preview-dot" aria-hidden="true"></span><span><b>Цветовая тема</b><small>${esc(selectedTheme().label)} · ${Object.keys(THEME_PRESETS).length} готовых палитр</small></span></span>${icon('chevronRight',18)}`;
@@ -2212,7 +2301,7 @@ function profileAvatarModal(){
 function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(28,Math.max(1,num(v.salaryDay)||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
 function appIconModal(){
   const a=appearanceSettings();
-  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.9.8',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
+  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.9.9',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
     if(v.appIcon)a.appIcon=await imageToDataUrl(v.appIcon,512,cropOptions(v,'appIcon'));
     await commit();closeModal();
   },{extraAction:a.appIcon?{label:'Вернуть свинку',handler:async()=>{delete a.appIcon;await commit();closeModal();}}:null});

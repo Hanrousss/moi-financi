@@ -206,6 +206,7 @@ export function seedState(now=new Date()) {
       sectionLabels: {},
       mandatoryLabels: {}
     },
+    life: {organizer:{cards:['activity','wishlist'],menu:['activity'],types:[]}},
     categories: structuredClone(DEFAULT_CATEGORIES),
     periods,
     payments: [],
@@ -688,5 +689,9 @@ export function validateState(v){
   if(!money(v.account.balanceByn)||!Array.isArray(v.account.transactions)||!v.account.transactions.every(t=>moneyFields(t,['deltaByn'])&&date(t.date)&&(t.affectsAccountBalance==null||typeof t.affectsAccountBalance==='boolean')))return false;
   if(!v.payments.every(p=>moneyFields(p,['planned','paid'])&&/^\d{4}-(0[1-9]|1[0-2])$/.test(p.periodKey)))return false;
   if(!v.savings.every(t=>moneyFields(t,['amountUsd','amountByn','accountAmountByn'])&&date(t.date)))return false;
+  const shopping=v.pet.shoppingList;
+  if(shopping!=null&&(!Array.isArray(shopping)||new Set(shopping.map(x=>x?.id)).size!==shopping.length||
+    !shopping.every(x=>object(x)&&typeof x.id==='string'&&x.id&&typeof x.title==='string'&&x.title.trim()&&
+      (x.amount==null||nonnegative(x.amount)&&x.amount>0))))return false;
   return money(v.pet.balanceByn)&&Array.isArray(v.pet.transactions)&&Array.isArray(v.pet.needs);
 }

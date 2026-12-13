@@ -221,3 +221,22 @@ body.garden-interface .modal-backdrop{background:#100817aa}
 #app .dp-collection{margin:23px 0 0;font:650 17px var(--db-font);color:var(--text)}
 #app .diary-win-row b{font:550 15px/1.3 var(--db-font)}
 #app .diary-win-row small{font-size:12px}
+
+/* Undated shopping and the selected month's pet budget */
+.pet-shopping{margin-top:14px;border-top:1px solid var(--line);font:450 15px/1.3 var(--db-font);color:var(--text)}
+.pet-shopping-head,.pet-shopping-row,.pet-shopping .pet-entry{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.pet-shopping h3{margin:0;color:inherit;font:620 16px/1.3 var(--db-font);letter-spacing:-.3px}
+.pet-shopping>h3{margin:10px 0 2px;padding:16px 0 6px;border-top:1px solid var(--line)}
+.pet-shopping-head{padding-top:6px}
+.pet-shopping button{min-height:44px;background:transparent;border:none;padding:0;color:var(--diary-accent);font:550 14px/1.3 var(--db-font)}
+.pet-shopping .pet-entry{min-width:0;flex:1;text-align:left;overflow-wrap:anywhere;color:inherit;font:inherit}
+.pet-entry b{flex:none;font-size:14px;font-weight:550;font-variant-numeric:tabular-nums}
+.pet-shopping-row+.pet-shopping-row{border-top:1px solid #ffffff0d}
+.pet-shopping .pet-move{flex:0 0 44px;display:grid;place-items:center;margin-right:-6px}
+.pet-shopping .pet-move svg{padding:6px;width:32px;height:32px;box-sizing:border-box;border-radius:50%;background:#55334e;color:#ffc7e9}
+.pet-shopping [data-pet-return] svg{background:#40334a;color:var(--muted)}
+.pet-shopping-row label{display:grid;place-items:center;min-height:44px;width:32px}
+.pet-shopping-row input{width:21px;height:21px;accent-color:var(--diary-accent);margin:0}
+.pet-shopping-row:has(:checked) .pet-entry{color:var(--muted);margin-right:46px}
+.pet-shopping-row:has(:checked) .pet-entry span{text-decoration:line-through}
+.pet-shopping>small{display:block;color:var(--muted);padding:9px 0 2px;font-size:12px}

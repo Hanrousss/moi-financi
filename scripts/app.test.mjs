@@ -1743,3 +1743,39 @@ test('migration of a single account does not add its preceding cash a second tim
  a.run("state=migrateBackupState(cloneState(state));normalizeState()");
  assert.equal(a.value('freeAfterPlans(currentPeriod())'),600);
 });
+
+test('the weekly ribbon keeps seven slots, including one large button per busy day',async()=>{
+ const a=app([2034,0,10,12]);
+ a.run(`const dates=sportWeek(),ribbon=()=>sportRibbon(dates);
+ const session={title:'A',frequency:2,sportIcon:'shoe',day1:true,day4:true};`);
+ assert.equal(a.run('ribbon().match(/class="db-day"/g).length'),7);
+ await a.run("saveBoard(b=>{upsertSport(b,'a',session,dates);upsertSport(b,'b',{...session,title:'B',sportIcon:'flower',day4:false},dates);})");
+ const html=a.run("ribbon()");
+ assert.equal(html.match(/class="db-day[ "]/g).length,7);
+ assert.equal(html.match(/aria-current="date"/g).length,1);
+ assert.equal(html.match(/<img /g).length,2);
+ assert.ok(html.includes('data-board="sessions:'+a.run('dates[1]')+'"'));
+ assert.ok(html.includes('data-board="mark:0:'+a.run('dates[4]')+'"'));
+ assert.match(html,/data-status="open"/);
+ await a.run("handleBoard('mark:1:'+dates[1])");
+ assert.match(a.run("ribbon()"),/data-status="partial"/);
+ await a.run("handleBoard('mark:0:'+dates[1])");
+ assert.match(a.run("ribbon()"),/data-status="done"/);
+ assert.doesNotMatch(a.run("sportRibbon(sportWeek(1))"),/aria-current|data-board/);
+});
+
+test('cardio art is available offline and survives edits and backup restore',async()=>{
+ const a=app([2034,0,10,12]);
+ const worker=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
+ a.run("const dates=sportWeek();");
+ for(const key of ['pulse','heartbeat','heartline','rings','bolt','flame']){
+   const file='./assets/board/'+key+'.png';
+   assert.ok(fs.existsSync(new URL('../'+file,import.meta.url)));
+   assert.ok(worker.includes("'"+file+"'"));
+   assert.ok(await a.run(`saveBoard(b=>upsertSport(b,'cardio',{title:'Test',sportIcon:'${key}',frequency:1,day0:true},dates))`));
+   a.run("state=migrateBackupState(JSON.parse(JSON.stringify(saved.at(-1))));normalizeState()");
+   assert.ok(a.value('sportRibbon(dates)').includes(file));
+   assert.ok(a.value('sportList(dates)').includes(file));
+   assert.equal(a.value('boardState().types[0].days[dates[0]]'),false);
+ }
+});

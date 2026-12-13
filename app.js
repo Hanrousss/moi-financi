@@ -18,7 +18,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.9.7';
+const APP_BUILD='1.9.8';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -601,8 +601,8 @@ function applyAppearance(){
   Object.entries(tokens).forEach(([key,value])=>root.style.setProperty(`--${key}`,value));
   root.dataset.theme='receipt';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#19131f');
-  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.9.7');
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.9.7');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.9.8');
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.9.8');
 }
 function navItemIconHtml(item,size=21){
   const custom=navIconSettings()[item.id]||{};
@@ -726,6 +726,7 @@ function setScreen(id){
   $$('.bottom-nav button').forEach(el=>el.classList.toggle('active',el.dataset.nav===id));
   const overlay=['food','gifts','payments','settings'].includes(id);
   $('#settingsBtn').hidden=overlay;
+  $('#settingsBtn').setAttribute('aria-label',activeScreen==='life'&&lifeSection==='activity'?'Настройки активности':'Настройки');
   $('#closeOverlayBtn').hidden=!overlay;
   const titles={home:sectionLabel('home'),month:sectionLabel('month'),savings:sectionLabel('savings'),pet:sectionLabel('pet'),purchases:sectionLabel('purchases'),food:sectionLabel('food'),gifts:'Подарки',payments:sectionLabel('payments'),settings:'Настройки'};
   $('#screenTitle').textContent=titles[id]||'';
@@ -805,7 +806,10 @@ const widgetViews={
   wishlist:['Первое желание','Три желания'],pet:['В конверте','Бюджет месяца'],
   savings:['Общая сумма','За месяц'],history:['Последняя операция','Три операции']
 };
-const sportIcons={shoe:'Кроссовок',dumbbell:'Гантель',flower:'Цветок',clover:'Клевер',moon:'Месяц',butterfly:'Бабочка'};
+const sportIcons={
+  pulse:'Пульс',heartbeat:'Сердце с пульсом',heartline:'Контур сердца',rings:'Кольца активности',bolt:'Молния',flame:'Огонёк',
+  shoe:'Кроссовок',dumbbell:'Гантель',flower:'Цветок',clover:'Клевер',moon:'Месяц',butterfly:'Бабочка'
+};
 const sportDays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 function boardState(){
   return state.life?.organizer??{cards:['activity','wishlist'],menu:['activity','pet','personal'],types:[]};
@@ -866,11 +870,49 @@ function boardButton(action,content,cls='',attrs=''){
 function dbIcon(action,key,label){
   return boardButton(action,gardenLineIcon(key,19),'db-icon',`aria-label="${esc(label)}"`);
 }
+function sportSessions(d){
+  return boardState().types.flatMap((t,i)=>Object.hasOwn(t.days,d)?[{t,i}]:[]);
+}
 function sportRibbon(dates){
+  const today=todayISO();
   return `<div class="db-days">${dates.map((d,j)=>{
-    const marks=boardState().types.map((t,i)=>!Object.hasOwn(t.days,d)?'':boardButton(`mark:${i}:${d}`,boardArt(t.icon),'db-mark',`aria-pressed="${t.days[d]}" aria-label="${esc(t.title)}, ${d}"`)).join('');
-    return `<div ${d===todayISO()?'aria-current="date"':''}><small>${sportDays[j]}</small><b>${Number(d.slice(-2))}</b>${marks||'<i></i>'}</div>`;
+    const sessions=sportSessions(d),count=sessions.length;
+    const attr=d===today?'aria-current="date"':'';
+    const date=`<small>${sportDays[j]}</small><b>${Number(d.slice(-2))}</b>`;
+    if(!count)return `<div class="db-day" ${attr}>${date}<i aria-hidden="true"></i></div>`;
+    const {t,i}=sessions.find(({t})=>t.days[d])||sessions[0];
+    const label=new Date(d+'T12:00:00').toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
+    const content=date+boardArt(t.icon);
+    if(count===1)return boardButton(`mark:${i}:${d}`,content,'db-day db-mark',
+      `${attr} aria-pressed="${t.days[d]}" aria-label="${esc(t.title)}, ${label}"`);
+    const status=sessions.every(({t})=>t.days[d])?'done':sessions.some(({t})=>t.days[d])?'partial':'open';
+    return boardButton('sessions:'+d,content+`<span aria-hidden="true">${count}</span>`,'db-day db-mark',
+      `${attr} data-status="${status}" aria-haspopup="dialog" aria-label="${label}, занятий: ${count}. ${esc(sessions.map(({t})=>t.title+(t.days[d]?' ✓':'')).join(', '))}"`);
   }).join('')}</div>`;
+}
+function sportDayDialog(date){
+  const title=new Date(date+'T12:00:00').toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
+  const sessions=sportSessions(date);
+  const draft=new Map(sessions.map(({t})=>[t.id,t.days[date]]));
+  openModal(title[0].toUpperCase()+title.slice(1),[],async()=>{
+    if(sessions.every(({t})=>draft.get(t.id)===t.days[date]))return closeModal();
+    if(await saveBoard(b=>{
+      for(const t of b.types)if(draft.has(t.id)&&Object.hasOwn(t.days,date))t.days[date]=draft.get(t.id);
+    }))closeModal();
+  },{submitLabel:'Готово'});
+  const body=$('#modalBody');
+  body.innerHTML=`<div class="db-editor db-daily">${sessions.map(({t},i)=>boardButton(
+    'session:'+i,boardArt(t.icon)+`<span>${esc(t.title)}</span>`+gardenLineIcon('check',18),
+    'db-mark db-type',`aria-pressed="${t.days[date]}"`
+  )).join('')}</div>`;
+  body.onclick=event=>{
+    const button=event.target.closest('.db-daily [data-board]');
+    if(!button)return;
+    event.stopPropagation();
+    const {t}=sessions[button.dataset.board.split(':')[1]];
+    draft.set(t.id,!draft.get(t.id));
+    button.setAttribute('aria-pressed',String(draft.get(t.id)));
+  };
 }
 function boardTicket(id,title,detail){
   return `<button type="button" class="db-pass" data-garden-open="${id}"><span><small>${boardItems[id][0]}</small><strong>${esc(title)}</strong>${detail?`<span>${esc(detail)}</span>`:''}</span><span>${boardArt(boardItems[id][1])}</span></button>`;
@@ -1657,7 +1699,7 @@ function renderPayments(){
 
 function renderSettings(){
   $('#editAppearanceBtn').hidden=true;
-  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.9.7')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
+  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.9.8')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
   $('#editProfileAvatarBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(profileAvatarSource())}" alt=""><span><b>Моя аватарка</b><small>Выбрать фото и настроить кадр</small></span></span>${icon('chevronRight',18)}`;
   $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryDay} числа</small></span>${icon('chevronRight',18)}`;
   $('#editAppearanceBtn').innerHTML=`<span><span class="theme-preview-dot" aria-hidden="true"></span><span><b>Цветовая тема</b><small>${esc(selectedTheme().label)} · ${Object.keys(THEME_PRESETS).length} готовых палитр</small></span></span>${icon('chevronRight',18)}`;
@@ -2170,7 +2212,7 @@ function profileAvatarModal(){
 function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(28,Math.max(1,num(v.salaryDay)||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
 function appIconModal(){
   const a=appearanceSettings();
-  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.9.7',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
+  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.9.8',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
     if(v.appIcon)a.appIcon=await imageToDataUrl(v.appIcon,512,cropOptions(v,'appIcon'));
     await commit();closeModal();
   },{extraAction:a.appIcon?{label:'Вернуть свинку',handler:async()=>{delete a.appIcon;await commit();closeModal();}}:null});
@@ -2697,7 +2739,7 @@ function sportEditor(index){
     if(confirm('Удалить занятие и все его отметки за все недели?')&&await saveBoard(b=>{b.types=b.types.filter(t=>t.id!==id);}))closeModal();
   }}:null});
   const body=$('#modalBody');
-  const picker=Object.entries(sportIcons).map(([key,title])=>`<label><input type="radio" name="sportIcon" value="${key}" aria-label="${title}" ${(item?.icon||'shoe')===key?'checked':''}>${boardArt(key)}</label>`).join('');
+  const picker=Object.entries(sportIcons).map(([key,title])=>`<label title="${title}"><input type="radio" name="sportIcon" value="${key}" aria-label="${title}" ${(item?.icon||'shoe')===key?'checked':''}>${boardArt(key)}</label>`).join('');
   const days=dates.map((d,j)=>`<label><input type="checkbox" name="day${j}" aria-label="${sportDays[j]} ${d}" ${Object.hasOwn(item?.days||{},d)?'checked':''}><small>${sportDays[j]}</small><b>${Number(d.slice(-2))}</b></label>`).join('');
   body.insertAdjacentHTML('afterbegin',`<div class="db-editor">
     <label class="form-field"><span>Название</span><input name="title" maxlength="40" required value="${esc(item?.title||'')}"></label>
@@ -2718,6 +2760,7 @@ function sportSettings(){
 }
 async function handleBoard(action){
   const [cmd,arg,date]=action.split(':');
+  if(cmd==='sessions')sportDayDialog(arg);
   if(cmd==='layout')boardLayoutDialog();
   if(cmd==='sections')boardSections();
   if(cmd==='go'){

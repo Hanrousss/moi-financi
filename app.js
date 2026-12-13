@@ -11,14 +11,14 @@ import {
 } from './model.js';
 import { validateNutrition } from './nutrition.js';
 import { loadState, saveState, clearState } from './storage.js';
-import { validPersonal, createPersonalController, diaryDashboardHtml } from './personal.js';
+import { validPersonal, createPersonalController } from './personal.js';
 import { mascotSavedReaction, mascotDayScene, mascotRoomForDay } from './mascot.js';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.9.3';
+const APP_BUILD='1.9.4';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -109,6 +109,9 @@ const PACK_NAV={"month": "./icons/universal/01-navigation/month.png", "settings"
 const PACK_CATEGORIES={"pet": "./icons/universal/02-categories/04-pet.png", "hobby": "./icons/universal/02-categories/11-hobby.png", "unexpected": "./icons/universal/02-categories/12-unexpected.png", "beauty": "./icons/universal/02-categories/05-beauty.png", "home": "./icons/universal/02-categories/10-home.png", "health": "./icons/universal/02-categories/06-health.png", "leisure": "./icons/universal/02-categories/09-leisure.png", "everyday": "./icons/universal/02-categories/02-everyday.png", "sport": "./icons/universal/02-categories/03-sport.png", "clothing": "./icons/universal/02-categories/07-clothing.png", "gifts": "./icons/universal/02-categories/08-gifts.png", "food": "./icons/universal/02-categories/01-food.png"};
 const PACK_ICONS={"home": "./icons/universal/01-navigation/home.png", "calendar": "./icons/universal/01-navigation/month.png", "piggy": "./icons/universal/01-navigation/savings.png", "paw": "./icons/universal/01-navigation/pet.png", "bag": "./icons/universal/01-navigation/purchases.png", "settings": "./icons/universal/01-navigation/settings.png", "money": "./icons/universal/01-navigation/payments.png", "utensils": "./icons/universal/01-navigation/food.png", "shield": "./icons/universal/03-safety/safety.png", "wallet": "./icons/universal/02-categories/02-everyday.png", "dumbbell": "./icons/universal/02-categories/03-sport.png", "sparkles": "./icons/universal/02-categories/05-beauty.png", "heart": "./icons/universal/02-categories/06-health.png", "shirt": "./icons/universal/02-categories/07-clothing.png", "gift": "./icons/universal/02-categories/08-gifts.png", "ticket": "./icons/universal/02-categories/09-leisure.png", "palette": "./icons/universal/02-categories/11-hobby.png"};
 const iconPaths = {
+  grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  sliders:'<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
+  swap:'<path d="M3 7h18l-4-4M21 17H3l4 4"/>',
   home:'<path d="M3 11.5 12 4l9 7.5v8a2 2 0 0 1-2 2h-5v-6h-4v6H5a2 2 0 0 1-2-2z"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
   piggy:'<path d="M19 10a7 7 0 0 0-13.7-2H3v4l2 1.5V17a3 3 0 0 0 3 3h1v2h3v-2h4v2h3v-3.2A6 6 0 0 0 19 10Z"/><path d="M16 8h.01M8 6c.8-1.2 2.1-2 3.7-2"/>',
@@ -274,7 +277,11 @@ function refreshCurrentPeriodSelection(){
 async function refreshCurrentPeriod(){
   const changed=refreshCurrentPeriodSelection();
   if(syncAllAutoClosedWeeks())await commit(true,{undoable:false});else if(changed)renderAll();
-  if(activeScreen==='dashboard')refreshGardenPetDay();
+  if(todayISO()!==gardenPetLastDay){
+    gardenPetLastDay=todayISO();
+    if(activeScreen==='dashboard')renderGardenShell();
+    if(activeScreen==='life'&&lifeSection==='activity')renderLifeActivity();
+  }
   if(activeScreen==='home'&&lifeSection==='home')await maybeAskCarryover();
 }
 
@@ -569,9 +576,9 @@ function applyAppearance(){
     'icon-frame':t.soft,'icon-frame-line':t.line,dark:t.dark,'on-dark':t.onDark,'on-accent':t.onAccent||t.ink,'surface-soft':t.soft};
   Object.entries(tokens).forEach(([key,value])=>root.style.setProperty(`--${key}`,value));
   root.dataset.theme='receipt';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',activeScreen==='home'?'#19131f':t.bg);
-  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.4.70');
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.4.70');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#19131f');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.9.4');
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.9.4');
 }
 function navItemIconHtml(item,size=21){
   const custom=navIconSettings()[item.id]||{};
@@ -764,31 +771,151 @@ function gardenMainSection(){
  const screen=activeScreen==='settings'?gardenReturnScreen:activeScreen;
  return screen==='life'?(['personal','monthPlanner'].includes(lifeSection)?'personal':lifeSection):GARDEN_FINANCE_SCREENS.includes(screen)?'finance':'dashboard';
 }
+const boardItems={
+  dashboard:['Главная','home'],finance:['Финансы','wallet'],activity:['Активность','dumbbell'],
+  personal:['Моё','book'],pet:['Питомец','paw'],wishlist:['Вишлист','bag'],savings:['Накопления','coin'],history:['Операции','card']
+};
+const boardOptions={cards:['activity','wishlist','pet','savings','history'],menu:['activity','pet','personal','wishlist','savings','history']};
+const sportIcons={shoe:'Кроссовок',dumbbell:'Гантель',flower:'Цветок',clover:'Клевер',moon:'Месяц',butterfly:'Бабочка'};
+const sportDays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+function boardState(){
+  return state.life?.organizer??{cards:['activity','wishlist'],menu:['activity','pet','personal'],types:[]};
+}
+function validOrganizer(data){
+  if(data==null)return true;
+  const unique=list=>Array.isArray(list)&&new Set(list).size===list.length;
+  if(!Object.entries(boardOptions).every(([key,allowed])=>unique(data[key])&&data[key].every(x=>allowed.includes(x)))||data.menu.length>3)return false;
+  return Array.isArray(data.types)&&unique(data.types.map(t=>t?.id))&&data.types.every(t=>
+    t&&typeof t.id==='string'&&!!t.id&&typeof t.title==='string'&&t.title.trim()&&typeof t.icon==='string'&&Object.hasOwn(sportIcons,t.icon)&&
+    Number.isInteger(t.frequency)&&t.frequency>=1&&t.frequency<=7&&t.days&&typeof t.days==='object'&&!Array.isArray(t.days)&&
+    Object.entries(t.days).every(([date,on])=>/^\d{4}-\d\d-\d\d$/.test(date)&&typeof on==='boolean'&&toISODate(new Date(date+'T12:00:00'))===date));
+}
+let boardBusy=false,sportOffset=0;
+async function saveBoard(change){
+  if(boardBusy)return false;
+  const next=structuredClone(boardState());
+  change(next);
+  if(!validOrganizer(next))return false;
+  boardBusy=true;
+  const life=lifeData(),previous=life.organizer;
+  life.organizer=next;
+  try{await commit(true,{petReaction:false});return true;}
+  catch{if(previous)life.organizer=previous;else delete life.organizer;renderAll();return false;}
+  finally{boardBusy=false;}
+}
+function sportWeek(offset=0,now=new Date()){
+  const start=new Date(now.getFullYear(),now.getMonth(),now.getDate()-(now.getDay()+6)%7+7*offset,12);
+  return sportDays.map((_,j)=>{const d=new Date(start);d.setDate(d.getDate()+j);return toISODate(d);});
+}
+function sportRange(dates){
+  const first=new Date(dates[0]+'T12:00:00'),last=new Date(dates[6]+'T12:00:00');
+  const label=d=>d.toLocaleDateString('ru-RU',{month:'long',day:'numeric'});
+  return (first.getMonth()===last.getMonth()?first.getDate():label(first))+'–'+label(last);
+}
+function upsertSport(board,id,values,dates){
+  const old=board.types.find(t=>t.id===id);
+  const title=values.title.trim();
+  if(!title||board.types.some(t=>t.id!==id&&t.title.toLowerCase()===title.toLowerCase()))return false;
+  const entry={id,title,icon:values.sportIcon,frequency:Number(values.frequency),days:{...old?.days}};
+  dates.forEach((d,j)=>{
+    if(values['day'+j])entry.days[d]??=false;
+    else delete entry.days[d];
+  });
+  if(old)Object.assign(old,entry);else board.types.push(entry);
+  return true;
+}
+function boardArt(key){
+  const month={flower:3,clover:4,moon:11,butterfly:5}[key];
+  if(month)return `<img class="db-art" src="./assets/months/${month}.png" alt="">`;
+  return `<img class="db-art" src="./assets/board/${key}.png" alt="">`;
+}
+function boardButton(action,content,cls='',attrs=''){
+  return `<button type="button" class="${cls}" data-board="${esc(action)}" ${attrs}>${content}</button>`;
+}
+function dbIcon(action,key,label){
+  return boardButton(action,gardenLineIcon(key,19),'db-icon',`aria-label="${esc(label)}"`);
+}
+function sportRibbon(dates){
+  return `<div class="db-days">${dates.map((d,j)=>{
+    const marks=boardState().types.map((t,i)=>!Object.hasOwn(t.days,d)?'':boardButton(`mark:${i}:${d}`,boardArt(t.icon),'db-mark',`aria-pressed="${t.days[d]}" aria-label="${esc(t.title)}, ${d}"`)).join('');
+    return `<div ${d===todayISO()?'aria-current="date"':''}><small>${sportDays[j]}</small><b>${Number(d.slice(-2))}</b>${marks||'<i></i>'}</div>`;
+  }).join('')}</div>`;
+}
+function boardTicket(id,title,detail){
+  return `<button type="button" class="db-pass" data-garden-open="${id}"><span><small>${boardItems[id][0]}</small><strong>${esc(title)}</strong>${detail?`<span>${esc(detail)}</span>`:''}</span><span>${boardArt(boardItems[id][1])}</span></button>`;
+}
+function boardWidget(id,info){
+  if(id==='activity'){
+    const dates=sportWeek();
+    return `<section class="db-calendar"><button type="button" data-garden-open="activity"><b>Активность</b><span>${sportRange(dates)}</span>${gardenLineIcon('chevronRight',15)}</button>${sportRibbon(dates)}</section>`;
+  }
+  if(id==='wishlist'){
+    const wish=state.purchases.find(p=>p.priority==='wish'&&!p.completed);
+    return boardTicket(id,wish?.name||'Мои желания',wish?formatUsd(purchaseCostUsd(wish)):'');
+  }
+  if(id==='pet'){
+    const category=categoryById('pet');
+    return boardTicket(id,category?formatByn(envelopeSummary(currentPeriod(),category).remaining):'Питомец',category?'В конверте':'');
+  }
+  if(id==='savings')return boardTicket(id,info.savings,'В копилке');
+  const key=currentPeriod().key;
+  const tx=state.account.transactions.filter(t=>accountTransactionPeriodKey(state,t)===key).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0];
+  return boardTicket(id,tx?.note||'История операций',tx?formatByn(tx.deltaByn):'');
+}
+function diaryDashboardHtml(info){
+  const month=Number(currentPeriod().key.slice(5,7));
+  const when=new Date(2000,month-1,1).toLocaleString('ru-RU',{month:'long'});
+  const loc=['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'][month-1];
+  return `<div class="db-board">
+    <button class="db-wallet" type="button" data-garden-open="finance" aria-label="Финансы · ${when} · ${esc(info.free)}">
+      <span><small>Свободно в ${loc}</small><strong>${esc(info.free)}</strong></span><img src="./assets/months/${month}.png" alt="">
+    </button>
+    <div class="db-pay"><button type="button" data-expense-picker>${gardenLineIcon('minus')}Расход</button><button type="button" data-diary-income>${gardenLineIcon('plus')}Доход</button></div>
+    <div class="db-stats">${[[info.spent,'Потрачено'],[info.remaining,'Ещё по плану'],[info.reserve,'В резерве']].map(([value,label])=>`<div><b>${esc(value)}</b><small>${label}</small></div>`).join('')}</div>
+    <div class="db-heading"><h2>Под рукой</h2>${boardButton('layout','Настроить '+gardenLineIcon('sliders',16))}</div>
+    ${boardState().cards.map(id=>boardWidget(id,info)).join('')}
+    ${boardButton('sections',gardenLineIcon('grid',17)+'Все разделы'+gardenLineIcon('chevronRight',15),'db-sections')}
+  </div>`;
+}
+function boardNav(){
+  const tabs=['dashboard','finance',...boardState().menu];
+  const screen=activeScreen==='settings'?gardenReturnScreen:activeScreen;
+  const selected=screen==='purchases'&&purchaseTab==='wish'?'wishlist':screen==='home'&&$('.account-history-disclosure')?.open?'history':screen;
+  const current=tabs.includes(selected)?selected:gardenMainSection();
+  return tabs.map(key=>`<button type="button" data-garden-open="${key}" ${key===current?'aria-current="page"':''}>${boardArt(boardItems[key][1])}<small>${boardItems[key][0]}</small></button>`).join('');
+}
 function openGardenSection(section){
- if(section==='monthPlanner'){switchLife('monthPlanner');return;}
- if(!GARDEN_SECTIONS.some(s=>s.id===section))return;
- if(section==='finance'){
-  selectedPeriodKey=currentPeriod().key;setScreen('home');void maybeAskCarryover();return;
- }
- if(['activity','personal'].includes(section)){switchLife(section);return;}
- setScreen('dashboard');
+  if(section==='monthPlanner'){switchLife('monthPlanner');return;}
+  if(section==='activity')sportOffset=0;
+  if(['activity','personal'].includes(section)){switchLife(section);return;}
+  if(section==='dashboard'){setScreen('dashboard');return;}
+  if(!['finance','pet','savings','wishlist','history'].includes(section))return;
+  selectedPeriodKey=currentPeriod().key;
+  if(section==='wishlist'){purchaseTab='wish';setScreen('purchases');return;}
+  if(section==='pet'||section==='savings'){setScreen(section);return;}
+  const history=$('.account-history-disclosure');
+  history.open=section==='history';
+  setScreen('home');
+  if(history.open)requestAnimationFrame(()=>history.scrollIntoView({block:'start'}));
+  else void maybeAskCarryover();
 }
 function renderGardenShell(){
- document.body.classList.add('garden-interface');
- const section=gardenMainSection();
- $('#primaryNav').innerHTML=GARDEN_SECTIONS.map(s=>`<button type="button" data-garden-open="${s.id}" ${section===s.id?'aria-current="page"':''}><span>${gardenLineIcon(s.icon)}</span><small>${s.title}</small></button>`).join('');
- const finance=$('#financeSectionNav');finance.hidden=!GARDEN_FINANCE_SCREENS.includes(activeScreen);
- if(!finance.hidden)finance.innerHTML=[['home','Обзор'],['savings','Копилка'],['purchases','Покупки'],['payments','Платежи'],['pet',sectionLabel('pet')],['gifts','Подарки']].map(([id,title])=>`<button type="button" data-finance-screen="${id}" ${activeScreen===id?'aria-current="page"':''}>${esc(title)}</button>`).join('');
- if(activeScreen!=='dashboard')return;
- const root=$('#gardenHome');
- root.innerHTML=diaryDashboardHtml(diaryDashboardSummary(),esc,gardenLineIcon);
+  document.body.classList.add('garden-interface');
+  $('#primaryNav').innerHTML=boardNav();
+  const finance=$('#financeSectionNav');finance.hidden=!GARDEN_FINANCE_SCREENS.includes(activeScreen);
+  if(!finance.hidden)finance.innerHTML=[['home','Обзор'],['savings','Копилка'],['purchases','Покупки'],['payments','Платежи'],['pet',sectionLabel('pet')],['gifts','Подарки']].map(([id,title])=>`<button type="button" data-finance-screen="${id}" ${activeScreen===id?'aria-current="page"':''}>${esc(title)}</button>`).join('');
+  const date=$('#boardDate');
+  if(date){date.hidden=activeScreen!=='dashboard';date.textContent=new Date().toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'long'});}
+  const tab=finance.querySelector?.('[aria-current]');
+  if(tab)finance.scrollLeft=Math.max(0,tab.offsetLeft-finance.offsetLeft+tab.offsetWidth-finance.clientWidth+6);
+  if(activeScreen==='dashboard')$('#gardenHome').innerHTML=diaryDashboardHtml(diaryDashboardSummary());
 }
 
 function diaryDashboardSummary(){
  const period=currentPeriod(),next=state.payments.filter(p=>p.periodKey>=period.key&&num(p.planned)>num(p.paid)).sort((a,b)=>a.periodKey.localeCompare(b.periodKey)||String(a.dueDate||'').localeCompare(String(b.dueDate||'')))[0];
  const spent=roundMoney(periodSpentTotal(state,period)-periodSavingsDepositedByn(state,period.key));
  const usd=savingsBalanceUsd(state),byn=savingsBalanceByn(state);
- return {free:formatByn(freeAfterPlans(period)),spent:formatByn(spent),remaining:formatByn(remainingPlannedOutflows(state,period)),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(roundMoney(num(next.planned)-num(next.paid)))}:null};
+ return {reserve:formatByn(financialMonthForecast(state,period.key).reserve),free:formatByn(freeAfterPlans(period)),spent:formatByn(spent),remaining:formatByn(remainingPlannedOutflows(state,period)),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(roundMoney(num(next.planned)-num(next.paid)))}:null};
 }
 function diaryIncomeModal(){
  openModal('Новый доход',[{name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true},{name:'date',label:'Дата',type:'date',required:true,value:todayISO()},{name:'note',label:'Комментарий'}],async v=>{
@@ -1408,7 +1535,7 @@ function renderSavings(){
 function renderPet(){
   $('#petLegacyContent').hidden=true;
   const category=categoryById('pet');
-  $('#petEnvelopeContent').innerHTML=category?renderCategoryCard(category,selectedPeriod()):'';
+  $('#petEnvelopeContent').innerHTML=category?renderCategoryCard(category,selectedPeriod()):'<div class="empty-state">Категория питомца не добавлена</div>';
 }
 
 function renderGifts(){
@@ -1424,7 +1551,7 @@ function renderGifts(){
   $('#giftHistory').innerHTML=state.gifts.transactions.length?[...state.gifts.transactions].sort((a,b)=>b.date.localeCompare(a.date)).map(t=>`<article class="history-row"><span class="history-icon ${t.type==='topup'?'green':'red'}">${icon(t.type==='topup'?'arrowDown':'arrowUp',18)}</span><div><b class="${t.type==='spend'?'negative-number':''}">${t.type==='topup'?'+':'−'} ${formatByn(t.amountByn)}</b><small>${esc(t.note||'Без комментария')} · ${dateLabel(t.date)}</small></div><button class="mini-icon" data-delete-gift-tx="${t.id}">${icon('trash',17)}</button></article>`).join(''):'<div class="empty-state">История конверта пока пустая</div>';
 }
 
-const purchaseTitles={required:'Обязательные',desired:'Желательные',wish:'Просто хочется'};
+const purchaseTitles={required:'Обязательные',desired:'Желательные',wish:'Вишлист'};
 function movePurchase(id,direction){
   if(![-1,1].includes(direction))return false;
   const item=state.purchases.find(p=>p.id===id);
@@ -1479,7 +1606,7 @@ function renderPayments(){
 
 function renderSettings(){
   $('#editAppearanceBtn').hidden=true;
-  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.4.70')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
+  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.9.4')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
   $('#editProfileAvatarBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(profileAvatarSource())}" alt=""><span><b>Моя аватарка</b><small>Выбрать фото и настроить кадр</small></span></span>${icon('chevronRight',18)}`;
   $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryDay} числа</small></span>${icon('chevronRight',18)}`;
   $('#editAppearanceBtn').innerHTML=`<span><span class="theme-preview-dot" aria-hidden="true"></span><span><b>Цветовая тема</b><small>${esc(selectedTheme().label)} · ${Object.keys(THEME_PRESETS).length} готовых палитр</small></span></span>${icon('chevronRight',18)}`;
@@ -1504,7 +1631,7 @@ function renderNav(){
   $$('.bottom-nav button[data-nav]').forEach(button=>{const item=navDefaults.find(item=>item.id===button.dataset.nav),shown=visible.includes(item.id);button.style.order=String(visible.indexOf(item.id)*2);button.hidden=!shown;button.setAttribute('aria-label',sectionLabel(item.id));button.setAttribute('aria-current',activeScreen===item.id?'page':'false');button.innerHTML=`<span class="nav-symbol">${navItemIconHtml(item,29)}</span>${labels?`<small>${esc(sectionLabel(item.id))}</small>`:''}`;button.classList.toggle('active',activeScreen===item.id);});
   const settingsIcon=navIconSettings().settings;
   const defaultGear=(!settingsIcon?.image||settingsIcon.image===PACK_NAV.settings)&&(!settingsIcon?.icon||settingsIcon.icon==='settings');
-  $('#settingsBtn').innerHTML=activeScreen==='home'&&defaultGear?gardenLineIcon('settings',21):navItemIconHtml(settingsControlDefault,21);
+  $('#settingsBtn').innerHTML=defaultGear?gardenLineIcon('settings',21):navItemIconHtml(settingsControlDefault,21);
   $('#closeOverlayBtn').innerHTML=icon('close',21);
   $('#prevMonth').innerHTML=icon('chevronLeft');$('#nextMonth').innerHTML=icon('chevronRight');$('#foodPrevMonth').innerHTML=icon('chevronLeft');$('#foodNextMonth').innerHTML=icon('chevronRight');
   renderQuickActions();
@@ -2010,7 +2137,7 @@ function profileAvatarModal(){
 function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(28,Math.max(1,num(v.salaryDay)||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
 function appIconModal(){
   const a=appearanceSettings();
-  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.4.70',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
+  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.9.4',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
     if(v.appIcon)a.appIcon=await imageToDataUrl(v.appIcon,512,cropOptions(v,'appIcon'));
     await commit();closeModal();
   },{extraAction:a.appIcon?{label:'Вернуть свинку',handler:async()=>{delete a.appIcon;await commit();closeModal();}}:null});
@@ -2224,7 +2351,7 @@ function bindStaticEvents(){
   $('#editAppIconBtn').addEventListener('click',appIconModal);
   $('#profileAvatarBtn').addEventListener('click',profileAvatarModal);$('#editProfileAvatarBtn').addEventListener('click',profileAvatarModal);
   $$('.bottom-nav button[data-nav]').forEach(b=>b.addEventListener('click',()=>setScreen(b.dataset.nav)));
-  $('#settingsBtn').addEventListener('click',()=>openOverlay('settings'));$('#closeOverlayBtn').addEventListener('click',closeOverlay);
+  $('#settingsBtn').addEventListener('click',()=>activeScreen==='life'&&lifeSection==='activity'?sportSettings():openOverlay('settings'));$('#closeOverlayBtn').addEventListener('click',closeOverlay);
   $('#editHomeInfoBtn').addEventListener('click',homeInfoModal);$('#editQuickActionsBtn').addEventListener('click',quickActionsModal);
   $('#carryoverBtn').addEventListener('click',()=>maybeAskCarryover({force:true}));
   $('#editBalanceBtn').addEventListener('click',openBalanceEditor);$('#weekCard').addEventListener('click',()=>showCategoryLayer(state.categories.find(c=>c.kind==='food'),selectedPeriod()));
@@ -2249,10 +2376,12 @@ function bindStaticEvents(){
   $('#modalBody').addEventListener('click',async e=>{if(e.target.closest('#modalExtra')&&modalExtraHandler)await modalExtraHandler()});
   $('#modalBody').addEventListener('input',e=>{if(e.target.matches('[data-crop-slider]'))updateCropPreview($('#modalBody'),e.target.dataset.cropSlider)});
   $('#modalBody').addEventListener('change',e=>{if(e.target.matches('[data-crop-input]'))updateCropPreview($('#modalBody'),e.target.dataset.cropInput)});
-  $('#purchaseTabs').addEventListener('click',e=>{const b=e.target.closest('[data-purchase-tab]');if(!b)return;purchaseTab=b.dataset.purchaseTab;renderPurchases()});
+  $('#purchaseTabs').addEventListener('click',e=>{const b=e.target.closest('[data-purchase-tab]');if(!b)return;purchaseTab=b.dataset.purchaseTab;renderPurchases();renderGardenShell()});
 }
 function bindDelegatedEvents(){
   document.addEventListener('click',e=>{
+    const board=e.target.closest('[data-board]');
+    if(board){void handleBoard(board.dataset.board);return;}
     if(e.target.closest('[data-diary-income]')){diaryIncomeModal();return;}
     const pig=e.target.closest('[data-garden-pig]');
     if(pig){greetGardenPig(pig);return;}
@@ -2342,6 +2471,7 @@ function personalUI(){
 function validLifeData(data){
   if(data==null)return true;
   if(typeof data!=='object'||Array.isArray(data))return false;
+  if(!validOrganizer(data.organizer))return false;
   if(!validPersonal(data.personal))return false;
   if(!validPlannerMonths(data.monthPlanner))return false;
   if(data.nutrition!=null&&!validateNutrition(data.nutrition))return false;
@@ -2371,7 +2501,7 @@ function renderLife(){
   if(!$('#lifeContent'))return;
   const isLife=activeScreen==='life';
   $('#lifeContent').classList.toggle('diary-personal',lifeSection==='personal');
-  $('#lifeContent').classList.toggle('life-monochrome',!['monthPlanner','personal'].includes(lifeSection));
+  $('#lifeContent').classList.toggle('life-monochrome',!['monthPlanner','personal','activity'].includes(lifeSection));
   $('#screenTitle').textContent=sectionName(lifeSection);
   $('.bottom-nav').hidden=isLife||lifeSection!=='home';
   renderSectionMenu();renderSectionSettings();
@@ -2438,15 +2568,127 @@ function lifePreparation(item=null){
   },{extraAction:item?{label:'Удалить',handler:async()=>{if(!confirm('Удалить пункт?'))return;state.life.preparation=state.life.preparation.filter(x=>x.id!==item.id);await commit();closeModal();}}:null});
 }
 const LIFE_ACTIVITY_COLORS=['#537847','#b6547a','#526cad','#a2652b','#8254a6'];
-function renderLifeActivity(){
-  const data=lifeData(),[year,month]=activityMonth.split('-').map(Number),first=new Date(year,month-1,1),offset=(first.getDay()+6)%7,days=new Date(year,month,0).getDate();
-  const dots=date=>[...new Set(data.activities.filter(x=>x.date===date).map(x=>x.color))].map(c=>`<i style="background:${safeHex(c,LIFE_ACTIVITY_COLORS[0])}"></i>`).join('');
-  const weights=[...data.weights].sort((a,b)=>a.date.localeCompare(b.date)),values=weights.map(x=>Number(x.value)),min=Math.min(...values)-1,max=Math.max(...values)+1;
-  const start=weights.length?Date.parse(weights[0].date):0,span=weights.length?Date.parse(weights.at(-1).date)-start:0;
-  const points=weights.map(x=>`${25+(span?(Date.parse(x.date)-start)/span:0.5)*270},${120-(Number(x.value)-min)/(max-min)*95}`);
-  const chart=weights.length?`<svg class="weight-chart" viewBox="0 0 320 155" role="img" aria-label="График веса в килограммах"><path d="M25 20V125H300" fill="none" stroke="var(--line)"/><polyline points="${points.join(' ')}" fill="none" stroke="var(--green-dark)" stroke-width="3"/>${points.map((point,i)=>{const [x,y]=point.split(',');return `<circle cx="${x}" cy="${y}" r="4" fill="var(--green-dark)"><title>${weights[i].date}: ${weights[i].value} кг</title></circle>`}).join('')}<text x="25" y="148">${esc(weights[0].date)}</text><text x="300" y="148" text-anchor="end">${esc(weights.at(-1).date)}</text><text x="25" y="14">${Math.min(...values)}–${Math.max(...values)} кг</text></svg>`:'<p class="empty-state">Добавь первую запись веса.</p>';
-  $('#lifeContent').innerHTML=`<div class="month-switcher"><button data-life-month="-1" aria-label="Предыдущий месяц">‹</button><strong>${first.toLocaleDateString('ru-RU',{month:'long',year:'numeric'})}</strong><button data-life-month="1" aria-label="Следующий месяц">›</button></div><p class="section-hint">Нажми на день, чтобы отметить активность.</p><div class="life-calendar">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<small>${d}</small>`).join('')}${'<span></span>'.repeat(offset)}${Array.from({length:days},(_,i)=>{const date=`${activityMonth}-${String(i+1).padStart(2,'0')}`;return `<button class="${date===todayISO()?'today':''}" data-life-day="${date}" aria-label="${date}">${i+1}<span class="activity-dots">${dots(date)}</span></button>`}).join('')}</div><div class="life-legend"><span style="color:#537847">● Зал</span><span style="color:#b6547a">● Шаги</span>${[...new Map(data.activities.filter(x=>x.kind==='other').map(x=>[x.title,x])).values()].map(x=>`<span style="color:${safeHex(x.color,LIFE_ACTIVITY_COLORS[2])}">● ${esc(x.title)}</span>`).join('')}</div><div class="life-stack">${data.activities.filter(x=>x.date.startsWith(activityMonth)).sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<button class="life-list-row" data-life-activity="${x.id}"><span><i style="background:${safeHex(x.color,LIFE_ACTIVITY_COLORS[0])}"></i>${esc(x.title)}</span><small>${esc(x.date)}</small></button>`).join('')}</div><div class="section-row"><h2>Вес</h2><button class="small-button" data-life-weight-add>+ Записать</button></div><div class="life-chart-card">${chart}</div><div class="life-stack">${[...weights].reverse().map(x=>`<button class="life-list-row" data-life-weight="${x.id}"><b>${esc(x.value)} кг</b><small>${esc(x.date)}</small></button>`).join('')}</div>`;
+function boardLayoutDialog(){
+  const {cards,menu}=boardState(),draft={cards:[...cards],menu:[...menu]};
+  let group='cards',swap='';
+  openModal('Настроить',[],async()=>{
+    if(await saveBoard(b=>Object.assign(b,draft)))closeModal();
+  },{submitLabel:'Готово'});
+  const body=$('#modalBody');
+  function render(){
+    const items=draft[group],isMenu=group==='menu',full=isMenu&&items.length===3;
+    const available=boardOptions[group].filter(id=>!items.includes(id));
+    const badge=id=>boardArt(boardItems[id][1])+`<b>${boardItems[id][0]}</b>`;
+    const row=(id,j)=>{
+      const label=boardItems[id][0];
+      const actions=j<0?dbIcon('add:'+id,full?'swap':'plus',(full?'Заменить вкладку на ':'Добавить · ')+label):
+        (j>0?dbIcon('up:'+id,'arrowUp','Выше · '+label):'')+
+        (j<items.length-1?dbIcon('down:'+id,'arrowDown','Ниже · '+label):'')+
+        dbIcon('hide:'+id,'minus','Убрать · '+label);
+      return `<div class="db-arrange ${j<0?'available':''}">${badge(id)}${actions}</div>`;
+    };
+    const tabs=[['cards','Главная'],['menu','Нижнее меню']].map(([id,title])=>boardButton('group:'+id,title,'',`aria-pressed="${group===id}"`)).join('');
+    body.innerHTML=`<div class="db-editor">${swap?`<b>Вместо какой вкладки?</b>${items.map(id=>boardButton('swap:'+id,badge(id)+gardenLineIcon('chevronRight')+badge(swap),'db-swap')).join('')}${boardButton('group:menu','Назад','db-action')}`:
+      `<div class="db-tabs">${tabs}</div>
+      ${isMenu?`<div class="db-preview">${['dashboard','finance',...items].map(id=>`<div>${badge(id)}</div>`).join('')}</div>`:''}
+      ${items.length?`<div class="db-arrlist">${items.map(row).join('')}</div>`:''}
+      ${available.length?`<small>${full?'Заменить вкладку':isMenu?'Добавить вкладку':'Добавить виджет'}</small><div class="db-arrlist">${available.map(id=>row(id,-1)).join('')}</div>`:''}`}</div>`;
+    $('#modalSubmit').disabled=!!swap;
+  }
+  body.onclick=e=>{
+    const action=e.target.closest('[data-board]')?.dataset.board;
+    if(!action)return;
+    const [cmd,id]=action.split(':'),items=draft[group],i=items.indexOf(id);
+    if(cmd==='group'){group=id;swap='';}
+    else if(cmd==='add'&&i<0){
+      if(group==='menu'&&items.length===3)swap=id;
+      else items.push(id);
+    }else if(cmd==='swap'&&i>=0&&swap){items[i]=swap;swap='';}
+    else if(cmd==='hide'&&i>=0)items.splice(i,1);
+    else if(cmd==='up'&&i>0)[items[i-1],items[i]]=[items[i],items[i-1]];
+    else if(cmd==='down'&&i>=0&&i<items.length-1)[items[i+1],items[i]]=[items[i],items[i+1]];
+    render();
+  };
+  render();
 }
+function boardSections(){
+  openModal('Все разделы',[],closeModal,{submitLabel:'Готово'});
+  $('#modalBody').innerHTML=`<div class="db-directory">${['finance','savings','wishlist','history','pet','activity','personal','payments','gifts','purchases','monthPlanner','settings'].map(key=>{
+    const [title,img]=boardItems[key]||({payments:['Платежи','card'],gifts:['Подарки','gift'],purchases:['Покупки','bag'],monthPlanner:['Ежедневник','book'],settings:['Настройки','settings']})[key];
+    return boardButton('go:'+key,(img==='settings'?gardenLineIcon('settings'):boardArt(img))+title);
+  }).join('')}</div>`;
+}
+function renderLifeActivity(){
+  const data=lifeData(),dates=sportWeek(sportOffset);
+  const rows=boardState().types.map((t,i)=>{
+    const slots=sportDays.filter((_,j)=>Object.hasOwn(t.days,dates[j])).join(' · ');
+    const count=t.frequency+([2,3,4].includes(t.frequency)?' раза':' раз')+' в неделю';
+    return boardButton('edit:'+i,boardArt(t.icon)+`<span><b>${esc(t.title)}</b><small>${count}</small></span><small>${slots}</small>`+gardenLineIcon('edit',16),'db-type');
+  }).join('');
+  $('#lifeContent').innerHTML=`<div class="db-board db-sport"><h1>Активность</h1>
+    <section class="db-calendar"><div class="db-weeknav">${dbIcon('previous','chevronLeft','Предыдущая неделя')}<b>${sportRange(dates)}</b>${dbIcon('next','chevronRight','Следующая неделя')}</div>${sportRibbon(dates)}</section>
+    ${sportOffset?boardButton('current','Текущая неделя','db-link'):''}
+    <h2>Мои занятия</h2><div>${rows}</div>
+    ${boardButton('edit:new',gardenLineIcon('plus')+'Добавить занятие','db-action')}
+    ${data.activities.length||data.weights.length?boardButton('archive','Архив занятий и замеров '+gardenLineIcon('chevronRight',15),'db-link'):''}</div>`;
+}
+function sportEditor(index){
+  const item=boardState().types[index],id=item?.id||uid(),dates=sportWeek(sportOffset);
+  openModal(item?'Занятие':'Новое занятие',[],async values=>{
+    if(!values.title.trim()){toast('Название не заполнено');return;}
+    if(boardState().types.some(t=>t.id!==id&&t.title.toLowerCase()===values.title.trim().toLowerCase())){toast('Такое занятие уже есть');return;}
+    if(item&&dates.some((d,j)=>item.days[d]&&!values['day'+j])&&!confirm('Убрать занятие с отмеченных дней этой недели?'))return;
+    if(await saveBoard(b=>upsertSport(b,id,values,dates)))closeModal();
+  },{extraAction:item?{label:'Удалить занятие',handler:async()=>{
+    if(confirm('Удалить занятие и все его отметки за все недели?')&&await saveBoard(b=>{b.types=b.types.filter(t=>t.id!==id);}))closeModal();
+  }}:null});
+  const body=$('#modalBody');
+  const picker=Object.entries(sportIcons).map(([key,title])=>`<label><input type="radio" name="sportIcon" value="${key}" aria-label="${title}" ${(item?.icon||'shoe')===key?'checked':''}>${boardArt(key)}</label>`).join('');
+  const days=dates.map((d,j)=>`<label><input type="checkbox" name="day${j}" aria-label="${sportDays[j]} ${d}" ${Object.hasOwn(item?.days||{},d)?'checked':''}><small>${sportDays[j]}</small><b>${Number(d.slice(-2))}</b></label>`).join('');
+  body.insertAdjacentHTML('afterbegin',`<div class="db-editor">
+    <label class="form-field"><span>Название</span><input name="title" maxlength="40" required value="${esc(item?.title||'')}"></label>
+    <small>Иконка</small><div class="db-choices">${picker}</div>
+    <div class="db-frequency"><span>Раз в неделю</span>${dbIcon('less','minus','Реже')}<output aria-live="polite">${item?.frequency||1}</output><input type="hidden" name="frequency" value="${item?.frequency||1}">${dbIcon('more','plus','Чаще')}</div>
+    <small>Дни занятий · ${sportRange(dates)}</small><div class="db-choices db-pickdays">${days}</div></div>`);
+  body.onclick=e=>{
+    const cmd=e.target.closest('[data-board]')?.dataset.board;
+    if(!['less','more'].includes(cmd))return;
+    const input=body.querySelector('[name="frequency"]');
+    input.value=Math.min(7,Math.max(1,Number(input.value)+(cmd==='less'?-1:1)));
+    body.querySelector('output').textContent=input.value;
+  };
+}
+function sportSettings(){
+  openModal('Настройки активности',[],closeModal,{submitLabel:'Готово'});
+  $('#modalBody').innerHTML=`<div class="db-editor"><small>${sportRange(sportWeek(sportOffset))}</small>${boardState().types.map((t,i)=>boardButton('edit:'+i,boardArt(t.icon)+`<span>${esc(t.title)}</span>`+gardenLineIcon('chevronRight',16),'db-type')).join('')}${boardButton('edit:new','Добавить занятие','db-action')}</div>`;
+}
+async function handleBoard(action){
+  const [cmd,arg,date]=action.split(':');
+  if(cmd==='layout')boardLayoutDialog();
+  if(cmd==='sections')boardSections();
+  if(cmd==='go'){
+    closeModal();
+    if(arg==='settings')openOverlay('settings');
+    else if(['payments','gifts','purchases'].includes(arg)){selectedPeriodKey=currentPeriod().key;if(arg==='purchases')purchaseTab='required';setScreen(arg);}
+    else openGardenSection(arg);
+  }
+  if(cmd==='setup'){sportOffset=0;sportSettings();}
+  if(cmd==='archive'){
+    openModal('Архив',[],closeModal,{submitLabel:'Готово'});
+    $('#modalBody').innerHTML=`<div class="db-editor">${[...lifeData().activities,...lifeData().weights].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="db-archive"><span>${esc(x.title??x.value+' кг')}</span><small>${esc(x.date)}</small></div>`).join('')}</div>`;
+  }
+  if(cmd==='edit')sportEditor(arg);
+  if(['previous','next','current'].includes(cmd)){
+    sportOffset=cmd==='current'?0:sportOffset+(cmd==='next'?1:-1);renderLifeActivity();
+  }
+  if(cmd==='mark'){
+    await saveBoard(b=>{
+      const days=b.types[arg]?.days;
+      if(days&&Object.hasOwn(days,date))days[date]=!days[date];
+    });
+  }
+}
+
 function lifeActivityEditor(date,item=null){
   openModal('Активность',[{name:'date',label:'Дата',type:'date',required:true,value:item?.date||date},{name:'kind',label:'Тип',type:'select',value:item?.kind||'gym',options:[{value:'gym',label:'Зал'},{value:'steps',label:'План по шагам выполнен'},{value:'other',label:'Другая активность'}]},{name:'title',label:'Название другой активности',value:item?.kind==='other'?item.title:''},{name:'color',label:'Цвет другой активности',type:'palette',value:item?.color||LIFE_ACTIVITY_COLORS[2],options:LIFE_ACTIVITY_COLORS.map(value=>({value,label:value}))}],async v=>{
     if(!v.date||!['gym','steps','other'].includes(v.kind))return;
@@ -2965,7 +3207,7 @@ async function init(){
   bindPhonePetPreview();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
   window.addEventListener('focus',()=>refreshCurrentPeriod());
-  setInterval(()=>{if(!document.hidden&&(periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey||activeScreen==='dashboard'&&gardenPetLastDay!==todayISO()))refreshCurrentPeriod();},60000);
+  setInterval(()=>{if(!document.hidden&&(periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey||gardenPetLastDay!==todayISO()))refreshCurrentPeriod();},60000);
 }
 function registerServiceWorker(){
   if(!('serviceWorker' in navigator))return;

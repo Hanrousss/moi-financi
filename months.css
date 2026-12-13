@@ -11,7 +11,7 @@
 #monthCover[data-month="11"]{--cover:#e2dcff;--orb:#c8c0f7;--size:139px;--sculpture:url("./assets/months/11.png")}
 #monthCover[data-month="12"]{--cover:#ffdadf;--orb:#ffb8cb;--size:165px;--sculpture:url("./assets/months/12.png")}
 
-/* Only the monthly overview uses the plum palette. */
+/* Seasonal month artwork on the shared dark palette. */
 html:has(body.garden-interface #home.active),body.garden-interface:has(#home.active),
 body.garden-interface:has(#home.active) #app,body.garden-interface:has(#home.active) #app>.topbar{
   background:#19131f!important;
@@ -27,10 +27,10 @@ body.garden-interface:has(#home.active) #app>.topbar{min-height:62px;padding:8px
 #app:has(#home.active) #settingsBtn{color:var(--plum-ink)}
 #monthCover{
   isolation:isolate;position:relative;overflow:hidden;border-radius:27px;height:132px;
-  padding:7px 13px;background:var(--cover);color:#29152d;font-family:var(--plum-font);
+  padding:7px 13px;background:#382941;background:color-mix(in srgb,var(--cover) 14%,#201627);color:var(--plum-ink);font-family:var(--plum-font);
 }
 #monthCover::before,#monthCover::after{content:"";position:absolute;pointer-events:none;z-index:-1}
-#monthCover::before{background:var(--orb);width:187px;height:187px;top:-76px;right:-15px;border-radius:50%}
+#monthCover::before{background:var(--orb);opacity:.2;width:187px;height:187px;top:-76px;right:-15px;border-radius:50%}
 #monthCover::after{
   right:-2px;top:50%;width:var(--size);height:var(--size);transform:translateY(-50%);
   filter:drop-shadow(2px 6px 6px #471d591c);background:var(--sculpture) no-repeat center/contain;
@@ -43,7 +43,7 @@ body.garden-interface:has(#home.active) #app>.topbar{min-height:62px;padding:8px
 #monthCover[data-month="11"]::after{right:5px}
 #monthCover button{border:0;background:none;color:inherit;padding:0}
 #monthCover button:not(#monthTitle){position:absolute;display:grid;place-items:center;width:44px;height:44px;border-radius:50%}
-#monthCover button:not(#monthTitle)::before{position:absolute;content:"";inset:5px;background:#ffffffaa;border-radius:50%;z-index:-1}
+#monthCover button:not(#monthTitle)::before{position:absolute;content:"";inset:5px;background:#ffffff18;border-radius:50%;z-index:-1}
 #monthCover button svg{width:20px;height:20px;color:inherit}
 #nextMonth{left:56px}
 #monthTitle{position:absolute;bottom:16px;left:19px;text-align:left;font:650 32px/1.1 var(--plum-font);letter-spacing:-1.2px}
@@ -160,12 +160,6 @@ body.garden-interface:has(#home.active) #app>.topbar{min-height:62px;padding:8px
 .month-tick:last-child::after{background:var(--plum-pink);width:6px;height:6px;top:17.5px;left:calc(50% - 3px)}
 .month-tick:last-child b,.month-tick:last-child{font-weight:600;color:var(--plum-pink)}
 
-body.garden-interface:has(#home.active) #primaryNav{
-  grid-template-columns:repeat(4,minmax(0,1fr));bottom:calc(12px + var(--safe-bottom));border:0;
-  width:min(calc(100% - 34px),486px);padding:6px;border-radius:23px;background:#faf6ff;
-}
-body.garden-interface:has(#home.active) #primaryNav button{color:#23182b;border-radius:18px;gap:2px;font-family:ui-rounded,-apple-system,sans-serif}
-body.garden-interface:has(#home.active) #primaryNav button[aria-current=page]{background:#2d2035;color:#ffcef0}
 @media(max-width:374px){
   #monthTitle{font-size:27px}
   #monthCover::after{width:calc(var(--size)*.84);height:calc(var(--size)*.84);right:-5px}

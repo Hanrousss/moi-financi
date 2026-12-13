@@ -13,8 +13,8 @@
     "minimal-ui"
   ],
   "orientation": "portrait-primary",
-  "background_color": "#fffaf4",
-  "theme_color": "#fffaf4",
+  "background_color": "#19131f",
+  "theme_color": "#19131f",
   "categories": [
     "finance",
     "lifestyle"

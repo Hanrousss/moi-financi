@@ -1282,10 +1282,10 @@ test('garden companion treats fully allocated money as healthy and flags only a 
  assert.match(a.value('gardenCompanionState(0,false).tag'),/осваивается/);
 });
 
-test('light diary dashboard uses actual money, keeps other records intact and assigns no daily tasks',()=>{
+test('compact dashboard uses actual money, keeps other records intact and assigns no daily tasks',()=>{
  const a=app([2026,11,5,12]);a.run(`lifeData().nutrition=createNutrition();lifeData().nutrition.profile.budget=123;reconcileSpendable(currentPeriod(),700);lifeData().activities.push({id:'walk',date:'2026-12-05',kind:'steps',title:'Шаги'});globalThis.gardenBefore=cloneState(state);globalThis.nodes=new Map();document={body:{classList:{add(){}}},querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{dataset:{},innerHTML:'',hidden:false});return nodes.get(selector);}};activeScreen='dashboard';renderGardenShell();`);
- const html=a.value("nodes.get('#gardenHome').innerHTML");assert.doesNotMatch(html,/data-garden-pig|fg-hero|data-personal|Питание|Меню и покупки|data-garden-open="nutrition"|Разобрать планы|Отметить активность/);assert.match(html,/700 BYN/);assert.match(html,/Потрачено за период/);assert.match(html,/Осталось в планах/);assert.match(html,/В копилке/);assert.match(html,/data-expense-picker/);assert.match(html,/data-diary-income/);assert.doesNotMatch(html,/1.?240/);
- assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,4);
+ const html=a.value("nodes.get('#gardenHome').innerHTML");assert.doesNotMatch(html,/data-garden-pig|fg-hero|data-personal|Питание|Меню и покупки|data-garden-open="nutrition"|Разобрать планы|Отметить активность/);assert.match(html,/700 BYN/);assert.match(html,/Потрачено/);assert.match(html,/Ещё по плану/);assert.match(html,/В резерве/);assert.doesNotMatch(html,/Ближайший платёж|Пачка открыта|Путешествие/);assert.match(html,/data-board="layout"/);assert.match(html,/data-expense-picker/);assert.match(html,/data-diary-income/);assert.doesNotMatch(html,/1.?240/);
+ assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,5);
  assert.match(a.value("nodes.get('#primaryNav').innerHTML"),/data-garden-open="personal".*Моё/);
  assert.deepEqual(a.value('state'),a.value('gardenBefore'));
 });
@@ -1548,4 +1548,66 @@ test('zero reserve needs no choice and category price captions never rewrite sto
  assert.equal(a.run('c.name'),'Пример · $17');
  a.run("categoryById('everyday').name='Пример · $23'");
  assert.equal(a.run('categoryCaption(c)'),'Пример · $17');
+});
+
+test('organizer starts empty, keeps legacy records and custom layout through JSON restore',async()=>{
+  const a=app();
+  a.run(`state.life={activities:[{id:'a',kind:'gym',title:'A',date:'2024-01-02'}],weights:[{id:'b',date:'2024-01-01',value:55}]};
+    globalThis.old=cloneState(state);
+    state=migrateBackupState(JSON.parse(JSON.stringify(state))); normalizeState();`);
+  assert.deepEqual(a.value('boardState().types'),[]);
+  assert.equal(a.run('state.life.organizer'),undefined);
+  await a.run("saveBoard(b=>{b.cards=['savings','pet'];b.menu=['history','wishlist'];})");
+  a.run('state=migrateBackupState(JSON.parse(JSON.stringify(saved.at(-1))));normalizeState()');
+  assert.deepEqual(a.value('boardState().cards'),['savings','pet']);
+  assert.deepEqual(a.value('boardState().menu'),['history','wishlist']);
+  for(const field of ['life.activities','life.weights','account','purchases','savings'])assert.deepEqual(a.value('state.'+field),a.value('old.'+field));
+  assert.equal(a.run('validOrganizer({...boardState(),menu:["pet","pet"]})'),false);
+  assert.equal(a.run('validOrganizer({...boardState(),cards:["unknown"]})'),false);
+  assert.equal(a.run('validOrganizer({...boardState(),menu:[],cards:[]})'),true);
+});
+
+test('weekly planning and reversible marks work across months and years, independently of finances',async()=>{
+  const a=app([2024,11,31,12]);
+  a.run(`globalThis.days=sportWeek();globalThis.plan={title:'A',frequency:'1',sportIcon:'shoe',day1:true};
+    globalThis.before=cloneState(state.periods);`);
+  assert.equal(a.run('days[0]'),'2024-12-30');assert.equal(a.run('days[6]'),'2025-01-05');
+  await a.run(`saveBoard(b=>{upsertSport(b,'first',plan,days);upsertSport(b,'other',{...plan,title:'B',sportIcon:'flower'},days);})`);
+  await a.run("handleBoard('mark:0:'+days[1])");
+  await a.run("saveBoard(b=>upsertSport(b,'first',{...plan,day3:true},sportWeek(1)))");
+  a.run('state=migrateBackupState(JSON.parse(JSON.stringify(saved.at(-1))))');
+  assert.equal(a.run('boardState().types[0].days[days[1]]'),true);
+  assert.equal(a.run('boardState().types[1].days[days[1]]'),false);
+  assert.equal(a.run('boardState().types[0].days[sportWeek(1)[3]]'),false);
+  await a.run("handleBoard('mark:0:'+days[1])");
+  assert.equal(a.run('boardState().types[0].days[days[1]]'),false);
+  assert.deepEqual(a.value('state.periods'),a.value('before'));
+  assert.equal(a.run("validOrganizer({...boardState(),types:[{...boardState().types[0],icon:'../x'}]})"),false);
+  assert.equal(a.run("validOrganizer({...boardState(),types:[{...boardState().types[0],days:{'2025-02-31':true}}]})"),false);
+});
+
+test('failed layout save leaves the last layout untouched',async()=>{
+  const a=app();
+  await a.run("saveBoard(b=>{b.cards=['history']})");
+  a.run("saveState=async()=>{throw new Error('full')}");
+  assert.equal(await a.run("saveBoard(b=>{b.cards=[]})"),false);
+  assert.deepEqual(a.value('boardState().cards'),['history']);
+});
+
+test('older raw JSON and signed full backup import without a layout, preserving records',async()=>{
+  for(const wrapped of [false,true]){
+    const a=app();
+    a.run(`globalThis.confirm=()=>true;centerStoredIconImages=async()=>false;setScreen=()=>{};
+      const old=seedState(new Date());
+      old.life={activities:[{id:'one',date:todayISO(),title:'A',kind:'other'}]};
+      old.purchases=[{id:'test',name:'A',costUsd:17,priority:'wish',completed:false}];
+      old.periods[currentPeriod().key].salary=921;
+      state.life={organizer:{menu:[],cards:[],types:[]}};`);
+    await a.run(`(async()=>{const file=${wrapped} ? {kind:BACKUP_KIND,payload:old,checksum:await textChecksum(JSON.stringify(old))} : old;
+      await importBackup({text:async()=>JSON.stringify(file)});})()`);
+    assert.equal(a.run('currentPeriod().salary'),921);
+    assert.deepEqual(a.value('saved.at(-1).life.activities'),a.value('old.life.activities'));
+    assert.equal(a.run('state.purchases[0].costUsd'),17);
+    assert.equal(a.run('state.life.organizer'),undefined);
+  }
 });

@@ -78,7 +78,7 @@ export function createPersonalController(api){
     return `<div class="diary-plans-heading"><h2>Мои планы</h2>${active.length?`<button type="button" class="mini-icon" data-personal-new-plan aria-label="Добавить мой план">${icon('plus',20)}</button>`:''}</div>
       ${active.map(row).join('')||'<button type="button" class="dp-first" data-personal-new-plan>＋ Новый план</button>'}
       <button type="button" class="diary-plan-row diary-calendar-link" data-personal-calendar><span aria-hidden="true">📖</span><span><b>Ежедневник</b><small>Календарь и записи</small></span>${icon('chevronRight',15)}</button>
-      ${archive.length?`<details class="dp-basket"><summary><span aria-hidden="true">🧺</span>Готовые планы <small>${archive.length}</small>${icon('chevronRight',16)}</summary>${archive.map(row).join('')}</details>`:''}`;
+      ${archive.length?`<details class="dp-basket"><summary><span aria-hidden="true">🧺</span>Архив <small>${archive.length}</small>${icon('chevronRight',16)}</summary>${archive.map(row).join('')}</details>`:''}`;
   }
   function renderBingo(p){
     const hits=new Set(lines.filter(line=>line.every(i=>p.wishes[i].done)).flat());

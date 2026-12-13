@@ -57,6 +57,7 @@ test('archive preserves completed plans, reopening restores steps, suggestions a
   controller=createPersonalController({state:()=>state,save:async()=>controller.render(),render:()=>controller.render(),container:()=>root,active:()=>true,esc:String,icon:()=>'',uid:()=> 'u',today:()=>day,modal:(_,fields,submit)=>{form={fields,submit}},closeModal(){},toast(){}});
   controller.bind();
   await press({personalPlan:'p'});await press({personalDone:'b'});await press({},'data-personal-back');
+  assert.match(root.innerHTML,/<summary>[^]*?<\/span>Архив <small>1<\/small>/);
   assert.match(root.innerHTML,/<details class="dp-basket">[\s\S]*data-personal-plan="p"/);
   assert.equal((root.innerHTML.match(/data-personal-plan="p"/g)||[]).length,1);
   assert.equal(state.life.personal.wishes[0].done,true);

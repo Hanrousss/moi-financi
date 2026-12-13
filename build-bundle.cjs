@@ -39,18 +39,13 @@ assertNoPersonalExports(root);
 const bundle = [
   "'use strict';",
   '// Generated fallback bundle for file:// and simple static hosting.',
-  '// Source files: model.js, receipts.js, receipt-reader.js, groceries.js, nutrition.js, nutrition-starters.js, storage.js, app.js',
+  '// Includes legacy menu validation so full backups remain compatible.',
   stripExports(read('model.js')),
   stripExports(read('receipts.js')),
-  stripExports(read('receipt-reader.js')),
   stripImports(stripExports(read('groceries.js'))),
   stripImports(stripExports(read('nutrition.js'))),
-  stripExports(read('nutrition-starters.js')),
-  stripImports(stripExports(read('meal-planner.js'))),
   stripExports(read('storage.js')),
   stripExports(read('personal.js')),
-  stripImports(stripExports(read('weekly-presets.js'))),
-  stripImports(stripExports(read('weekly-preset-ui.js'))),
   stripImports(stripExports(read('mascot.js'))),
   stripImports(read('app.js'))
 ].join('\n\n');

@@ -23,7 +23,6 @@
 <script>
 let fitted=true;const stage=document.querySelector('.stage'),space=document.querySelector('.device-space'),device=document.querySelector('.device'),frame=document.querySelector('iframe');
 function size(){stage.style.top=(document.querySelector('.preview-top').offsetHeight+12)+'px';const s=fitted?Math.max(.25,Math.min(1,(stage.clientWidth-28)/426,(stage.clientHeight-28)/898)):1;device.style.transform=`scale(${s})`;space.style.width=(426*s)+'px';space.style.height=(898*s)+'px';document.querySelector('#fit').setAttribute('aria-pressed',fitted);document.querySelector('#actual').setAttribute('aria-pressed',!fitted);}
-const section=new URLSearchParams(location.search).get('section');if(section==='nutrition')frame.src='./?phone-preview=1&section=nutrition';
 
 const sceneButtons=[...document.querySelectorAll('[data-scene]')];
 const previewTop=document.querySelector('.preview-top');

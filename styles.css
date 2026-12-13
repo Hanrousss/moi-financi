@@ -846,7 +846,7 @@ body.garden-interface .app-shell{width:min(100%,520px);margin:0 auto;border:0;bo
 @media(max-width:374px){body.garden-interface .app-shell{padding-inline:16px}}
 
 /* Undated-journal layout adapted to a real calendar and phone-sized controls. */
-.garden-interface .garden-nav{grid-template-columns:repeat(5,minmax(0,1fr))}
+.garden-interface .garden-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
 .mp{--mp-line:#dcd5e7;--mp-ink:#312841;--mp-muted:#665d76;--mp-wash:#f5f0fa;display:grid;gap:12px;color:var(--mp-ink);padding-bottom:10px}
 .mp-intro{padding:18px 17px 15px;border-radius:20px;background:#eee7f6}
 .mp-intro small{font-weight:700;letter-spacing:.14em;color:var(--mp-muted);font-size:10px}

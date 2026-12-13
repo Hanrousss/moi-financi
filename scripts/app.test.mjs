@@ -866,20 +866,6 @@ test('marking an empty envelope spent never applies the recommended amount',()=>
  assert.equal(a.value('p.categoryBudgets.sport.plan'),0);
 });
 
-test('nutrition is introduced immediately after Finansi while preserving the existing section order',()=>{
- const a=app();a.run("state.settings.appSectionOrder=['portfolio','home','plans','activity'];normalizeState();");
- assert.deepEqual(a.value('state.settings.appSectionOrder'),['portfolio','home','nutrition','plans','activity']);
- a.run("state.settings.appSectionOrder=['home','plans','nutrition','portfolio'];normalizeState();");
- assert.deepEqual(a.value('state.settings.appSectionOrder'),['home','plans','nutrition','portfolio']);
-});
-test('nutrition edits and full backup restoration preserve all financial data',async()=>{
- const a=app();a.run("normalizeState();globalThis.financeBefore=JSON.stringify({periods:state.periods,categories:state.categories,payments:state.payments,account:state.account,pet:state.pet,savings:state.savings});nutritionData().profile.budget=100;selectedNutritionWeek();");
- await a.run('commit()');
- assert.equal(a.value('JSON.stringify({periods:state.periods,categories:state.categories,payments:state.payments,account:state.account,pet:state.pet,savings:state.savings})'),a.value('financeBefore'));
- assert.equal(a.value('migrateBackupState(cloneState(saved.at(-1))).life.nutrition.profile.budget'),100);
- a.run('state.life.nutrition.recipes=[{id:"bad"}]');assert.equal(a.value('validLifeData(state.life)'),false);
-});
-
 test('audit: main reconciliation handles positive, zero and negative targets after spending and reload',async()=>{
  for(const target of [125.56,0,-37.56]){
   const a=app();
@@ -1177,53 +1163,6 @@ test('backups reject an invalid housing visibility flag',()=>{
  assert.throws(()=>a.run('migrateBackupState(bad)'));
 });
 
-test('nutrition planning modal saves meals and shopping without changing financial data',async()=>{
- const a=app();a.run(`normalizeState();const data=nutritionData(),r=data.recipes.find(r=>r.libraryKey==='d9');nutritionSelectedWeek='2026-12-07';const finance=JSON.stringify({periods:state.periods,account:state.account,savings:state.savings});globalThis.document={querySelector:()=>({insertAdjacentHTML(){}})};nutritionPlanEditor(r.id);`);
- await a.run("modal.submit({day:'0',meal:'dinner',servings:2,replace:false})");
- assert.equal(a.value("nutritionData().weeks['2026-12-07'].days[0].dinner.servings"),2);assert.equal(a.value('nutritionView'),'shopping');
- assert.equal(a.value('JSON.stringify({periods:state.periods,account:state.account,savings:state.savings})'),a.value('finance'));
- assert.equal(a.value("migrateBackupState(cloneState(saved.at(-1))).life.nutrition.weeks['2026-12-07'].days[0].dinner.servings"),2);
- const count=a.value('saved.length');await a.run("modal.submit({day:'0',meal:'dinner',servings:3,replace:false})");assert.equal(a.value('saved.length'),count);assert.match(a.value('messages.at(-1)'),/Разреши замену/);
-});
-test('nutrition preferences modal restores a hidden recipe and persists likes through backups',async()=>{
- const a=app();a.run(`normalizeState();const data=nutritionData(),r=data.recipes[0];nutritionSetPreference(data,r.id,'hidden');nutritionPreferencesEditor();`);
- await a.run("modal.submit({taste0:'liked'})");assert.equal(a.value('nutritionRecipePreference(nutritionData(),r)'),'liked');
- assert.equal(a.value('migrateBackupState(cloneState(saved.at(-1))).life.nutrition.recipePreferences[r.id]'),'liked');
-});
-test('substitution modal requires a cooking review and saves a separate variant',async()=>{
- const a=app();a.run(`normalizeState();const data=nutritionData(),r=data.recipes.find(r=>r.libraryKey==='d9'),before=cloneState(r),count=data.recipes.length;globalThis.nodes={};globalThis.document={querySelector:s=>nodes[s]??=( {insertAdjacentHTML(){},value:'',innerHTML:'',textContent:''})};formValues=()=>({ingredient:'1',product:'starter-product-cheese',quantity:50});nutritionSubstitutionEditor(r.id);`);
- await a.run("modal.submit({ingredient:'1',product:'starter-product-cheese',quantity:50,minutes:25,activeMinutes:15,instructions:'Сварить макароны и приготовить грибы с сырным соусом.',checked:false})");assert.equal(a.value('data.recipes.length'),a.value('count'));
- await a.run("modal.submit({ingredient:'1',product:'starter-product-cheese',quantity:50,minutes:25,activeMinutes:15,instructions:'Сварить макароны и приготовить грибы с сырным соусом.',checked:true})");
- assert.equal(a.value('data.recipes.length'),a.value('count')+1);assert.deepEqual(a.value('r'),a.value('before'));assert.equal(a.value('data.recipes.at(-1).libraryKey==null'),true);
- assert.equal(a.value('modal.title'),'Запланировать блюдо');assert.equal(a.value('data.recipes.at(-1).ingredients.find(i=>i.productId==="starter-product-cheese").quantity'),70);
-});
-test('shared prep modal plans three meals and keeps base preparation separate from finished dishes',async()=>{
- const a=app();a.run(`normalizeState();const data=nutritionData();nutritionSelectedWeek='2026-12-07';globalThis.nodes={};globalThis.document={querySelector:s=>nodes[s]??=({insertAdjacentHTML(){},innerHTML:'',textContent:''})};formValues=()=>Object.fromEntries(modal.fields.map(f=>[f.name,f.value]));nutritionPrepPlanEditor('mushrooms');`);
- await a.run("modal.submit({day:'0',servings:2,dish0:true,dish1:true,dish2:true,replace:false})");
- assert.equal(a.value('nutritionView'),'prep');assert.equal(a.value("nutritionSharedPrep(data,data.weeks['2026-12-07'])[0].quantity"),900);
- assert.deepEqual(a.value("data.weeks['2026-12-07'].prepared"),[]);
- assert.equal(a.value('validateNutrition(migrateBackupState(cloneState(saved.at(-1))).life.nutrition)'),true);
-});
-
-test('grocery settings and local offers persist without changing financial envelopes',async()=>{
- const a=app();const financial=a.value('state.periods');
- a.run(`groceryRefresh=async()=>{};grocerySettingsEditor();`);
- await a.run(`modal.submit({store:'compare',address:'Тестовый адрес',greenCard:true})`);
- assert.equal(a.value('nutritionData().grocery.store'),'compare');assert.deepEqual(a.value('state.periods'),financial);
- a.run(`state=cloneState(saved.at(-1));`);assert.equal(a.value('nutritionData().grocery.address'),'Тестовый адрес');
-});
-test('grocery refresh keeps existing offers on network failure and applies valid feed atomically',async()=>{
- const a=app();const prices=fs.readFileSync(new URL('../grocery-prices.json',import.meta.url),'utf8');
- a.run(`globalThis.fetch=async()=>({ok:true,json:async()=>(${prices})});`);
- await a.run('groceryRefresh()');const before=a.value('nutritionData().products');assert.ok(before.some(p=>p.marketOffers));
- a.run(`fetch=async()=>{throw new Error('offline');};`);await a.run('groceryRefresh()');assert.deepEqual(a.value('nutritionData().products'),before);
- a.run(`fetch=async()=>({ok:true,json:async()=>({version:1,offers:[{store:'green',byn:-10}]})});`);await a.run('groceryRefresh()');assert.deepEqual(a.value('nutritionData().products'),before);
-});
-test('manual grocery offer saves separately from personal price and rejects foreign links',async()=>{const a=app();a.run(`globalThis.document={querySelector:()=>({})};const gp=nutritionData().products.find(p=>p.name==='Шампиньоны');globalThis.gpId=gp.id;groceryOfferEditor(gpId);`);const input={store:'edostavka',url:'https://edostavka.by/product/2089423',title:'Шампиньоны 250 г',byn:4.19,quantity:250,purchaseStep:250,checkedAt:'2026-12-05',cardByn:null};await a.run(`modal.submit(${JSON.stringify(input)})`);assert.equal(a.value('nutritionData().products.find(p=>p.id===gpId).marketOffers.edostavka.origin'),'manual');const before=a.value('nutritionData().products');a.run('groceryOfferEditor(gpId)');await a.run(`modal.submit(${JSON.stringify({...input,url:'https://example.com/product/2089423',byn:1})})`);assert.deepEqual(a.value('nutritionData().products'),before);});
-test('meal picker shows every recommended recipe before other dishes and explains stock use',()=>{const a=app();const result=a.run(`const gd=nutritionData(),gw=selectedNutritionWeek();gw.pantry[gd.products.find(p=>p.name==='Шампиньоны').id]=500;const gi=nutritionRecommendations(gd,gw,0,'breakfast');nutritionPickerOptionsHtml(gd,gi,null);`);assert.match(result,/Рекомендовано/);assert.match(result,/Есть дома/);assert.match(result,/Другие блюда/);assert.ok(result.indexOf('Рекомендовано')<result.indexOf('Другие блюда'));assert.equal((result.match(/nutrition-recommendation-badge/g)||[]).length,a.value('gi.filter(r=>r.recommended).length'));});
-test('receipt reading opens a draft without saving, and cancellation prevents review from opening',async()=>{const a=app();a.run(`globalThis.nodes={};globalThis.document={querySelector:s=>nodes[s]??=({prepend(){},textContent:'',checked:false})};globalThis.reviews=[];receiptReviewModal=(...args)=>reviews.push(args);receiptReadFile=async()=> 'Шампиньоны 250 г x 2';globalThis.testFile={size:30,name:'receipt.txt',type:'text/plain',arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer};`);await a.run('receiptImportFile(testFile)');assert.equal(a.value('reviews.length'),1);assert.equal(a.value('reviews[0][0][0].quantity'),500);assert.equal(a.value('saved.length'),0);a.run(`reviews=[];receiptReadFile=async()=>{receiptImportController.abort();return 'Шампиньоны 250 г';};`);await a.run('receiptImportFile(testFile)');assert.equal(a.value('reviews.length'),0);assert.equal(a.value('saved.length'),0);});
-test('receipt review callback requires approval and saves stock without modifying finances',async()=>{const a=app();const financial=a.value('state.periods');a.run(`globalThis.nodes={};globalThis.document={querySelector:s=>nodes[s]??=({prepend(){},checked:false}),createElement:()=>({})};renderNutrition=()=>{};selectedNutritionWeek();globalThis.receiptRows=receiptParse('Шампиньоны 250 г x 2',nutritionData().products);receiptReviewModal(receiptRows,['a'.repeat(64)],nutritionSelectedWeek,'Шампиньоны 250 г x 2');`);await a.run('modal.submit({receiptApproved:false})');assert.equal(a.value('saved.length'),0);await a.run('modal.submit({receiptApproved:true})');assert.equal(a.value('saved.length'),1);assert.equal(a.value('selectedNutritionWeek().pantry[receiptRows[0].productId]'),500);assert.equal(a.value('nutritionView'),'pantry');assert.deepEqual(a.value('state.periods'),financial);});
-
 test('food expenses from the category and global minus share the ledger and can be edited across months',async()=>{
  const a=app();a.run("const p=currentPeriod();p.foodAllocated=300;p.salary=1000;foodExpenseModal();");
  assert.deepEqual(a.value('modal.fields.map(f=>f.name)'),['amount','date']);
@@ -1329,51 +1268,6 @@ test('health separates planned purchases, paid checklist entries and direct expe
  assert.doesNotMatch(a.run("checkpointList(currentPeriod(),categoryById('health'))").split('<h3>Оплаченные расходы')[0],/Покупка в планах/);
 });
 
-test('nutrition opens a six-menu catalogue with real covers and no calendar or day setup',()=>{
- const a=app();a.run("nutritionData().profile.targets.kcal=2000;selectedNutritionWeek();globalThis.catalogBefore=cloneState(state);");const intro=a.run('nutritionPlanningPanel(nutritionData(),selectedNutritionWeek())');assert.equal((intro.match(/data-week-preset=\"/g)||[]).length,6);assert(intro.includes('menu-catalog-cover'));assert.match(intro,/Готовые меню/);assert.match(intro,/Ветчина, сыр и грибы/);assert.match(intro,/Духовка и вкусные соусы/);assert.doesNotMatch(intro,/data-planning-mode|data-planning-settings|Начать с|Понедельник|Вторник|week-preset-day|data-day=/);assert.deepEqual(a.value('state'),a.value('catalogBefore'));
- a.run("nutritionPresetPreview={...nutritionBuildWeekPreset(nutritionData(),nutritionSelectedWeek,'favorites'),weekKey:nutritionSelectedWeek};");const panel=a.run('nutritionPlanningPanel(nutritionData(),selectedNutritionWeek())');assert.match(panel,/Завтраки/);assert.match(panel,/Обеды/);assert.match(panel,/Ужины/);assert.match(panel,/Порции на весь набор/);assert.match(panel,/Выбрать это меню/);assert.match(panel,/Что докупить/);assert.doesNotMatch(panel,/Понедельник|Вторник|Среда|Четверг|Пятница|Суббота|Воскресенье|week-preset-day|data-day=|<select/);assert.deepEqual(a.value('state'),a.value('catalogBefore'));
-});
-
-test('legacy week view routes to catalogue and selected menu remains an aggregate collection',()=>{
- const a=app();a.run("nutritionData().profile.targets.kcal=2000;selectedNutritionWeek();globalThis.nodes=new Map();document={querySelector:s=>{if(!nodes.has(s))nodes.set(s,{innerHTML:'',insertAdjacentHTML(_,html){this.innerHTML+=html;}});return nodes.get(s);}};nutritionView='week';renderNutrition();");assert.equal(a.value('nutritionView'),'catalog');const shell=a.value("nodes.get('#lifeContent').innerHTML");assert.doesNotMatch(shell,/nutrition-week-switch|data-nutrition-shift|data-nutrition-pick|data-nutrition-find|Кулинарная книга/);assert.equal((a.value("nodes.get('#nutritionPanel').innerHTML").match(/data-week-preset=\"/g)||[]).length,6);
- a.run("nutritionData().profile.targets.kcal=2000;nutritionApplyWeekPreset(nutritionData(),nutritionSelectedWeek,'batch');nutritionPresetPreview=nutritionSavedMenuPreview(nutritionData(),selectedNutritionWeek());renderNutrition();");const active=a.value("nodes.get('#nutritionPanel').innerHTML");assert.match(active,/Моё меню/);assert.match(active,/Список покупок/);assert.doesNotMatch(active,/data-week-preset-apply|Понедельник|Вторник|data-day=/);
-});
-
-test('one click applies all seven days of a preset and reloads without changing finances or pantry',async()=>{
- const a=app();a.run(`const data=nutritionData(),week=selectedNutritionWeek();data.profile.targets.kcal=2000;week.pantry[data.products[0].id]=123;globalThis.weeklyBefore=cloneState(state);nutritionPresetPreview={...nutritionBuildWeekPreset(data,nutritionSelectedWeek,'simple'),weekKey:nutritionSelectedWeek,stamp:nutritionPresetStamp(data,week)};`);assert.equal(await a.run("nutritionUseWeekPreset('simple')"),true);a.run('state=cloneState(saved.at(-1));');assert.equal(a.value('selectedNutritionWeek().days.filter(d=>d.breakfast&&d.lunch&&d.dinner).length'),7);assert.equal(a.value('selectedNutritionWeek().planning.presetId'),'simple');assert.deepEqual(a.value('state.periods'),a.value('weeklyBefore.periods'));assert.deepEqual(a.value('selectedNutritionWeek().pantry'),a.value('weeklyBefore.life.nutrition.weeks[nutritionSelectedWeek].pantry'));assert.deepEqual(a.value('nutritionData().profile'),a.value('weeklyBefore.life.nutrition.profile'));
-});
-test('a failed preset save restores the complete previous menu and all other data',async()=>{
- const a=app();a.run(`const data=nutritionData(),week=selectedNutritionWeek();data.profile.targets.kcal=2000;week.days[0].breakfast={recipeId:data.recipes.find(r=>r.meal==='breakfast').id,servings:1};globalThis.presetBeforeFail=cloneState(state);nutritionPresetPreview={...nutritionBuildWeekPreset(data,nutritionSelectedWeek,'favorites'),weekKey:nutritionSelectedWeek,stamp:nutritionPresetStamp(data,week)};saveState=async()=>{throw new Error('disk full');};`);assert.equal(await a.run("nutritionUseWeekPreset('favorites')"),false);assert.deepEqual(a.value('state'),a.value('presetBeforeFail'));
-});
-test('a chosen menu remains selected after a calendar week boundary and a reload',async()=>{
- const a=app([2026,11,12,12]);a.run(`const data=nutritionData(),week=selectedNutritionWeek();data.profile.targets.kcal=2000;globalThis.menuKey=nutritionSelectedWeek;nutritionPresetPreview={...nutritionBuildWeekPreset(data,nutritionSelectedWeek,'favorites'),weekKey:nutritionSelectedWeek,stamp:nutritionPresetStamp(data,week)};`);assert.equal(await a.run("nutritionUseWeekPreset('favorites')"),true);a.setNow([2026,11,21,12]);a.run('state=cloneState(saved.at(-1));nutritionSelectedWeek=nutritionWeekKey();nutritionMenuDataRef=null;nutritionPresetPreview=null;nutritionData();');assert.equal(a.value('nutritionSelectedWeek'),a.value('menuKey'));assert.equal(a.value('nutritionEntries(selectedNutritionWeek()).length'),21);assert.equal(a.value('nutritionData().activeMenuKey'),a.value('menuKey'));
-});
-test('changing saved targets after preview refreshes it without silently applying a different menu',async()=>{
- const a=app();a.run(`const data=nutritionData(),week=selectedNutritionWeek();data.profile.targets.kcal=2000;nutritionPresetPreview={...nutritionBuildWeekPreset(data,nutritionSelectedWeek,'simple'),weekKey:nutritionSelectedWeek,stamp:nutritionPresetStamp(data,week)};data.profile.targets.kcal=1800;globalThis.staleBefore=cloneState(state);nutritionOpenWeekPreset=id=>{globalThis.refreshedPreset=id;};`);assert.equal(await a.run("nutritionUseWeekPreset('simple')"),false);assert.equal(a.value('refreshedPreset'),'simple');assert.deepEqual(a.value('state'),a.value('staleBefore'));
-});
-
-test('bookmark toggle persists a saved recipe without changing the chosen meals',async()=>{
- const a=app();a.run(`const bd=nutritionData(),br=bd.recipes[0],bw=selectedNutritionWeek();bw.days[0].breakfast={recipeId:br.id,servings:1};globalThis.menuBeforeBookmark=cloneState(bw.days);nutritionFeedbackToggle(bd,br,'liked');`);
- await a.run('commit()');a.run('state=cloneState(saved.at(-1));');
- assert.equal(a.value('nutritionData().recipePreferences[br.id]'),'liked');
- assert.deepEqual(a.value('selectedNutritionWeek().days'),a.value('menuBeforeBookmark'));
- a.run(`nutritionFeedbackToggle(nutritionData(),nutritionData().recipes.find(r=>r.id===br.id),'liked');`);
- assert.equal(a.run('nutritionData().recipePreferences[br.id]'),undefined);
-});
-test('compact meal keeps full name accessible while detail view includes scaled quantities and preparation',()=>{
- const a=app();a.run(`globalThis.detailData=nutritionData();globalThis.detailRecipe=detailData.recipes.find(r=>r.ingredients.length>0);`);
- const compact=a.run(`nutritionMealRow(detailData,{recipeId:detailRecipe.id,servings:2},0,'breakfast')`);
- assert.match(compact,/title="/);assert.doesNotMatch(compact,/nutrition-card-description|nutrition-card-macros/);
- const detail=a.run('nutritionRecipeDetailsHtml(detailData,detailRecipe,2)');
- assert.ok(detail.includes(a.value('detailRecipe.instructions')));assert.match(detail,/2 порц/);assert.match(detail,/<li>/);assert.match(detail,/ккал/);
-});
-
-test('recipe feedback renders bookmark state before and after saving a bookmark',()=>{
- const a=app();a.run('globalThis.feedbackRecipe=nutritionData().recipes[0];');
- assert.match(a.run('nutritionFeedbackButtons(feedbackRecipe)'),/В закладки/);
- a.run("nutritionFeedbackToggle(nutritionData(),feedbackRecipe,'liked');");
- assert.match(a.run('nutritionFeedbackButtons(feedbackRecipe)'),/data-nutrition-feedback="liked"[^>]+aria-pressed="true"/);
-});
 test('focus refresh in the same period does not replace the controls being clicked',async()=>{
  const a=app();a.run(`observedCurrentPeriodKey=currentPeriod().key;globalThis.focusRenders=0;renderAll=()=>focusRenders++;syncAllAutoClosedWeeks=()=>false;maybeAskCarryover=async()=>{};`);
  await a.run('refreshCurrentPeriod()');assert.equal(a.value('focusRenders'),0);
@@ -1387,32 +1281,10 @@ test('garden companion treats fully allocated money as healthy and flags only a 
  assert.match(a.value('gardenCompanionState(0,false).tag'),/осваивается/);
 });
 
-test('home menu preview keeps current meals, falls forward to a planned week, and never creates weeks',()=>{
- const a=app([2026,11,5,12]);
- a.run(`globalThis.previewData=createNutrition();previewData.recipes=[{id:'pancake'},{id:'pasta'}];previewData.weeks['2026-12-07']=createNutritionWeek();previewData.weeks['2026-12-07'].days[0].breakfast={recipeId:'pancake',servings:1};globalThis.previewBefore=cloneState(previewData);`);
- assert.equal(a.value("gardenNutritionPreview(previewData,'2026-12-05').key"),'2026-12-07');
- assert.equal(a.value("gardenNutritionPreview(previewData,'2026-12-05').count"),1);
- assert.deepEqual(a.value('previewData'),a.value('previewBefore'));
- a.run(`previewData.weeks['2026-11-30']=createNutritionWeek();previewData.weeks['2026-11-30'].days[5].lunch={recipeId:'pasta',servings:1};`);
- assert.equal(a.value("gardenNutritionPreview(previewData,'2026-12-05').key"),'2026-11-30');
- assert.equal(a.value("gardenNutritionPreview(previewData,'2026-12-05').recipes[0].id"),'pasta');
- assert.equal(a.value("gardenNutritionPreview(createNutrition(),'2026-12-05').count"),0);
-});
-
-test('garden navigation keeps settings return context and opens existing nutrition even if its old wheel was hidden',()=>{
- const a=app();a.run(`globalThis.visited=[];setScreen=id=>{activeScreen=id;visited.push(id);};activeScreen='dashboard';openOverlay('settings');closeOverlay();`);
- assert.deepEqual(a.value('visited'),['settings','dashboard']);
- a.run(`state.settings.hiddenAppSections=['nutrition'];openGardenSection('nutrition');`);
- assert.equal(a.value('lifeSection'),'nutrition');assert.equal(a.value('activeScreen'),'life');
- a.run(`openOverlay('settings');closeOverlay();`);assert.equal(a.value('activeScreen'),'life');assert.equal(a.value('lifeSection'),'nutrition');
- assert.equal(a.value('gardenMainSection()'),'nutrition');
- a.run(`openGardenSection('dashboard');`);assert.equal(a.value('activeScreen'),'dashboard');
-});
-
 test('light diary dashboard uses actual money, keeps other records intact and assigns no daily tasks',()=>{
- const a=app([2026,11,5,12]);a.run(`nutritionData();lifeData();reconcileSpendable(currentPeriod(),700);globalThis.gardenRecipe=nutritionData().recipes[0];nutritionData().weeks['2026-12-07']=createNutritionWeek();nutritionData().weeks['2026-12-07'].days[0].breakfast={recipeId:gardenRecipe.id,servings:1};nutritionData().profile.targets.kcal=1600;lifeData().activities.push({id:'walk',date:'2026-12-05',kind:'steps',title:'Шаги'});globalThis.gardenBefore=cloneState(state);globalThis.nodes=new Map();document={body:{classList:{add(){}}},querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{dataset:{},innerHTML:'',hidden:false});return nodes.get(selector);}};activeScreen='dashboard';renderGardenShell();`);
- const html=a.value("nodes.get('#gardenHome').innerHTML");assert.doesNotMatch(html,/data-garden-pig|fg-hero|data-personal|Меню пока не заполнено|Разобрать планы|Отметить активность/);assert.match(html,/700 BYN/);assert.match(html,/Потрачено за период/);assert.match(html,/Осталось в планах/);assert.match(html,/В копилке/);assert.match(html,/data-expense-picker/);assert.match(html,/data-diary-income/);assert.doesNotMatch(html,/1.?240/);
- assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,5);
+ const a=app([2026,11,5,12]);a.run(`lifeData().nutrition=createNutrition();lifeData().nutrition.profile.budget=123;reconcileSpendable(currentPeriod(),700);lifeData().activities.push({id:'walk',date:'2026-12-05',kind:'steps',title:'Шаги'});globalThis.gardenBefore=cloneState(state);globalThis.nodes=new Map();document={body:{classList:{add(){}}},querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{dataset:{},innerHTML:'',hidden:false});return nodes.get(selector);}};activeScreen='dashboard';renderGardenShell();`);
+ const html=a.value("nodes.get('#gardenHome').innerHTML");assert.doesNotMatch(html,/data-garden-pig|fg-hero|data-personal|Питание|Меню и покупки|data-garden-open="nutrition"|Разобрать планы|Отметить активность/);assert.match(html,/700 BYN/);assert.match(html,/Потрачено за период/);assert.match(html,/Осталось в планах/);assert.match(html,/В копилке/);assert.match(html,/data-expense-picker/);assert.match(html,/data-diary-income/);assert.doesNotMatch(html,/1.?240/);
+ assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,4);
  assert.match(a.value("nodes.get('#primaryNav').innerHTML"),/data-garden-open="personal".*Моё/);
  assert.deepEqual(a.value('state'),a.value('gardenBefore'));
 });
@@ -1435,48 +1307,6 @@ test('personal collections and old calendar records roundtrip in the full backup
 function repeatWeekFixture(a){
  a.run(`nutritionSelectedWeek='2026-12-07';globalThis.copyData=nutritionData();globalThis.copyProduct=copyData.products[0].id;globalThis.copyRecipe=copyData.recipes[0].id;copyData.weeks['2026-11-30']=createNutritionWeek();copyData.weeks['2026-11-30'].days[0].breakfast={recipeId:copyRecipe,servings:2};copyData.weeks['2026-12-07']=createNutritionWeek();copyData.weeks['2026-12-07'].pantry[copyProduct]=500;copyData.weeks['2026-12-07'].bought=[copyProduct];copyData.weeks['2026-12-07'].prepared=[copyRecipe];copyData.weeks['2026-12-07'].preparedBases=['mushrooms'];copyData.weeks['2026-12-07'].planning={mode:'wishes',wishes:'сыр',startDay:0,days:7,activeMinutes:25,avoidedProducts:[]};copyData.receiptImports=[{fingerprints:['a'.repeat(64)],weekKey:'2026-12-07',date:'2026-12-07',count:1}];globalThis.copyBefore=cloneState(state);globalThis.prompts=[];confirm=text=>{prompts.push(text);return true;};`);
 }
-
-test('repeat week button copies only meals and preserves destination stock, marks, planning, receipts and finances',async()=>{
- const a=app();repeatWeekFixture(a);
- a.run(`globalThis.handlers={};document={addEventListener:(type,fn)=>handlers[type]=fn};bindNutrition();globalThis.copyTarget={dataset:{},hasAttribute:name=>name==='data-nutrition-copy'};`);
- await a.run('handlers.click({target:{closest:()=>copyTarget}})');
- assert.deepEqual(a.value("copyData.weeks['2026-12-07'].days"),a.value("copyData.weeks['2026-11-30'].days"));
- for(const field of ['pantry','bought','prepared','preparedBases','planning'])assert.deepEqual(a.value(`copyData.weeks['2026-12-07'].${field}`),a.value(`copyBefore.life.nutrition.weeks['2026-12-07'].${field}`));
- assert.deepEqual(a.value("copyData.weeks['2026-11-30']"),a.value("copyBefore.life.nutrition.weeks['2026-11-30']"));
- assert.equal(a.run("copyData.weeks['2026-12-07'].days===copyData.weeks['2026-11-30'].days"),false);
- assert.equal(a.run("copyData.weeks['2026-12-07'].days[0].breakfast===copyData.weeks['2026-11-30'].days[0].breakfast"),false);
- assert.deepEqual(a.value('copyData.receiptImports'),a.value('copyBefore.life.nutrition.receiptImports'));
- for(const field of ['periods','account','savings'])assert.deepEqual(a.value(`state.${field}`),a.value(`copyBefore.${field}`));
- assert.equal(a.value('prompts.length'),1);assert.match(a.value('prompts[0]'),/сохранятся/);
- assert.equal(a.value('saved.length'),1);assert.deepEqual(a.value("saved[0].life.nutrition.weeks['2026-12-07'].pantry"),a.value("copyBefore.life.nutrition.weeks['2026-12-07'].pantry"));
-});
-
-test('repeat week always asks even with an empty destination menu, and cancellation changes nothing',async()=>{
- const a=app();repeatWeekFixture(a);a.run(`confirm=text=>{prompts.push(text);return false;};`);
- assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);
- assert.equal(a.value('prompts.length'),1);assert.deepEqual(a.value('state'),a.value('copyBefore'));assert.equal(a.value('saved.length'),0);
- a.run(`delete copyData.weeks['2026-12-07'];globalThis.copyBefore=cloneState(state);`);
- assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);assert.deepEqual(a.value('state'),a.value('copyBefore'));
-});
-
-test('an absent or empty previous menu cannot erase the destination week',async()=>{
- const a=app();repeatWeekFixture(a);a.run(`copyData.weeks['2026-12-07'].days[1].lunch={recipeId:copyRecipe,servings:1};copyData.weeks['2026-11-30']=createNutritionWeek();globalThis.copyBefore=cloneState(state);`);
- assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);assert.deepEqual(a.value('state'),a.value('copyBefore'));
- a.run(`delete copyData.weeks['2026-11-30'];globalThis.copyBefore=cloneState(state);`);
- assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);assert.deepEqual(a.value('state'),a.value('copyBefore'));assert.equal(a.value('saved.length'),0);assert.equal(a.value('prompts.length'),0);
-});
-
-test('repeat week rolls back all changes when saving fails, including a newly created destination',async()=>{
- const a=app();repeatWeekFixture(a);a.run(`saveState=async()=>{throw new Error('disk full');};`);
- assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);assert.deepEqual(a.value('state'),a.value('copyBefore'));assert.equal(a.value('nutritionCopyingWeek'),false);
- a.run(`delete copyData.weeks['2026-12-07'];globalThis.copyBefore=cloneState(state);`);
- assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);assert.deepEqual(a.value('state'),a.value('copyBefore'));
-});
-
-test('repeat week ignores a second click while the first save is pending',async()=>{
- const a=app();repeatWeekFixture(a);a.run(`saveState=async value=>{await new Promise(resolve=>setTimeout(resolve,10));saved.push(cloneState(value));};globalThis.copyPending=nutritionRepeatPreviousWeek();`);
- assert.equal(await a.run('nutritionRepeatPreviousWeek()'),false);await a.run('copyPending');assert.equal(a.value('saved.length'),1);assert.equal(a.value('prompts.length'),1);assert.equal(a.value('nutritionCopyingWeek'),false);
-});
 
 test('Ежедневник opens via the primary navigation, not a financial period',()=>{
  const a=app([2026,11,2,12]);
@@ -1552,11 +1382,6 @@ test('year and savings planning render twelve compact rows with no pressure labe
  const savings=a.value("nodes.get('#savingsPlanning').innerHTML");assert.equal((savings.match(/data-edit-savings-plan=/g)||[]).length,12);assert.doesNotMatch(year+savings,/не успела|не доделала|ещё нужно|просрочено/i);
 });
 
-test('clean nutrition catalogue never assigns a calorie goal or personal food exclusions',()=>{
- const a=app();a.run('const data=nutritionData(),week=selectedNutritionWeek();globalThis.cleanNutrition=cloneState(data.profile);');
- const html=a.run('nutritionPlanningPanel(nutritionData(),selectedNutritionWeek())');assert.equal((html.match(/data-week-preset="/g)||[]).length,6);assert.deepEqual(a.value('nutritionData().profile'),a.value('cleanNutrition'));
- assert.equal(a.value('nutritionData().profile.targets.kcal'),null);assert.equal(a.value('nutritionData().profile.preferences'),'');assert.equal(a.value('nutritionData().profile.allergies'),'');
-});
 test('budget editor and monthly savings plan edit the same allowance without creating a real transfer',async()=>{
  const a=app();a.run("setSavingsMonthPlan(state,currentPeriod().key,{amount:80,currency:'usd',budgetByn:280});openPeriodEditor();");assert.equal(a.value("modal.fields.find(f=>f.name==='savingsUsd').value"),80);assert.equal(a.value("modal.fields.find(f=>f.name==='savingsByn').value"),280);
  await a.run("modal.submit({salary:0,extra:0,cash:0,housingPlan:0,housingSpent:0,reservePlan:0,savingsUsd:90,savingsByn:315,utilities:0,utilitiesPaid:false,note:''});");
@@ -1572,4 +1397,18 @@ test('invalid USD allowance in the budget editor leaves all financial state unto
 test('savings planning starts on the selected budget year when planning future months',()=>{
  const a=app();a.run(`selectedPeriodKey='2027-01';globalThis.planningNode={innerHTML:''};document={querySelector:()=>planningNode};renderSavingsPlanning();`);
  assert.match(a.value('planningNode.innerHTML'),/План накоплений: Январь 2027/);assert.doesNotMatch(a.value('planningNode.innerHTML'),/План накоплений: Январь 2026/);
+});
+
+test('removed nutrition cannot be entered but legacy backups and the financial food category still work',()=>{
+ const a=app();
+ a.run(`globalThis.visited=[];setScreen=id=>{activeScreen=id;visited.push(id);};activeScreen='dashboard';openOverlay('settings');closeOverlay();`);
+ assert.deepEqual(a.value('visited'),['settings','dashboard']);
+ a.run(`state.settings.appSectionOrder=['portfolio','home','nutrition','activity'];state.life={nutrition:createNutrition()};state.life.nutrition.profile.budget=123;globalThis.beforeMenu=cloneState(state.life.nutrition);const p=currentPeriod();p.categoryBudgets.food={plan:320,spent:0};globalThis.beforeFood=cloneState(p.categoryBudgets.food);normalizeState();openGardenSection('nutrition');switchLife('nutrition');`);
+ assert.equal(a.value('activeScreen'),'dashboard');
+ assert.deepEqual(a.value('GARDEN_SECTIONS.map(s=>s.id)'),['dashboard','finance','activity','personal']);
+ assert.equal(a.value("sectionCatalog().some(s=>s.id==='nutrition')"),false);
+ assert.equal(a.value("typeof renderNutrition"),'undefined');
+ assert.deepEqual(a.value('migrateBackupState(cloneState(state)).life.nutrition'),a.value('beforeMenu'));
+ assert.deepEqual(a.value('currentPeriod().categoryBudgets.food'),a.value('beforeFood'));
+ assert.equal(a.value('validLifeData(state.life)'),true);
 });

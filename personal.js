@@ -61,7 +61,60 @@ export function createPersonalController(api){
     catch(error){api.restore(before);api.render();return false;}
     finally{busy=false;}
   }
-  const lineBingo=rows=>[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]].some(line=>line.every(i=>rows[i].done));
+  const ideas=[
+    ['🎧','Собрать плейлист'],['🌷','Купить себе цветы'],['🍓','Сделать десерт'],
+    ['🎞️','Кино в одиночку'],['🫧','Вечер без планов'],['📸','Фотопрогулка'],
+    ['🧋','Новое кафе'],['🎨','Рисовать под музыку'],['🪩','Танцы на кухне'],
+    ['🍒','Пикник в парке'],['🎤','Караоке дома'],['💌','Отправить открытку'],
+    ['📚','Зайти в книжный'],['🎀','Попробовать новый образ'],['🌇','Встретить закат'],
+    ['🧁','Испечь кексы'],['🪴','Завести растение'],['🧩','Собрать пазл']
+  ];
+  const prompts=[['🦋','Попробовала новое'],['🌱','Начала с малого'],['🫧','Выбрала отдых'],['💬','Попросила помощи'],['🪩','Сделала по-своему'],['💐','Позаботилась о себе']];
+  let ideaPage=0;
+  const lines=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  function renderPlans(){
+    const items=allPlans(),active=items.filter(x=>!x.done),archive=items.filter(x=>x.done);
+    const row=item=>`<button type="button" class="diary-plan-row" data-personal-plan="${esc(item.id)}"><span aria-hidden="true">${item.done?'🌷':'🎀'}</span><span><b>${esc(item.title)}</b></span>${icon('chevronRight',15)}</button>`;
+    return `<div class="diary-plans-heading"><h2>Мои планы</h2>${active.length?`<button type="button" class="mini-icon" data-personal-new-plan aria-label="Добавить мой план">${icon('plus',20)}</button>`:''}</div>
+      ${active.map(row).join('')||'<button type="button" class="dp-first" data-personal-new-plan>＋ Новый план</button>'}
+      <button type="button" class="diary-plan-row diary-calendar-link" data-personal-calendar><span aria-hidden="true">📖</span><span><b>Ежедневник</b><small>Календарь и записи</small></span>${icon('chevronRight',15)}</button>
+      ${archive.length?`<details class="dp-basket"><summary><span aria-hidden="true">🧺</span>Готовые планы <small>${archive.length}</small>${icon('chevronRight',16)}</summary>${archive.map(row).join('')}</details>`:''}`;
+  }
+  function renderBingo(p){
+    const hits=new Set(lines.filter(line=>line.every(i=>p.wishes[i].done)).flat());
+    const empty=p.wishes.some(w=>!w.title);
+    const cells=p.wishes.map((w,i)=>{
+      const suggestion=ideas[i+9*ideaPage];
+      const [emoji,title]=w.title?[w.emoji,w.title]:suggestion||['＋','Своё желание'];
+      const action=w.title?'data-personal-wish="'+esc(w.id)+'"':'data-personal-idea="'+i+'"';
+      return `<button type="button" class="diary-wish ${w.done?'done':''} ${w.title?'':'empty'} ${hits.has(i)?'dp-hit':''}" ${action} aria-label="${esc((w.title?'':'Идея · ')+title+(w.done?' · Сбылось':''))}">
+        <span aria-hidden="true">${esc(emoji)}</span><span>${esc(title)}</span>${!w.title&&suggestion?'<i aria-hidden="true">+</i>':''}</button>`;
+    }).join('');
+    return `<div class="dp-intro"><div><h2>${hits.size?'Есть бинго!':'Бинго желаний'}</h2><p>Три сбывшихся желания в линию — бинго! По диагонали тоже считается.</p></div><img src="./assets/months/12.png" alt=""></div>
+      <div class="dp-tools">${empty?`<span>${ideaPage===2?'Свои желания':'Пунктир — идеи'}</span><button type="button" data-personal-shuffle>${ideaPage===2?'Показать идеи':'Другие идеи'}</button>`:'<span>В желании есть кнопка «Сбылось»</span>'}</div>
+      <div class="diary-bingo">${cells}</div>
+      ${empty?`<div class="dp-tools"><button type="button" data-personal-custom>＋ Своё желание</button>${ideaPage!==2?'<button type="button" data-personal-hide-ideas>Скрыть идеи</button>':''}</div>`:''}
+      <p class="dp-hint">${empty?'В клетке можно выбрать идею или вписать своё. ':''}Отметка «Сбылось» добавляет победу.</p>`;
+  }
+  function renderWins(p){
+    return `<div class="dp-intro"><div><h2>Мои победы</h2><p>Завершённые шаги и сбывшиеся желания попадают сюда сами. Можно записать и свою маленькую радость.</p></div><img src="./assets/months/5.png" alt=""></div>
+      <button class="dp-add" type="button" data-personal-new-win>${icon('plus',18)} Записать победу</button>
+      <div class="dp-tools"><span>Идеи для записи</span></div>
+      <div class="dp-prompts">${prompts.map(([emoji,title],i)=>`<button type="button" data-personal-prompt="${i}"><span aria-hidden="true">${emoji}</span>${title}</button>`).join('')}</div>
+      ${p.wins.length?'<h3 class="dp-collection">Моя коллекция</h3>':''}
+      ${p.wins.map(w=>`<article class="diary-win-row"><span aria-hidden="true">${esc(w.emoji)}</span><div><b>${esc(w.title)}</b><small>${esc(w.date)}</small></div></article>`).join('')}`;
+  }
+  function reopenPlan(p,plan){
+    const wish=p.wishes.find(w=>w.planId===plan.id);
+    if(wish)wish.done=false;
+    plan.done=false;
+    p.wins=p.wins.filter(w=>w.id!=='plan:'+plan.id);
+    for(const step of plan.steps||[]){
+      if(plan.previousStepDone)step.done=!!plan.previousStepDone[step.id];
+      if(!step.done)p.wins=p.wins.filter(w=>w.id!=='step:'+plan.id+':'+step.id);
+    }
+    delete plan.previousStepDone;
+  }
   function planEditor(plan=null,wishId=''){
     modal(plan?'Мой план':'Новый план',[{name:'title',label:'Что мне интересно',required:true,value:plan?.title||read().wishes.find(w=>w.id===wishId)?.title||''},{name:'steps',label:'Маленькие шаги — каждый с новой строки',type:'textarea',value:(plan?.steps||[]).map(s=>s.title).join('\n'),help:'Шаги можно добавить позже.'}],async values=>{
       const title=values.title.trim();if(!title)return;
@@ -77,8 +130,8 @@ export function createPersonalController(api){
       }
     });
   }
-  function wishEditor(wish){
-    modal('Моя хотелка',[{name:'title',label:'Чего хочется',required:true,value:wish.title},{name:'emoji',label:'Значок',value:wish.emoji||'🎀'}],async values=>{
+  function wishEditor(wish,idea){
+    modal('Моя хотелка',[{name:'title',label:'Чего хочется',required:true,value:idea?.[1]||wish.title},{name:'emoji',label:'Значок',value:idea?.[0]||wish.emoji||'🎀'}],async values=>{
       const title=values.title.trim();if(!title)return;
       if(await change(p=>{const w=p.wishes.find(x=>x.id===wish.id);w.title=title;w.emoji=values.emoji.trim().slice(0,12)||'🎀';const plan=planById(w.planId);if(plan)plan.title=title;const win=p.wins.find(x=>x.id===(plan?`plan:${plan.id}`:`wish:${w.id}`));if(win)win.title=title;}))closeModal();
     });
@@ -88,11 +141,11 @@ export function createPersonalController(api){
     modal(wish.title,[],null);
     const box=document.querySelector('#modalBody');
     document.querySelector('#modalSubmit').hidden=true;
-    box.innerHTML=`<div class="diary-wish-actions"><button type="button" class="primary-button" data-personal-toggle-wish="${esc(wish.id)}">${wish.done?'Снять отметку':'Это сбылось ♡'}</button><button type="button" class="secondary-button" data-personal-wish-plan="${esc(wish.id)}">${wish.planId?'Открыть мой план':'Создать мой план'}</button><button type="button" class="text-button" data-personal-edit-wish="${esc(wish.id)}">Изменить хотелку</button></div>`;
+    box.innerHTML=`<div class="diary-wish-actions"><button type="button" class="primary-button" data-personal-toggle-wish="${esc(wish.id)}">${wish.done?'Снять отметку':'Сбылось'}</button><button type="button" class="secondary-button" data-personal-wish-plan="${esc(wish.id)}">${wish.planId?'Открыть мой план':'Создать мой план'}</button><button type="button" class="text-button" data-personal-edit-wish="${esc(wish.id)}">Изменить хотелку</button></div>`;
   }
-  function addWin(){modal('Моя победа',[{name:'title',label:'Что получилось',required:true},{name:'date',label:'Дата',type:'date',value:today(),required:true}],async values=>{
+  function addWin(idea){modal('Моя победа',[{name:'title',label:'Что получилось',value:idea?.[1]||'',required:true},{name:'emoji',label:'Значок',value:idea?.[0]||'✨'},{name:'date',label:'Дата',type:'date',value:today(),required:true}],async values=>{
     if(!values.title.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(values.date))return;
-    if(await change(p=>personalWin(p,uid(),values.title.trim(),values.date),'В победах ♡'))closeModal();
+    if(await change(p=>personalWin(p,uid(),values.title.trim(),values.date,values.emoji?.trim().slice(0,12)||'✨'),'В победах ♡'))closeModal();
   });}
   function smallerStep(plan,step){modal('Маленький шаг',[{name:'title',label:'Самый маленький вариант',required:true,value:step.title}],async values=>{
     const title=values.title.trim();if(!title)return;
@@ -108,18 +161,23 @@ export function createPersonalController(api){
     root.classList.add('diary-personal');
     const p=read(),plan=planById(detail);
     if(plan){
-      root.innerHTML=`<section class="diary-plan-detail"><div class="section-row"><button type="button" class="text-button" data-personal-back>‹ Мои планы</button><button type="button" class="mini-icon" data-personal-edit-plan="${esc(plan.id)}" aria-label="Изменить план">${icon('edit',18)}</button></div><h1>${esc(plan.title)}</h1><div class="diary-step-list">${(plan.steps||[]).map(s=>`<article class="diary-step"><button type="button" class="diary-step-toggle" data-personal-expand="${esc(s.id)}" aria-expanded="${expanded===s.id}"><span class="${s.done?'done':''}" aria-hidden="true">${s.done?'✓':'·'}</span><span>${esc(s.title)}</span>${icon(expanded===s.id?'arrowUp':'arrowDown',16)}</button>${expanded===s.id?`<div class="diary-step-body"><p>${esc(s.title)}</p>${s.done?'<p class="diary-step-saved">Готово ♡</p>':`<div class="diary-step-tools"><button type="button" data-personal-smaller="${esc(s.id)}">Сделать попроще</button><button type="button" data-personal-timer>${timer?'Убрать таймер':'Таймер на 5 минут'}</button></div>${timer?`<div class="diary-timer"><strong data-personal-clock>${clock()}</strong><button type="button" data-personal-pause aria-label="${timerRunning?'Пауза':'Продолжить'}">${icon(timerRunning?'minus':'plus',18)}</button></div>`:''}<button type="button" class="diary-step-done" data-personal-done="${esc(s.id)}">${icon('check',18)} Шаг готов</button>`}</div>`:''}</article>`).join('')}</div>${!plan.steps?.length?'<button type="button" class="secondary-button" data-personal-add-steps>Добавить маленький шаг</button>':''}${plan.done?'<p class="diary-step-saved">Уже получилось ♡</p>':'<button type="button" class="text-button" data-personal-plan-finished>Отметить план выполненным</button>'}</section>`;
+      root.innerHTML=`<section class="diary-plan-detail"><div class="section-row"><button type="button" class="text-button" data-personal-back>‹ Мои планы</button><button type="button" class="mini-icon" data-personal-edit-plan="${esc(plan.id)}" aria-label="Изменить план">${icon('edit',18)}</button></div><h1>${esc(plan.title)}</h1><div class="diary-step-list">${(plan.steps||[]).map(s=>`<article class="diary-step"><button type="button" class="diary-step-toggle" data-personal-expand="${esc(s.id)}" aria-expanded="${expanded===s.id}"><span class="${s.done?'done':''}" aria-hidden="true">${s.done?'✓':'·'}</span><span>${esc(s.title)}</span>${icon(expanded===s.id?'arrowUp':'arrowDown',16)}</button>${expanded===s.id?`<div class="diary-step-body"><p>${esc(s.title)}</p>${s.done?'<p class="diary-step-saved">Готово ♡</p>':`<div class="diary-step-tools"><button type="button" data-personal-smaller="${esc(s.id)}">Сделать попроще</button><button type="button" data-personal-timer>${timer?'Убрать таймер':'Таймер на 5 минут'}</button></div>${timer?`<div class="diary-timer"><strong data-personal-clock>${clock()}</strong><button type="button" data-personal-pause aria-label="${timerRunning?'Пауза':'Продолжить'}">${icon(timerRunning?'minus':'plus',18)}</button></div>`:''}<button type="button" class="diary-step-done" data-personal-done="${esc(s.id)}">${icon('check',18)} Шаг готов</button>`}</div>`:''}</article>`).join('')}</div>${!plan.steps?.length?'<button type="button" class="secondary-button" data-personal-add-steps>Добавить маленький шаг</button>':''}${plan.done?'<button type="button" class="dp-first" data-personal-reopen>Вернуть в планы</button>':'<button type="button" class="text-button" data-personal-plan-finished>Отметить план выполненным</button>'}</section>`;
       return;
     }
     const tabs=[['plans','Планы'],['bingo','Бинго'],['wins','Победы']];
-    let body='';
-    if(tab==='plans')body=`<div class="diary-plans-heading"><h2>Мои планы</h2><button type="button" class="mini-icon" data-personal-new-plan aria-label="Добавить мой план">${icon('plus',20)}</button></div>${allPlans().map(item=>`<button type="button" class="diary-plan-row" data-personal-plan="${esc(item.id)}"><span aria-hidden="true">🎀</span><span><b>${esc(item.title)}</b>${item.done?'<small>Уже получилось</small>':''}</span>${icon('chevronRight',15)}</button>`).join('')||'<p class="diary-empty">Здесь будут мои планы.</p>'}<button type="button" class="diary-plan-row diary-calendar-link" data-personal-calendar><span aria-hidden="true">📖</span><span><b>Ежедневник</b><small>Календарь и записи</small></span>${icon('chevronRight',15)}</button>`;
-    if(tab==='bingo')body=`<div class="diary-plans-heading"><h2>Моё бинго</h2><span aria-hidden="true">🎀</span></div><div class="diary-bingo">${p.wishes.map(w=>`<button type="button" class="diary-wish ${w.done?'done':''} ${!w.title?'empty':''}" data-personal-wish="${esc(w.id)}" aria-label="${esc(w.title||'Добавить свою хотелку')}${w.done?' — сбылось':''}"><span aria-hidden="true">${w.title?esc(w.emoji):'+'}</span><span>${esc(w.title||'Своя хотелка')}</span></button>`).join('')}</div>${lineBingo(p.wishes)?'<p class="diary-bingo-celebration">🎀 Есть бинго!</p>':''}`;
-    if(tab==='wins')body=`<div class="diary-plans-heading"><h2>Мои победы</h2><button type="button" class="mini-icon" data-personal-new-win aria-label="Записать победу">${icon('plus',20)}</button></div>${p.wins.map(w=>`<article class="diary-win-row"><span aria-hidden="true">${esc(w.emoji)}</span><div><b>${esc(w.title)}</b><small>${esc(w.date)}</small></div></article>`).join('')||'<p class="diary-empty">Моя коллекция маленьких побед.</p>'}`;
-    root.innerHTML=`<header class="diary-personal-heading"><h1>Моё</h1></header><div class="diary-personal-layout"><nav class="diary-tabs" aria-label="Мои коллекции">${tabs.map(([id,label])=>`<button type="button" data-personal-tab="${id}" ${tab===id?'aria-current="page"':''}>${label}</button>`).join('')}</nav><div class="diary-personal-content">${body}</div></div>`;
+    const body=tab==='plans'?renderPlans():tab==='bingo'?renderBingo(p):renderWins(p);
+    root.innerHTML=`<header class="diary-personal-heading"><h1>Моё</h1><button type="button" class="dp-directory" data-board="sections">Все разделы</button></header><div class="diary-personal-layout"><nav class="diary-tabs" aria-label="Мои коллекции">${tabs.map(([id,label])=>`<button type="button" data-personal-tab="${id}" ${tab===id?'aria-current="page"':''}>${label}</button>`).join('')}</nav><div class="diary-personal-content">${body}</div></div>`;
   }
   function bind(){document.addEventListener('click',async event=>{
     const button=event.target.closest('button');if(!button||!api.active())return;
+    if(button.hasAttribute('data-personal-shuffle')){ideaPage=ideaPage===0?1:0;api.render();return;}
+    if(button.hasAttribute('data-personal-hide-ideas')){ideaPage=2;api.render();return;}
+    if(button.hasAttribute('data-personal-custom')){const w=read().wishes.find(x=>!x.title);if(w)wishEditor(w);return;}
+    if(button.dataset.personalIdea!=null){
+      const index=Number(button.dataset.personalIdea),wish=read().wishes[index];
+      if(wish&&!wish.title)wishEditor(wish,ideas[index+9*ideaPage]);return;
+    }
+    if(button.dataset.personalPrompt!=null){addWin(prompts[Number(button.dataset.personalPrompt)]);return;}
     if(button.hasAttribute('data-personal-new-plan')){planEditor();return;}
     if(button.hasAttribute('data-personal-new-win')){addWin();return;}
     if(button.hasAttribute('data-personal-calendar')){leave();api.calendar();return;}
@@ -128,6 +186,9 @@ export function createPersonalController(api){
     if(button.dataset.personalPlan){leave();detail=button.dataset.personalPlan;expanded='';api.render();return;}
     if(button.dataset.personalExpand){leave();expanded=expanded===button.dataset.personalExpand?'':button.dataset.personalExpand;api.render();return;}
     const plan=planById(detail);
+    if(button.hasAttribute('data-personal-reopen')&&plan?.done){
+      if(await change(p=>reopenPlan(p,plan))){leave();detail='';tab='plans';api.render();}return;
+    }
     if(button.dataset.personalEditPlan){planEditor(planById(button.dataset.personalEditPlan));return;}
     if(button.hasAttribute('data-personal-add-steps')){planEditor(plan);return;}
     if(button.dataset.personalSmaller&&plan){const step=plan.steps.find(s=>s.id===button.dataset.personalSmaller);if(step)smallerStep(plan,step);return;}

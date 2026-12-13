@@ -274,6 +274,23 @@ export function savingsBalanceUsd(state){return roundMoney(state.savings.reduce(
 const savingAmountByn=(state,t)=>savingBynAmount(t);
 export function savingsBalanceByn(state){return roundMoney(state.savings.reduce((s,t)=>s+savingSign(t)*savingAmountByn(state,t),0))}
 export function petBalanceByn(state){return Number.isFinite(Number(state.pet?.balanceByn))?roundMoney(state.pet.balanceByn):roundMoney(state.pet.transactions.reduce((s,t)=>s+(t.type==='topup'?1:-1)*Number(t.amountByn||0),0))}
+// Keep booked transactions exact. Round each outstanding instalment before adding it.
+export function wholePayment(value){
+  return Math.ceil(roundMoney(Number(String(value??0).replace(',','.'))));
+}
+export function paymentDue(item){
+  const planned=Number(item.planned||0),paid=Number(item.paid||0);
+  // Subtract the actual payment first, so rounding cannot understate the amount due.
+  return wholePayment(Math.max(0,planned-paid));
+}
+export function periodPaymentDue(state,period){
+  const allocation=period.envelopeAllocations?.payment;
+  if(allocation!=null)return paymentDue({planned:allocation,paid:periodPaymentsPaid(state,period.key)});
+  return state.payments.filter(p=>p.periodKey===period.key).reduce((sum,p)=>sum+paymentDue(p),0);
+}
+export function periodPaymentPlan(state,key){
+  return state.payments.filter(p=>p.periodKey===key).reduce((sum,p)=>sum+wholePayment(p.planned),0);
+}
 export function paymentsPaidTotal(state){return roundMoney(state.payments.reduce((s,p)=>s+Number(p.paid||0),0))}
 export function periodPaymentsPaid(state,key){return roundMoney(state.payments.filter(payment=>payment.periodKey===key).reduce((sum,payment)=>sum+Number(payment.paid||0),0))}
 export function debtRemaining(state){const initial=Number(state.settings.debtInitial)||state.payments.reduce((sum,p)=>sum+Number(p.planned||0),0);return Math.max(0,roundMoney(initial-paymentsPaidTotal(state)))}
@@ -385,7 +402,7 @@ export function financialForecast(state,throughKey,fromKey=throughKey){
     const reserve=roundMoney(period.reserveTargetByn!=null?Number(period.reserveTargetByn):legacyPlan>0?legacyPlan:Math.max(previous?.reserve||0,legacyReserveHeld(state,period)));
     const free=roundMoney(closing-reserve);
     const expenses=roundMoney(periodSpentTotal(state,period)-periodSavingsDepositedByn(state,key)+remaining-savings.remainingByn);
-    const debtPayment=roundMoney(state.payments.filter(p=>p.periodKey===key).reduce((sum,p)=>sum+Math.max(Number(p.paid||0),Number(p.planned||0)),0));
+    const debtPayment=roundMoney(state.payments.filter(p=>p.periodKey===key).reduce((sum,p)=>sum+Number(p.paid||0)+paymentDue(p),0));
     const adjustments=roundMoney(closing-carry-periodIncome(period)+expenses+savings.actualCost+savings.remainingByn);
     previous={key,carry,adjustments,carryStatus:confirmed?'confirmed':'forecast',income:periodIncome(period),expenses,reserve,free,closing,availableNow,remaining,savingsPlan:savings,deficit:Math.max(0,-free),debtPayment};
     rows.push(previous);
@@ -436,7 +453,7 @@ export function accountBalanceAfterSpending(state,period){
 export function remainingPlannedOutflows(state,period){
   const savingsRemaining=savingsMonthPlan(state,period.key).remainingByn;
   const sections=Array.isArray(period.mandatory.sections)?period.mandatory.sections:['payment','reserve'];
-  const remainingPayment=sections.includes('payment')?(period.envelopeAllocations?.payment!=null?Math.max(0,Number(period.envelopeAllocations.payment)-periodPaymentsPaid(state,period.key)):state.payments.filter(payment=>payment.periodKey===period.key).reduce((sum,payment)=>sum+Math.max(0,Number(payment.planned||0)-Number(payment.paid||0)),0)):0;
+  const remainingPayment=sections.includes('payment')?periodPaymentDue(state,period):0;
   const remainingMandatory=Math.max(0,Number(period.envelopeAllocations?.housing??period.mandatory.housingPlan??0)-Number(period.mandatory.housingSpent||0))+remainingPayment+savingsRemaining;
   const remainingCategories=state.categories.reduce((sum,c)=>{
     if(c.kind==='food') return sum+(period.foodAllocated==null?period.foodWeeks.reduce((s,w)=>s+(w.closed?0:Math.max(0,Number(w.plan||0)-Number(w.spent||0))),0):Math.max(0,Number(period.foodAllocated)-foodBudget(period).spent));

@@ -43,3 +43,34 @@ test('real personal controller saves and reloads a plan without touching existin
   const before=structuredClone(state);api.save=async()=>{throw new Error('disk full');};controller=createPersonalController(api);controller.bind();await press({'data-personal-new-plan':''});await form.submit({title:'Не сохранится',steps:'Один шаг'});assert.deepEqual(state,before);
  }finally{globalThis.document=oldDocument;}
 });
+
+test('archive preserves completed plans, reopening restores steps, suggestions are opt-in',async()=>{
+ const original=globalThis.document;
+ let click,form,controller;
+ const state={life:{personal:newPersonal()}},root={classList:{add(){}},innerHTML:''};
+ const plan={id:'p',title:'Test',done:false,steps:[{id:'a',title:'A',done:true},{id:'b',title:'B',done:false}]};
+ state.life.personal.plans.push(plan);
+ state.life.personal.wishes[0]={id:'wish-0',planId:'p',done:false,title:plan.title,emoji:'⭐'};
+ globalThis.document={addEventListener:(_,handler)=>{click=handler}};
+ const press=(dataset={},key='')=>click({target:{closest:()=>({dataset,hasAttribute:k=>k===key})}});
+ try{
+  controller=createPersonalController({state:()=>state,save:async()=>controller.render(),render:()=>controller.render(),container:()=>root,active:()=>true,esc:String,icon:()=>'',uid:()=> 'u',today:()=>day,modal:(_,fields,submit)=>{form={fields,submit}},closeModal(){},toast(){}});
+  controller.bind();
+  await press({personalPlan:'p'});await press({personalDone:'b'});await press({},'data-personal-back');
+  assert.match(root.innerHTML,/<details class="dp-basket">[\s\S]*data-personal-plan="p"/);
+  assert.equal((root.innerHTML.match(/data-personal-plan="p"/g)||[]).length,1);
+  assert.equal(state.life.personal.wishes[0].done,true);
+  await press({personalPlan:'p'});await press({},'data-personal-reopen');
+  assert.equal(plan.done,false);assert.deepEqual(plan.steps.map(s=>s.done),[true,false]);
+  assert.equal(state.life.personal.wishes[0].done,false);
+  assert.doesNotMatch(root.innerHTML,/dp-basket/);
+  const before=structuredClone(state);
+  await press({personalTab:'bingo'});await press({},'data-personal-shuffle');await press({personalIdea:'1'});
+  assert.ok(form.fields[0].value);assert.deepEqual(state,before);
+  await press({personalTab:'wins'});await press({personalPrompt:'0'});
+  assert.deepEqual(state,before);
+  await form.submit({title:'Example',date:day,emoji:'🌿'});
+  assert.equal(state.life.personal.wins.length,1);assert.equal(state.life.personal.wins[0].emoji,'🌿');
+  assert.equal(validPersonal(state.life.personal),true);
+ }finally{globalThis.document=original;}
+});

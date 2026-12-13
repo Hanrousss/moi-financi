@@ -1,15 +1,15 @@
-#monthCover[data-month="1"]{--cover:#d9ecff;--orb:#b6d6ff;--size:143px;--sculpture:url("./assets/months/1.png")}
-#monthCover[data-month="2"]{--cover:#ffcedf;--orb:#ffabcd;--size:144px;--sculpture:url("./assets/months/2.png")}
-#monthCover[data-month="3"]{--cover:#e3daff;--orb:#cec0fc;--size:148px;--sculpture:url("./assets/months/3.png")}
-#monthCover[data-month="4"]{--cover:#d3f5e1;--orb:#a5eccd;--size:145px;--sculpture:url("./assets/months/4.png")}
-#monthCover[data-month="5"]{--cover:#fbd6ef;--orb:#e9c2ff;--size:173px;--sculpture:url("./assets/months/5.png")}
-#monthCover[data-month="6"]{--cover:#ffe0cd;--orb:#ffc4bb;--size:142px;--sculpture:url("./assets/months/6.png")}
-#monthCover[data-month="7"]{--cover:#fff1be;--orb:#ffdc90;--size:144px;--sculpture:url("./assets/months/7.png")}
-#monthCover[data-month="8"]{--cover:#fad0ef;--orb:#ecade5;--size:205px;--sculpture:url("./assets/months/8.png")}
-#monthCover[data-month="9"]{--cover:#ffdcdf;--orb:#ffbfaf;--size:137px;--sculpture:url("./assets/months/9.png")}
-#monthCover[data-month="10"]{--cover:#ffe0b9;--orb:#ffbd93;--size:141px;--sculpture:url("./assets/months/10.png")}
-#monthCover[data-month="11"]{--cover:#e2dcff;--orb:#c8c0f7;--size:139px;--sculpture:url("./assets/months/11.png")}
-#monthCover[data-month="12"]{--cover:#ffdadf;--orb:#ffb8cb;--size:165px;--sculpture:url("./assets/months/12.png")}
+#monthCover[data-month="1"]{--cover:#264e82;--size:133px;--sculpture:url("./assets/months/1.png")}
+#monthCover[data-month="2"]{--cover:#852d5f;--size:134px;--sculpture:url("./assets/months/2.png")}
+#monthCover[data-month="3"]{--cover:#573c88;--size:140px;--sculpture:url("./assets/months/3.png")}
+#monthCover[data-month="4"]{--cover:#195a51;--size:138px;--sculpture:url("./assets/months/4.png")}
+#monthCover[data-month="5"]{--cover:#554589;--size:173px;--sculpture:url("./assets/months/5.png")}
+#monthCover[data-month="6"]{--cover:#8d364a;--size:136px;--sculpture:url("./assets/months/6.png")}
+#monthCover[data-month="7"]{--cover:#83501f;--size:134px;--sculpture:url("./assets/months/7.png")}
+#monthCover[data-month="8"]{--cover:#763877;--size:205px;--sculpture:url("./assets/months/8.png")}
+#monthCover[data-month="9"]{--cover:#863749;--size:137px;--sculpture:url("./assets/months/9.png")}
+#monthCover[data-month="10"]{--cover:#884327;--size:133px;--sculpture:url("./assets/months/10.png")}
+#monthCover[data-month="11"]{--cover:#42467c;--size:139px;--sculpture:url("./assets/months/11.png")}
+#monthCover[data-month="12"]{--cover:#782c52;--size:165px;--sculpture:url("./assets/months/12.png")}
 
 /* Seasonal month artwork on the shared dark palette. */
 html:has(body.garden-interface #home.active),body.garden-interface:has(#home.active),
@@ -27,17 +27,16 @@ body.garden-interface:has(#home.active) #app>.topbar{min-height:62px;padding:8px
 #app:has(#home.active) #settingsBtn{color:var(--plum-ink)}
 #monthCover{
   isolation:isolate;position:relative;overflow:hidden;border-radius:27px;height:132px;
-  padding:7px 13px;background:#382941;background:color-mix(in srgb,var(--cover) 14%,#201627);color:var(--plum-ink);font-family:var(--plum-font);
+  padding:7px 13px;background:var(--cover,#382941);color:var(--plum-ink);font-family:var(--plum-font);
 }
-#monthCover::before,#monthCover::after{content:"";position:absolute;pointer-events:none;z-index:-1}
-#monthCover::before{background:var(--orb);opacity:.2;width:187px;height:187px;top:-76px;right:-15px;border-radius:50%}
 #monthCover::after{
-  right:-2px;top:50%;width:var(--size);height:var(--size);transform:translateY(-50%);
+  content:"";position:absolute;pointer-events:none;z-index:-1;
+  right:5px;top:50%;width:var(--size);height:var(--size);transform:translateY(-50%);
   filter:drop-shadow(2px 6px 6px #471d591c);background:var(--sculpture) no-repeat center/contain;
 }
+#monthCover[data-month="2"]::after{right:6px}
 #monthCover[data-month="12"]::after{right:1px;top:47%}
 #monthCover[data-month="5"]::after{right:-8px;top:54%;width:162px;height:162px}
-#monthCover[data-month="8"]::before{top:-90px;right:-16px}
 #monthCover[data-month="8"]::after{right:-25px;top:-28px;transform:rotate(-15deg);filter:none}
 #monthCover[data-month="9"]::after{right:10px}
 #monthCover[data-month="11"]::after{right:5px}

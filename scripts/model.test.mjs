@@ -75,8 +75,9 @@ test('all scheduled payments and mandatory plans belong to the selected month', 
   period.mandatory.reserveAllocated = 0.01;
   state.payments.push({id:'one',periodKey:period.key,planned:100.10,paid:37.56},{id:'two',periodKey:period.key,planned:200.20,paid:200.21},{id:'elsewhere',periodKey:'2026-12',planned:9999,paid:8888});
   assert.equal(periodSpentTotal(state,period),438.02);
-  assert.equal(remainingPlannedOutflows(state,period),1062.79);
-  assert.equal(liveFreeBalance(state,period),1490.17);
+  // The outstanding 62.54 rounds to 63. Already booked expenses retain cents.
+  assert.equal(remainingPlannedOutflows(state,period),1063.25);
+  assert.equal(liveFreeBalance(state,period),1489.71);
   assert.equal(balance(state,'2026-09'),0);
 });
 

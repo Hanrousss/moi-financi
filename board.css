@@ -43,7 +43,6 @@ body.garden-interface #app #primaryNav button[aria-current]{background:#47324f;c
 .db-stats b{font-size:clamp(13px,4vw,16px);font-weight:550}
 .db-heading{margin-top:5px;margin-bottom:-4px}
 .db-heading button,.db-board .db-link{color:var(--diary-accent);font-size:13px}
-.db-board .db-sections{font-size:14px;color:var(--muted);justify-self:start;padding:0 5px}
 .db-calendar{background:var(--card);border-radius:20px;padding:4px 11px 15px}
 .db-calendar>button[data-garden-open]{width:100%;justify-content:space-between;padding:0 6px;min-height:47px}
 .db-calendar>button b,.db-weeknav b{font-size:17px;letter-spacing:-.4px}
@@ -132,3 +131,68 @@ body.garden-interface #app .diary-plan-row{border-radius:16px}
 body.garden-interface .finance-section-nav{scrollbar-width:none}
 body.garden-interface #app .finance-section-nav::-webkit-scrollbar{display:none}
 body.garden-interface .modal-backdrop{background:#100817aa}
+
+/* Widget views and their non-interactive previews. */
+.db-board .db-wallet.db-compact{min-height:54px}
+.db-wallet.db-compact img{width:62px;height:62px;margin:0}
+.db-wallet.db-compact strong{font-size:23px}
+.db-board .db-listcard{display:grid;grid-template-columns:minmax(0,1fr);gap:0;padding:9px 16px 13px;border-radius:20px;background:var(--card);text-align:left}
+.db-listhead,.db-listrow{display:flex;align-items:center;gap:8px;min-height:36px}
+.db-listhead{margin-bottom:5px;font-size:17px}
+.db-listhead svg{margin-left:auto;color:var(--diary-accent)}
+.db-listrow{justify-content:space-between;font-size:14px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.db-listrow b{flex:none}
+.db-listhead .db-art{width:33px;height:33px}
+.db-board .db-session{width:100%;justify-content:flex-start;text-align:left;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.db-session small{flex:none;margin-left:auto}
+.db-session[aria-pressed=true] b{color:var(--diary-accent)}
+.db-quiet{display:block;padding:2px 6px 6px}
+.db-editor .db-view{flex:1;justify-content:start;text-align:left;gap:5px;min-width:0;padding:6px 0}
+.db-arrange .db-view b,.db-view small{display:block;margin:0}
+.db-view small,.db-editor .db-back{color:var(--diary-accent)}
+.db-editor .db-back{justify-self:start}
+.db-option{position:relative;padding:11px 11px 0;border-radius:23px;background:#231b2b;border:1.5px solid var(--line);min-width:0}
+.db-option:has([aria-pressed=true].db-select){border-color:var(--diary-accent)}
+.db-option .db-select{justify-content:space-between;width:100%;font-size:14px;padding:0 6px}
+.db-select:after{content:"";position:absolute;inset:0;border-radius:23px}
+.db-select i{width:18px;height:18px;border-radius:100%;border:1.5px solid var(--muted)}
+.db-select[aria-pressed=true] i{background:var(--diary-accent);border-color:var(--diary-accent);box-shadow:inset 0 0 0 3px #231b2b}
+.db-option .db-board{pointer-events:none;gap:6px}
+.db-option .db-stats b{font-size:13px}
+.db-option .db-stats small{font-size:11px}
+.db-option .db-pass img{width:80%;height:auto}
+.db-option .db-mark img{width:100%;max-width:38px;height:auto}
+
+/* Personal collections */
+.diary-personal button.dp-directory,.dp-tools button,.dp-first,.dp-add,.dp-prompts button{
+  display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;background:transparent;
+  padding:0;border:none;color:var(--diary-accent);font:550 14px/1.26 var(--db-font)
+}
+.dp-first,.dp-add{width:100%;margin:12px 0;border-radius:16px;background:#4f304b}
+.dp-basket{margin-top:19px;border-top:1px solid var(--line);padding:6px 0}
+.dp-basket summary{display:flex;align-items:center;gap:9px;min-height:54px;font-size:15px;cursor:pointer}
+.dp-basket summary::-webkit-details-marker{display:none}
+.dp-basket summary span{font-size:25px}
+.dp-basket summary small{color:var(--muted)}
+.dp-basket svg{margin-left:auto;color:var(--diary-accent)}
+.dp-basket[open] summary svg{transform:rotate(90deg)}
+.dp-intro{display:flex;align-items:center;gap:6px}
+.dp-intro img{width:24%;max-width:95px;flex-shrink:0}
+#app .dp-intro h2{margin:0 0 6px;font:660 22px/1.15 var(--db-font);letter-spacing:-.7px;color:var(--text)}
+.dp-intro p,.dp-hint{margin:0;font:450 14px/1.4 var(--db-font);color:var(--muted)}
+.dp-tools{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px;font:500 13px var(--db-font);color:var(--muted)}
+.dp-tools button{font-size:13px}
+.dp-hint{font-size:13px}
+#app .diary-bingo,.dp-prompts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#app .diary-bingo .diary-wish,.dp-prompts button{padding:10px 6px;min-height:102px;gap:7px;border-radius:18px;color:var(--text);font:530 13px/1.23 var(--db-font)}
+#app .diary-bingo .diary-wish.empty{border:1px dashed #665270;color:#dfcfe6;background:#2c2234}
+#app .diary-bingo .diary-wish.empty i{position:absolute;top:5px;right:9px;font:500 17px var(--db-font);color:var(--diary-accent)}
+#app .diary-bingo .diary-wish.done{background:#24514a}
+#app .diary-bingo .diary-wish.dp-hit{border-color:#f6aadc;background:#5b3257}
+#app .diary-wish>span:first-child,.dp-prompts button span{font-size:30px}
+#app .diary-wish:not(.empty):nth-child(2n):not(.done),.dp-prompts button:nth-child(3n+1){background:#462945}
+.dp-prompts button{flex-direction:column;background:#34294b;overflow-wrap:anywhere}
+.dp-prompts button:nth-child(3n){background:#263b41}
+#app .dp-collection{margin:23px 0 0;font:650 17px var(--db-font);color:var(--text)}
+#app .diary-win-row b{font:550 15px/1.3 var(--db-font)}
+#app .diary-win-row small{font-size:12px}

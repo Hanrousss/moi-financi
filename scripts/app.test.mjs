@@ -1611,3 +1611,72 @@ test('older raw JSON and signed full backup import without a layout, preserving 
     assert.equal(a.run('state.life.organizer'),undefined);
   }
 });
+
+test('payment plans round up independently, without changing paid history or reopening closed items',async()=>{
+  const a=app();
+  a.run(`const key=currentPeriod().key;
+    state.payments=[{id:'one',periodKey:key,planned:34.15,paid:3.1},{id:'two',periodKey:key,planned:12.01,paid:0},{id:'three',periodKey:key,planned:7.13,paid:7.13}];
+    state.settings.paymentPageTotalByn=72.14;
+    const before=cloneState(state);
+    const nodes={};document={querySelector:id=>nodes[id]??={style:{}}};renderPayments();`);
+  assert.equal(a.run('paymentPageSummary().scheduled'),45);
+  assert.equal(a.run('paymentPageSummary().remaining'),62);
+  assert.equal(a.run('paymentPageSummary().unallocated'),17);
+  assert.equal(a.run('paymentDue({planned:8.7,paid:8.6})'),1);
+  assert.equal(a.run('paymentDue({planned:8.7,paid:8.7})'),0);
+  assert.doesNotMatch(a.run("nodes['#paymentsList'].innerHTML"),/\d[.,]\d+ BYN/);
+  assert.match(a.run("nodes['#paymentsList'].innerHTML"),/Осталось 32 BYN/);
+  a.run("paymentModal(state.payments[0])");
+  assert.equal(a.run("modal.fields.find(x=>x.name==='paid').value"),4);
+  await a.run("modal.submit({title:'Edited',period:key,planned:35,paid:4,note:''})");
+  a.run("state=migrateBackupState(cloneState(saved.at(-1)))");
+  assert.equal(a.run('state.payments[0].paid'),3.1);
+  assert.deepEqual(a.value('state.account.transactions'),a.value('before.account.transactions'));
+  assert.equal(a.run('paymentPageSummary().scheduled'),45);
+  assert.equal(a.run('state.settings.paymentPageTotalByn'),72.14);
+});
+
+test('only payment entries use whole rubles, including quick expenses and pasted decimals',async()=>{
+  const a=app();
+  a.run('paymentModal()');
+  assert.match(a.run("fieldHtml(modal.fields.find(x=>x.name==='planned'))"),/inputmode="numeric"/);
+  assert.match(a.run("fieldHtml({type:'money',name:'other'})"),/inputmode="decimal"/);
+  await a.run("modal.submit({title:'A',period:currentPeriod().key,planned:'13,01',paid:4.08,note:''})");
+  assert.deepEqual(a.value('[state.payments[0].planned,state.payments[0].paid,state.account.transactions[0].deltaByn]'),[14,5,-5]);
+  a.run("mandatoryExpenseModal('payment')");
+  await a.run('modal.submit({amount:1.04})');
+  assert.equal(a.run('state.payments[0].paid'),7);
+  assert.equal(a.run('state.account.transactions.at(-1).deltaByn'),-2);
+  assert.equal(a.run('wholePayment(45)'),45);
+  assert.equal(a.run('wholePayment(0)'),0);
+});
+
+test('widget views persist independently from menu, and display only real records',async()=>{
+  const a=app();
+  a.run(`const info=diaryDashboardSummary();state.purchases=[{name:'One',priority:'wish',costUsd:9},{name:'Two',priority:'wish',costUsd:3}]`);
+  assert.doesNotMatch(a.run("diaryDashboardHtml(info)"),/Все разделы|data-board="sections"|Two/);
+  await a.run("saveBoard(b=>{b.views={finance:1,wishlist:1,activity:1}})");
+  a.run('state=migrateBackupState(JSON.parse(JSON.stringify(saved.at(-1))))');
+  assert.deepEqual(a.value('boardState().views'),{finance:1,wishlist:1,activity:1});
+  assert.deepEqual(a.value('boardState().menu'),['activity','pet','personal']);
+  assert.match(a.run('diaryDashboardHtml(info)'),/Two/);
+  assert.doesNotMatch(a.run('diaryDashboardHtml(info)'),/db-stats/);
+  assert.equal(a.run("validOrganizer({...boardState(),views:{history:17}})"),false);
+  assert.equal(a.run("validOrganizer({...boardState(),views:{unknown:1}})"),false);
+  assert.equal(a.run('Object.keys(widgetViews).every(id=>boardWidget(id,info,0)!==boardWidget(id,info,1))'),true);
+});
+
+test('monthly plans round per instalment, preserve manual funding, and do not reopen paid fractions',()=>{
+  const a=app();
+  a.run(`const p=currentPeriod();p.mandatory.sections=['payment'];delete p.envelopeAllocations;
+    state.payments=[{id:'one',periodKey:p.key,planned:6.11,paid:6.11},{id:'two',periodKey:p.key,planned:11.03,paid:0},{id:'three',periodKey:p.key,planned:3.02,paid:0}];
+    reconcileCheckpointBudgets();`);
+  assert.equal(a.run('periodPaymentDue(state,p)'),16);
+  assert.equal(a.run('paymentPageSummary().scheduled'),16);
+  assert.equal(a.run('paymentDue({planned:10.91,paid:9.11})'),2);
+  assert.equal(a.run('periodPaymentsPaid(state,p.key)'),6.11);
+  a.run('p.envelopeAllocations.payment=20');
+  assert.equal(a.run('periodPaymentDue(state,p)'),14);
+  assert.equal(a.run('paymentPageSummary().scheduled'),16);
+  assert.equal(a.run('periodPaymentsPaid(state,p.key)'),6.11);
+});

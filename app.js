@@ -4,7 +4,7 @@ import {
   periodKeyForDate, shiftPeriodKey, periodTitle, formatPeriodRange,
   periodStart, periodEnd, currentWeekIndex, daysToNextSalary,
   seedState, createPeriod, ensurePeriod, foodBudget, distributeFoodPlan, rebalanceFoodPlan, categoryBudget, periodIncome,
-  periodPayment, savingsBalanceUsd, savingsBalanceByn, petBalanceByn, paymentsPaidTotal, periodPaymentsPaid,
+  periodPayment, wholePayment, paymentDue, periodPaymentPlan, periodPaymentDue, savingsBalanceUsd, savingsBalanceByn, petBalanceByn, paymentsPaidTotal, periodPaymentsPaid,
   debtRemaining, liveFreeBalance, reconcileFreeBalance, savingsTransactionPeriodKey,
   accountBalanceAfterSpending, accountTransactionPeriodKey, addAccountTransaction, deleteAccountTransaction, migrateLegacyAccount, migrateMonthlyBalances, remainingPlannedOutflows,
   periodSavingsDepositedByn, periodSpentTotal, purchaseAvailable, monthlySavingsRows, validateState, toISODate
@@ -18,7 +18,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.9.4';
+const APP_BUILD='1.9.5';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -577,8 +577,8 @@ function applyAppearance(){
   Object.entries(tokens).forEach(([key,value])=>root.style.setProperty(`--${key}`,value));
   root.dataset.theme='receipt';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#19131f');
-  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.9.4');
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.9.4');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.9.5');
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.9.5');
 }
 function navItemIconHtml(item,size=21){
   const custom=navIconSettings()[item.id]||{};
@@ -628,8 +628,8 @@ function expensePickerModal(){
 function mandatoryExpenseModal(kind){
   if(!['housing','payment'].includes(kind))return;
   const period=currentPeriod(),name=kind==='payment'?sectionLabel('payments'):mandatoryLabel(kind);
-  openModal('Трата · '+name,[{name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true}],async values=>{
-    const amount=roundMoney(num(values.amount));if(amount<=0){toast('Введи сумму расхода');return;}
+  openModal('Трата · '+name,[{name:'amount',label:'Сумма, BYN',type:'money',whole:kind==='payment',min:0.01,required:true}],async values=>{
+    const amount=kind==='payment'?wholePayment(values.amount):roundMoney(num(values.amount));if(amount<=0){toast('Введи сумму расхода');return;}
     let linkedId='';
     if(kind==='housing')period.mandatory.housingSpent=roundMoney(num(period.mandatory.housingSpent)+amount);
     else{let payment=state.payments.find(item=>item.periodKey===period.key&&num(item.paid)<num(item.planned))||state.payments.find(item=>item.periodKey===period.key);if(!payment){payment={id:uid(),periodKey:period.key,planned:0,paid:0};state.payments.push(payment);}payment.paid=roundMoney(num(payment.paid)+amount);linkedId='payment:'+payment.id;}
@@ -776,6 +776,11 @@ const boardItems={
   personal:['Моё','book'],pet:['Питомец','paw'],wishlist:['Вишлист','bag'],savings:['Накопления','coin'],history:['Операции','card']
 };
 const boardOptions={cards:['activity','wishlist','pet','savings','history'],menu:['activity','pet','personal','wishlist','savings','history']};
+const widgetViews={
+  finance:['Обзор месяца','Только баланс'],activity:['Неделя','Список занятий'],
+  wishlist:['Первое желание','Три желания'],pet:['В конверте','Бюджет месяца'],
+  savings:['Общая сумма','За месяц'],history:['Последняя операция','Три операции']
+};
 const sportIcons={shoe:'Кроссовок',dumbbell:'Гантель',flower:'Цветок',clover:'Клевер',moon:'Месяц',butterfly:'Бабочка'};
 const sportDays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 function boardState(){
@@ -783,6 +788,8 @@ function boardState(){
 }
 function validOrganizer(data){
   if(data==null)return true;
+  if(data.views!=null&&(typeof data.views!=='object'||Array.isArray(data.views)||
+    !Object.entries(data.views).every(([id,index])=>Object.hasOwn(widgetViews,id)&&Number.isInteger(index)&&index>=0&&index<widgetViews[id].length)))return false;
   const unique=list=>Array.isArray(list)&&new Set(list).size===list.length;
   if(!Object.entries(boardOptions).every(([key,allowed])=>unique(data[key])&&data[key].every(x=>allowed.includes(x)))||data.menu.length>3)return false;
   return Array.isArray(data.types)&&unique(data.types.map(t=>t?.id))&&data.types.every(t=>
@@ -844,37 +851,59 @@ function sportRibbon(dates){
 function boardTicket(id,title,detail){
   return `<button type="button" class="db-pass" data-garden-open="${id}"><span><small>${boardItems[id][0]}</small><strong>${esc(title)}</strong>${detail?`<span>${esc(detail)}</span>`:''}</span><span>${boardArt(boardItems[id][1])}</span></button>`;
 }
-function boardWidget(id,info){
-  if(id==='activity'){
-    const dates=sportWeek();
-    return `<section class="db-calendar"><button type="button" data-garden-open="activity"><b>Активность</b><span>${sportRange(dates)}</span>${gardenLineIcon('chevronRight',15)}</button>${sportRibbon(dates)}</section>`;
-  }
-  if(id==='wishlist'){
-    const wish=state.purchases.find(p=>p.priority==='wish'&&!p.completed);
-    return boardTicket(id,wish?.name||'Мои желания',wish?formatUsd(purchaseCostUsd(wish)):'');
-  }
-  if(id==='pet'){
-    const category=categoryById('pet');
-    return boardTicket(id,category?formatByn(envelopeSummary(currentPeriod(),category).remaining):'Питомец',category?'В конверте':'');
-  }
-  if(id==='savings')return boardTicket(id,info.savings,'В копилке');
-  const key=currentPeriod().key;
-  const tx=state.account.transactions.filter(t=>accountTransactionPeriodKey(state,t)===key).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0];
-  return boardTicket(id,tx?.note||'История операций',tx?formatByn(tx.deltaByn):'');
+function boardList(id,rows,empty){
+  return `<button type="button" class="db-listcard" data-garden-open="${id}">
+    <span class="db-listhead">${boardArt(boardItems[id][1])}<b>${boardItems[id][0]}</b>${gardenLineIcon('chevronRight',15)}</span>
+    ${rows.length?rows.map(([name,value])=>`<span class="db-listrow"><span>${esc(name)}</span><b>${esc(value)}</b></span>`).join(''):`<small>${empty}</small>`}
+  </button>`;
 }
-function diaryDashboardHtml(info){
-  const month=Number(currentPeriod().key.slice(5,7));
-  const when=new Date(2000,month-1,1).toLocaleString('ru-RU',{month:'long'});
-  const loc=['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'][month-1];
-  return `<div class="db-board">
-    <button class="db-wallet" type="button" data-garden-open="finance" aria-label="Финансы · ${when} · ${esc(info.free)}">
+function sportList(dates){
+  const entries=dates.flatMap((date,j)=>boardState().types.map((t,i)=>!Object.hasOwn(t.days,date)?'':boardButton(
+    'mark:'+i+':'+date,boardArt(t.icon)+`<b>${esc(t.title)}</b><small>${sportDays[j]}, ${Number(date.slice(-2))}</small>`,
+    'db-mark db-session',`aria-pressed="${t.days[date]}"`
+  )).filter(Boolean));
+  return entries.join('')||'<small class="db-quiet">На этой неделе свободно</small>';
+}
+function boardWidget(id,info,variant=boardState().views?.[id]||0){
+  const period=currentPeriod();
+  if(id==='finance'){
+    const month=Number(period.key.slice(5,7));
+    const loc=['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'][month-1];
+    return `<button class="db-wallet ${variant?'db-compact':''}" type="button" data-garden-open="finance" aria-label="Финансы · ${MONTHS_RU[month-1]} · ${esc(info.free)}">
       <span><small>Свободно в ${loc}</small><strong>${esc(info.free)}</strong></span><img src="./assets/months/${month}.png" alt="">
     </button>
     <div class="db-pay"><button type="button" data-expense-picker>${gardenLineIcon('minus')}Расход</button><button type="button" data-diary-income>${gardenLineIcon('plus')}Доход</button></div>
-    <div class="db-stats">${[[info.spent,'Потрачено'],[info.remaining,'Ещё по плану'],[info.reserve,'В резерве']].map(([value,label])=>`<div><b>${esc(value)}</b><small>${label}</small></div>`).join('')}</div>
+    ${variant?'':`<div class="db-stats">${[[info.spent,'Потрачено'],[info.remaining,'Ещё по плану'],[info.reserve,'В резерве']].map(([value,label])=>`<div><b>${esc(value)}</b><small>${label}</small></div>`).join('')}</div>`}`;
+  }
+  if(id==='activity'){
+    const dates=sportWeek();
+    return `<section class="db-calendar"><button type="button" data-garden-open="activity"><b>Активность</b><span>${sportRange(dates)}</span>${gardenLineIcon('chevronRight',15)}</button>${variant?sportList(dates):sportRibbon(dates)}</section>`;
+  }
+  if(id==='wishlist'){
+    const wishes=state.purchases.filter(p=>p.priority==='wish'&&!p.completed),wish=wishes[0];
+    if(variant)return boardList(id,wishes.slice(0,3).map(w=>[w.name,formatUsd(purchaseCostUsd(w))]),'Здесь появятся первые три желания');
+    return boardTicket(id,wish?.name||'Мои желания',wish?formatUsd(purchaseCostUsd(wish)):'');
+  }
+  if(id==='pet'){
+    const category=categoryById('pet'),e=category&&envelopeSummary(period,category);
+    if(variant)return boardList(id,e?[['Выделено',formatByn(e.allocated)],['Потрачено',formatByn(e.spent)],['Осталось',formatByn(e.remaining)]]:[],'Конверт пока пуст');
+    return boardTicket(id,e?formatByn(e.remaining):'Питомец',e?'В конверте':'');
+  }
+  if(id==='savings'){
+    if(!variant)return boardTicket(id,info.savings,'В копилке');
+    const s=savingsMonthPlan(state,period.key),fmt=s.currency==='usd'?formatUsd:formatByn;
+    return boardList(id,[['План на месяц',fmt(s.plan)],['Внесено',fmt(s.actual)]],'');
+  }
+  const entries=state.account.transactions.filter(t=>accountTransactionPeriodKey(state,t)===period.key).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  const label=t=>t.note||categoryById(t.categoryId)?.name||dateLabel(t.date)||'Операция';
+  if(variant)return boardList(id,entries.slice(0,3).map(t=>[label(t),formatByn(t.deltaByn)]),'В этом месяце операций пока нет');
+  return boardTicket(id,entries.length?label(entries[0]):'История операций',entries.length?formatByn(entries[0].deltaByn):'');
+}
+function diaryDashboardHtml(info){
+  return `<div class="db-board">
+    ${boardWidget('finance',info)}
     <div class="db-heading"><h2>Под рукой</h2>${boardButton('layout','Настроить '+gardenLineIcon('sliders',16))}</div>
     ${boardState().cards.map(id=>boardWidget(id,info)).join('')}
-    ${boardButton('sections',gardenLineIcon('grid',17)+'Все разделы'+gardenLineIcon('chevronRight',15),'db-sections')}
   </div>`;
 }
 function boardNav(){
@@ -904,6 +933,8 @@ function renderGardenShell(){
   $('#primaryNav').innerHTML=boardNav();
   const finance=$('#financeSectionNav');finance.hidden=!GARDEN_FINANCE_SCREENS.includes(activeScreen);
   if(!finance.hidden)finance.innerHTML=[['home','Обзор'],['savings','Копилка'],['purchases','Покупки'],['payments','Платежи'],['pet',sectionLabel('pet')],['gifts','Подарки']].map(([id,title])=>`<button type="button" data-finance-screen="${id}" ${activeScreen===id?'aria-current="page"':''}>${esc(title)}</button>`).join('');
+  const directory=$('#settingsDirectory');
+  if(directory)directory.hidden=boardState().menu.includes('personal');
   const date=$('#boardDate');
   if(date){date.hidden=activeScreen!=='dashboard';date.textContent=new Date().toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'long'});}
   const tab=finance.querySelector?.('[aria-current]');
@@ -915,7 +946,7 @@ function diaryDashboardSummary(){
  const period=currentPeriod(),next=state.payments.filter(p=>p.periodKey>=period.key&&num(p.planned)>num(p.paid)).sort((a,b)=>a.periodKey.localeCompare(b.periodKey)||String(a.dueDate||'').localeCompare(String(b.dueDate||'')))[0];
  const spent=roundMoney(periodSpentTotal(state,period)-periodSavingsDepositedByn(state,period.key));
  const usd=savingsBalanceUsd(state),byn=savingsBalanceByn(state);
- return {reserve:formatByn(financialMonthForecast(state,period.key).reserve),free:formatByn(freeAfterPlans(period)),spent:formatByn(spent),remaining:formatByn(remainingPlannedOutflows(state,period)),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(roundMoney(num(next.planned)-num(next.paid)))}:null};
+ return {reserve:formatByn(financialMonthForecast(state,period.key).reserve),free:formatByn(freeAfterPlans(period)),spent:formatByn(spent),remaining:formatByn(remainingPlannedOutflows(state,period)),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(paymentDue(next))}:null};
 }
 function diaryIncomeModal(){
  openModal('Новый доход',[{name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true},{name:'date',label:'Дата',type:'date',required:true,value:todayISO()},{name:'note',label:'Комментарий'}],async v=>{
@@ -1013,7 +1044,7 @@ function periodSpentDigest(period){
   const rows=[];
   const add=(name,spent)=>{const value=roundMoney(num(spent));if(value>0)rows.push({name,spent:value});};
   add(mandatoryLabel('housing'),mandatoryEnvelope(period,'housing',num(period.mandatory.housingPlan),num(period.mandatory.housingSpent)).spent);
-  add(sectionLabel('payments'),mandatoryEnvelope(period,'payment',state.payments.filter(p=>p.periodKey===period.key).reduce((sum,p)=>sum+num(p.planned),0),periodPaymentsPaid(state,period.key)).spent);
+  add(sectionLabel('payments'),mandatoryEnvelope(period,'payment',periodPaymentPlan(state,period.key),periodPaymentsPaid(state,period.key)).spent);
   add(sectionLabel('savings'),periodSavingsDepositedByn(state,period.key));
   state.categories.forEach(category=>{
     const budget=categoryBudget(period,category);
@@ -1072,12 +1103,16 @@ function displayedPeriodSpent(period){
   let amount=periodSpentTotal(state,period);
   for(const c of state.categories){const e=envelopeSummary(period,c);if(e.fullySpent)amount+=e.spent-e.actualSpent;}
   const m=period.mandatory;
-  const values=[['housing',num(m.housingPlan),num(m.housingSpent)],['payment',state.payments.filter(item=>item.periodKey===period.key).reduce((sum,item)=>sum+num(item.planned),0),periodPaymentsPaid(state,period.key)]];
+  const values=[['housing',num(m.housingPlan),num(m.housingSpent)],['payment',periodPaymentPlan(state,period.key),periodPaymentsPaid(state,period.key)]];
   for(const [kind,plan,spent] of values){const e=mandatoryEnvelope(period,kind,plan,spent);if(e.fullySpent)amount+=e.spent-e.actualSpent;}
   return roundMoney(amount);
 }
 function mandatoryEnvelope(period,kind,plan,spent){
   const allocated=num(period.envelopeAllocations?.[kind]??plan);
+  if(kind==='payment'){
+    const remaining=allocated>=spent?periodPaymentDue(state,period):-wholePayment(spent-allocated);
+    return applyEnvelopeFullSpent(period,'mandatory:payment',{allocated:wholePayment(allocated),planned:wholePayment(plan),spent:wholePayment(spent),remaining});
+  }
   return applyEnvelopeFullSpent(period,'mandatory:'+kind,{allocated,planned:plan,spent,remaining:roundMoney(allocated-spent)});
 }
 // Differences of free balances already include all intervening transfers and reserve changes.
@@ -1123,7 +1158,7 @@ function monthRows(period,sections){
   const pins=pinnedMandatory(period);
   const fixed=[['housing',mandatoryLabel('housing'),period.mandatory.housingPlan,period.mandatory.housingSpent]];
   if(sections.includes('payment')){
-    const plan=state.payments.filter(item=>item.periodKey===period.key).reduce((sum,item)=>sum+num(item.planned),0);
+    const plan=periodPaymentPlan(state,period.key);
     fixed.push(['payment',sectionLabel('payments'),roundMoney(plan),periodPaymentsPaid(state,period.key)]);
   }
   const categories=orderedMonthCategories(period);
@@ -1137,7 +1172,7 @@ function monthRows(period,sections){
 function renderMandatoryCard(name,plan,spent,kind){
   const pin=categoryPin(kind,name,pinnedMandatory(selectedPeriod()).includes(kind),true);
   const action=kind==='payment'?'data-payment-card':`data-edit-mandatory="${kind}"`,e=mandatoryEnvelope(selectedPeriod(),kind,plan,spent);
-  return `<article class="receipt-item"><div class="receipt-row">${pin}<button class="receipt-name text-button" ${action}><b class="${e.allocated>0&&e.remaining<=0?'paid-in-ink':''}">${esc(name)}</b></button><span class="receipt-number"><input class="receipt-allocation" data-mandatory-allocation="${kind}" ${moneyInputAttributes(0)} value="${e.allocated||''}" placeholder="${plan||'0'}" aria-label="Отложено: ${esc(name)}">${allocationRecommendation(selectedPeriod(),'mandatory:'+kind,e.allocated)}</span><span class="receipt-number ${e.remaining<0?'negative-number':''}">${e.remaining.toLocaleString('ru-RU')}</span></div></article>`;
+  return `<article class="receipt-item"><div class="receipt-row">${pin}<button class="receipt-name text-button" ${action}><b class="${e.allocated>0&&e.remaining<=0?'paid-in-ink':''}">${esc(name)}</b></button><span class="receipt-number"><input class="receipt-allocation" data-mandatory-allocation="${kind}" ${moneyInputAttributes(0,kind==='payment')} value="${e.allocated||''}" placeholder="${plan||'0'}" aria-label="Отложено: ${esc(name)}">${allocationRecommendation(selectedPeriod(),'mandatory:'+kind,e.allocated)}</span><span class="receipt-number ${e.remaining<0?'negative-number':''}">${e.remaining.toLocaleString('ru-RU')}</span></div></article>`;
 }
 function renderUtilityEnvelope(period){
   const utility=period.passThroughs?.[0];
@@ -1173,8 +1208,9 @@ function recommendedAllocation(period,id){
     let amount;
     if(id.startsWith('mandatory:')){
       const kind=id.slice(10);
-      const fallback=kind==='housing'?previous.mandatory.housingPlan:kind==='reserve'?previous.mandatory.reservePlan:state.payments.filter(p=>p.periodKey===previous.key).reduce((sum,p)=>sum+num(p.planned),0);
+      const fallback=kind==='housing'?previous.mandatory.housingPlan:kind==='reserve'?previous.mandatory.reservePlan:periodPaymentPlan(state,previous.key);
       amount=previous.envelopeAllocations?.[kind]??fallback;
+      if(kind==='payment')amount=wholePayment(amount);
     }else{
       const category=categoryById(id);
       amount=category?.kind==='food'?previous.foodAllocated??foodBudget(previous).plan:previous.categoryBudgets[id]?.plan;
@@ -1284,9 +1320,9 @@ function showPeriodLayer(period,{category,panel}){
   $('#categoryLayerClose').focus({preventScroll:true});
 }
 function renderPaymentEnvelopeCard(period){
-  const planned=roundMoney(state.payments.filter(item=>item.periodKey===period.key).reduce((sum,item)=>sum+num(item.planned),0));
+  const planned=periodPaymentPlan(state,period.key);
   const e=mandatoryEnvelope(period,'payment',planned,periodPaymentsPaid(state,period.key));
-  return `<article class="category-card payment-envelope-card ${e.fullySpent?'spent-all-card':''}"><div class="category-budget-fields"><div class="category-budget-field"><span>Потратить в этом месяце</span><label class="inline-money-input"><input class="number-field compact" data-mandatory-allocation="payment" ${moneyInputAttributes(0)} value="${e.allocated||''}" placeholder="${e.planned||'0'}" aria-label="Потратить в этом месяце"><span>BYN</span></label>${allocationRecommendation(period,'mandatory:payment',e.allocated)}</div></div><div class="category-remaining"><span>Осталось</span><strong class="${e.remaining<0?'negative-number':''}">${formatByn(e.remaining)}</strong></div><div class="category-remaining">${envelopeSpentToggle(period,'mandatory:payment')}<strong>${formatByn(e.spent)}</strong></div></article>`;
+  return `<article class="category-card payment-envelope-card ${e.fullySpent?'spent-all-card':''}"><div class="category-budget-fields"><div class="category-budget-field"><span>Потратить в этом месяце</span><label class="inline-money-input"><input class="number-field compact" data-mandatory-allocation="payment" ${moneyInputAttributes(0,true)} value="${e.allocated||''}" placeholder="${e.planned||'0'}" aria-label="Потратить в этом месяце"><span>BYN</span></label>${allocationRecommendation(period,'mandatory:payment',e.allocated)}</div></div><div class="category-remaining"><span>Осталось</span><strong class="${e.remaining<0?'negative-number':''}">${formatByn(e.remaining)}</strong></div><div class="category-remaining">${envelopeSpentToggle(period,'mandatory:payment')}<strong>${formatByn(e.spent)}</strong></div></article>`;
 }
 function renderCategoryLayer(){
   if(!categoryLayer)return;
@@ -1322,7 +1358,7 @@ function reconcileCheckpointBudgets(){
   let changed=false;
   for(const p of Object.values(state.periods)){
     if(p.foodAllocated==null){p.foodAllocated=foodBudget(p).plan;changed=true;}
-    if(!p.envelopeAllocations){p.envelopeAllocations={housing:num(p.mandatory.housingPlan),reserve:num(p.mandatory.reservePlan),payment:roundMoney(state.payments.filter(item=>item.periodKey===p.key).reduce((sum,item)=>sum+num(item.planned),0))};changed=true;}
+    if(!p.envelopeAllocations){p.envelopeAllocations={housing:num(p.mandatory.housingPlan),reserve:num(p.mandatory.reservePlan)};changed=true;}
   }
   return changed;
 }
@@ -1580,19 +1616,25 @@ function renderPurchases(){
 
 function paymentPageSummary(){
   const paid=paymentsPaidTotal(state);
-  const configured=state.settings.paymentPageTotalByn;
-  const total=configured!=null?num(configured):(num(state.settings.debtInitial)||state.payments.reduce((sum,p)=>sum+num(p.planned),0));
-  const remaining=Math.max(0,roundMoney(total-paid));
-  const scheduled=roundMoney(state.payments.reduce((sum,p)=>sum+Math.max(0,roundMoney(num(p.planned)-num(p.paid))),0));
-  return {total,paid,remaining,scheduled,unallocated:Math.max(0,roundMoney(remaining-scheduled)),overallocated:Math.max(0,roundMoney(scheduled-remaining))};
+  const target=state.settings.paymentPageTotalByn??(num(state.settings.debtInitial)||null);
+  const scheduled=state.payments.reduce((sum,p)=>sum+paymentDue(p),0);
+  const excess=state.payments.reduce((sum,p)=>sum+Math.max(0,num(p.paid)-num(p.planned)),0);
+  const remaining=wholePayment(Math.max(0,target==null?scheduled-excess:target-paid));
+  const total=target==null?roundMoney(paid+remaining):target;
+  return {total,paid,remaining,scheduled,unallocated:Math.max(0,remaining-scheduled),overallocated:Math.max(0,scheduled-remaining)};
+}
+function editedPayment(value,original){
+  const next=wholePayment(value);
+  return next===wholePayment(original)?num(original):next;
 }
 function paymentRemainingModal(){
   openModal('Осталось закрыть',[
-    {name:'remaining',label:'Оставшаяся сумма, BYN',type:'money',required:true,value:paymentPageSummary().remaining,help:'Только для страницы «Платежи» и подсказки при добавлении платежа. Бюджет не изменится. По мере оплаты платежей эта сумма уменьшается.'}
+    {name:'remaining',label:'Оставшаяся сумма, BYN',type:'money',whole:true,required:true,value:paymentPageSummary().remaining,help:'Только для страницы «Платежи» и подсказки при добавлении платежа. Бюджет не изменится. По мере оплаты платежей эта сумма уменьшается.'}
   ],async values=>{
     const amount=parseMoney(values.remaining);
     if(!Number.isFinite(amount)||amount<0){toast('Введи сумму не меньше нуля');return;}
-    state.settings.paymentPageTotalByn=roundMoney(amount+paymentsPaidTotal(state));
+    if(state.settings.paymentPageTotalByn!=null&&wholePayment(amount)===paymentPageSummary().remaining){closeModal();return;}
+    state.settings.paymentPageTotalByn=roundMoney(wholePayment(amount)+paymentsPaidTotal(state));
     await commit();closeModal();
   });
 }
@@ -1601,12 +1643,15 @@ function renderPayments(){
   $('#debtRemaining').textContent=formatByn(remaining);$('#debtProgress').style.width=`${progress}%`;$('#debtMeta').textContent=`В графике осталось ${formatByn(scheduled)} · ${overallocated?`Сверх оставшейся суммы ${formatByn(overallocated)}`:`Не распределено ${formatByn(unallocated)}`}`;
   $('#paymentScheduleTitle').textContent=paymentViewPeriod?'График · '+periodTitle(paymentViewPeriod):'График';
   const sorted=state.payments.filter(p=>!paymentViewPeriod||p.periodKey===paymentViewPeriod).sort((a,b)=>a.periodKey.localeCompare(b.periodKey));
-  $('#paymentsList').innerHTML=sorted.map(p=>{const left=Math.max(0,num(p.planned)-num(p.paid)), title=p.title?.trim()||periodTitle(p.periodKey);return `<article class="payment-row ${p.planned>0&&p.paid<=0?'planned':''}"><div><b>${esc(title)}</b><small>${p.note?esc(p.note):p.title?.trim()?periodTitle(p.periodKey):left===0&&p.planned>0?'Оплачено':'Плановый платеж'}</small></div><div><span>План ${formatByn(p.planned)}</span><span>Оплачено ${formatByn(p.paid)}</span><strong>${left?`Осталось ${formatByn(left)}`:'Закрыто'}</strong><button type="button" class="payment-edit-button" data-edit-payment="${esc(p.id)}" aria-label="Изменить платёж: ${esc(title)}">${icon('edit',18)}<span>Изменить</span></button></div></article>`}).join('')||(paymentViewPeriod?'<div class="empty-state">На этот месяц платежей пока нет</div>':'');
+  $('#paymentsList').innerHTML=sorted.map(p=>{
+    const left=paymentDue(p),title=p.title?.trim()||periodTitle(p.periodKey);
+    const paidLabel=(num(p.paid)!==wholePayment(p.paid)?'&lt; ':'')+formatByn(wholePayment(p.paid));
+    return `<article class="payment-row ${p.planned>0&&p.paid<=0?'planned':''}"><div><b>${esc(title)}</b><small>${p.note?esc(p.note):p.title?.trim()?periodTitle(p.periodKey):left===0&&p.planned>0?'Оплачено':'Плановый платеж'}</small></div><div><span>План ${formatByn(wholePayment(p.planned))}</span><span>Оплачено ${paidLabel}</span><strong>${left?`Осталось ${formatByn(left)}`:'Закрыто'}</strong><button type="button" class="payment-edit-button" data-edit-payment="${esc(p.id)}" aria-label="Изменить платёж: ${esc(title)}">${icon('edit',18)}<span>Изменить</span></button></div></article>`}).join('')||(paymentViewPeriod?'<div class="empty-state">На этот месяц платежей пока нет</div>':'');
 }
 
 function renderSettings(){
   $('#editAppearanceBtn').hidden=true;
-  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.9.4')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
+  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.9.5')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
   $('#editProfileAvatarBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(profileAvatarSource())}" alt=""><span><b>Моя аватарка</b><small>Выбрать фото и настроить кадр</small></span></span>${icon('chevronRight',18)}`;
   $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryDay} числа</small></span>${icon('chevronRight',18)}`;
   $('#editAppearanceBtn').innerHTML=`<span><span class="theme-preview-dot" aria-hidden="true"></span><span><b>Цветовая тема</b><small>${esc(selectedTheme().label)} · ${Object.keys(THEME_PRESETS).length} готовых палитр</small></span></span>${icon('chevronRight',18)}`;
@@ -1653,20 +1698,22 @@ function fitReceiptAmounts(){
 function renderAll(){applyAppearance();renderNav();renderHome();renderMonth();renderSavings();renderPet();renderGifts();renderPurchases();renderFood();renderPayments();renderSettings();renderLife();renderGardenShell();renderCategoryLayer();requestAnimationFrame(fitReceiptAmounts);}
 if(typeof window!=='undefined')window.addEventListener('resize',()=>requestAnimationFrame(fitReceiptAmounts));
 
-function moneyInputAttributes(min=0){
-  return `type="text" inputmode="decimal" data-money ${min!=null?`data-money-min="${min}"`:''}`;
+function moneyInputAttributes(min=0,whole=false){
+  return `type="text" inputmode="${whole?'numeric':'decimal'}" ${whole?'data-whole-payment':''} data-money ${min!=null?`data-money-min="${min}"`:''}`;
 }
 function validateMoneyInput(input){
   if(input.hasAttribute('data-money-optional')&&!input.value.trim()){input.setCustomValidity('');return true;}
   const amount=parseMoney(input.value), min=input.dataset.moneyMin;
-  const message=!Number.isFinite(amount)?'Введи сумму с точностью до двух знаков: 37,56 или 37.56':min!=null&&amount<Number(min)?`Минимальная сумма: ${min}`:'';
+  const message=!Number.isFinite(amount)
+    ?(input.hasAttribute('data-whole-payment')?'Нужна сумма в целых рублях':'Введи сумму с точностью до двух знаков: 37,56 или 37.56')
+    :min!=null&&amount<Number(min)?`Минимальная сумма: ${min}`:'';
   input.setCustomValidity(message);
   return input.checkValidity();
 }
 function fieldHtml(field){
   const id=`field-${field.name}`;const value=field.value??'';const common=`id="${id}" name="${field.name}" ${field.required?'required':''}`;
   if(field.type==='diary')return diaryEditorField(value);
-  if(field.type==='money')return `<label class="form-field"><span>${esc(field.label)}</span><input ${common} ${moneyInputAttributes(field.min)} ${field.allowEmpty?'data-money-optional':''} value="${esc(value)}" placeholder="${esc(field.placeholder||'')}">${field.help?`<small>${esc(field.help)}</small>`:''}</label>`;
+  if(field.type==='money')return `<label class="form-field"><span>${esc(field.label)}</span><input ${common} ${moneyInputAttributes(field.min,field.whole)} ${field.allowEmpty?'data-money-optional':''} value="${esc(value)}" placeholder="${esc(field.placeholder||'')}">${field.help?`<small>${esc(field.help)}</small>`:''}</label>`;
   if(field.type==='theme')return `<fieldset class="theme-picker"><legend>${esc(field.label)}</legend><div class="theme-grid">${Object.entries(THEME_PRESETS).map(([key,t])=>`<label class="theme-option"><input type="radio" name="${esc(field.name)}" value="${key}" ${value===key?'checked':''}><span class="theme-tile ${t.checker?'theme-checkered':''}" style="--preview-bg:${t.bg};--preview-ink:${t.ink};--preview-muted:${t.muted};--preview-card:${t.card};--preview-accent:${t.accent};--preview-dark:${t.dark}"><span class="theme-miniature" aria-hidden="true"><i></i><i></i><i></i></span><b>${t.label}<span class="theme-check">✓</span></b><small>${t.description}</small></span></label>`).join('')}</div><p class="field-help">${esc(field.help)}</p></fieldset>`;
   if(field.type==='palette'){
     const hasMatch=field.options.some(o=>String(o.value).toLowerCase()===String(value).toLowerCase());
@@ -1836,7 +1883,7 @@ function quickExpenseModal(categoryId=null){
     toast(`${formatByn(amount)} · ${categoryCaption(category)}`);
   },{submitLabel:'Учесть расход'});
 }
-function openMandatoryEditor(kind){if(kind==='reserve'){reservePlanModal();return;}const p=selectedPeriod();if(kind==='payment'&&state.payments.filter(item=>item.periodKey===p.key).length>1){showPeriodLayer(p,{panel:'payments'});return;}const pay=state.payments.find(item=>item.periodKey===p.key)||{id:uid(),periodKey:p.key,title:'',planned:0,paid:0,note:''};const config={housing:{title:mandatoryLabel('housing'),plan:mandatoryEnvelope(p,'housing',num(p.mandatory.housingPlan),num(p.mandatory.housingSpent)).allocated,spent:p.mandatory.housingSpent},payment:{title:sectionLabel('payments'),plan:pay.planned,spent:pay.paid},reserve:{title:mandatoryLabel('reserve'),plan:mandatoryEnvelope(p,'reserve',num(p.mandatory.reservePlan),num(p.mandatory.reserveAllocated)).allocated,spent:p.mandatory.reserveAllocated}}[kind];let detailedSpent=num(config.spent);openModal(config.title,[{name:'name',label:'Название',value:config.title},{name:'plan',label:'Потратить в этом месяце, BYN',type:'money',value:config.plan},{name:'spent',label:'Потрачено, BYN',type:'money',value:config.spent},{name:'fullSpent',label:'Вся сумма потрачена',type:'checkbox',value:isEnvelopeFullySpent(p,'mandatory:'+kind)}],async v=>{const oldSpent=num(config.spent),newActual=v.fullSpent?detailedSpent:num(v.spent);setEnvelopeFullySpent(p,'mandatory:'+kind,!!v.fullSpent);if(kind!=='payment')(p.envelopeAllocations??={})[kind]=num(v.plan);if(kind==='payment')setSectionLabel('payments',v.name);else setMandatoryLabel(kind,v.name);if(kind==='housing'){p.mandatory.housingPlan=num(v.plan);p.mandatory.housingSpent=newActual}else if(kind==='payment'){if(!state.payments.includes(pay))state.payments.push(pay);pay.planned=num(v.plan);pay.paid=newActual}else{p.mandatory.reservePlan=num(v.plan);p.mandatory.reserveAllocated=newActual}const newSpent=kind==='housing'?num(p.mandatory.housingSpent):kind==='payment'?num(pay.paid):num(p.mandatory.reserveAllocated);recordAccountDelta(-(newSpent-oldSpent),{type:'expense',date:todayISO(),periodKey:p.key,categoryId:`mandatory:${kind}`,linkedId:kind==='payment'?`payment:${pay.id}`:'',note:v.name.trim()||config.title});await commit();closeModal();});
+function openMandatoryEditor(kind){if(kind==='reserve'){reservePlanModal();return;}const p=selectedPeriod();if(kind==='payment'&&state.payments.filter(item=>item.periodKey===p.key).length>1){showPeriodLayer(p,{panel:'payments'});return;}const pay=state.payments.find(item=>item.periodKey===p.key)||{id:uid(),periodKey:p.key,title:'',planned:0,paid:0,note:''};const config={housing:{title:mandatoryLabel('housing'),plan:mandatoryEnvelope(p,'housing',num(p.mandatory.housingPlan),num(p.mandatory.housingSpent)).allocated,spent:p.mandatory.housingSpent},payment:{title:sectionLabel('payments'),plan:pay.planned,spent:pay.paid},reserve:{title:mandatoryLabel('reserve'),plan:mandatoryEnvelope(p,'reserve',num(p.mandatory.reservePlan),num(p.mandatory.reserveAllocated)).allocated,spent:p.mandatory.reserveAllocated}}[kind];let detailedSpent=num(config.spent);openModal(config.title,[{name:'name',label:'Название',value:config.title},{name:'plan',label:'Потратить в этом месяце, BYN',type:'money',whole:kind==='payment',value:kind==='payment'?wholePayment(config.plan):config.plan},{name:'spent',label:'Потрачено, BYN',type:'money',whole:kind==='payment',value:kind==='payment'?wholePayment(config.spent):config.spent},{name:'fullSpent',label:'Вся сумма потрачена',type:'checkbox',value:isEnvelopeFullySpent(p,'mandatory:'+kind)}],async v=>{const oldSpent=num(config.spent),newActual=v.fullSpent?detailedSpent:num(v.spent);setEnvelopeFullySpent(p,'mandatory:'+kind,!!v.fullSpent);if(kind!=='payment')(p.envelopeAllocations??={})[kind]=num(v.plan);if(kind==='payment')setSectionLabel('payments',v.name);else setMandatoryLabel(kind,v.name);if(kind==='housing'){p.mandatory.housingPlan=num(v.plan);p.mandatory.housingSpent=newActual}else if(kind==='payment'){if(!state.payments.includes(pay))state.payments.push(pay);pay.planned=editedPayment(v.plan,pay.planned);pay.paid=editedPayment(newActual,oldSpent)}else{p.mandatory.reservePlan=num(v.plan);p.mandatory.reserveAllocated=newActual}const newSpent=kind==='housing'?num(p.mandatory.housingSpent):kind==='payment'?num(pay.paid):num(p.mandatory.reserveAllocated);recordAccountDelta(-(newSpent-oldSpent),{type:'expense',date:todayISO(),periodKey:p.key,categoryId:`mandatory:${kind}`,linkedId:kind==='payment'?`payment:${pay.id}`:'',note:v.name.trim()||config.title});await commit();closeModal();});
   if(typeof document!=='undefined'){
     const body=$('#modalBody'),amount=body.querySelector('[name=spent]'),all=body.querySelector('[name=fullSpent]'),plan=body.querySelector('[name=plan]');
     const update=()=>{if(!amount||!all)return;if(all.checked){if(!amount.readOnly)detailedSpent=num(amount.value);amount.value=plan.value;amount.readOnly=true;}else{if(amount.readOnly)amount.value=detailedSpent;amount.readOnly=false;}};
@@ -2108,15 +2155,16 @@ function paymentModal(item=null){
   openModal(item?'Платеж':'Новый платеж',[
     {name:'title',label:'Название',value:item?.title||''},
     {name:'period',label:'Месяц',type:'month',required:true,value:item?.periodKey||selectedPeriodKey},
-    {name:'planned',label:'План, BYN',type:'money',required:true,value:item?item.planned:'',placeholder:item?'':String(paymentPageSummary().unallocated).replace('.',','),help:item?'':`Рекомендуется ${formatByn(paymentPageSummary().unallocated)} — ещё не распределено по графику. Это подсказка; введи нужную сумму.`},
-    {name:'paid',label:'Оплачено, BYN',type:'money',value:item?.paid||0},
+    {name:'planned',label:'План, BYN',type:'money',whole:true,required:true,value:item?wholePayment(item.planned):'',placeholder:item?'':String(paymentPageSummary().unallocated).replace('.',','),help:item?'':`Рекомендуется ${formatByn(paymentPageSummary().unallocated)} — ещё не распределено по графику. Это подсказка; введи нужную сумму.`},
+    {name:'paid',label:'Оплачено, BYN',type:'money',whole:true,value:wholePayment(item?.paid)},
+    ...(item&&num(item.paid)!==wholePayment(item.paid)?[{name:'bookRounded',type:'checkbox',label:'Заменить точную оплату округлённой суммой',value:false}]:[]),
     {name:'note',label:'Комментарий',value:item?.note||''}
   ],async v=>{
     const target=item||{id:uid(),title:'',periodKey:v.period,planned:0,paid:0,note:''},oldPaid=num(target.paid);
     if(target.periodKey!==v.period){
       state.account.transactions.filter(t=>t.linkedId===`payment:${target.id}`).forEach(t=>{t.periodKey=v.period;});
     }
-    target.title=v.title.trim();target.periodKey=v.period;target.planned=num(v.planned);target.paid=num(v.paid);target.note=v.note;
+    target.title=v.title.trim();target.periodKey=v.period;target.planned=editedPayment(v.planned,target.planned);target.paid=v.bookRounded?wholePayment(v.paid):editedPayment(v.paid,oldPaid);target.note=v.note;
     if(!item)state.payments.push(target);
     recordAccountDelta(-(target.paid-oldPaid),{type:'expense',date:todayISO(),periodKey:target.periodKey,categoryId:'mandatory:payment',note:target.title||sectionLabel('payments'),linkedId:`payment:${target.id}`});
     await commit();closeModal();
@@ -2137,7 +2185,7 @@ function profileAvatarModal(){
 function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(28,Math.max(1,num(v.salaryDay)||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
 function appIconModal(){
   const a=appearanceSettings();
-  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.9.4',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
+  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.9.5',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
     if(v.appIcon)a.appIcon=await imageToDataUrl(v.appIcon,512,cropOptions(v,'appIcon'));
     await commit();closeModal();
   },{extraAction:a.appIcon?{label:'Вернуть свинку',handler:async()=>{delete a.appIcon;await commit();closeModal();}}:null});
@@ -2445,6 +2493,7 @@ function bindDelegatedEvents(){
   });
   document.addEventListener('change',async e=>{
     if(e.target.matches('[data-money]')&&!validateMoneyInput(e.target)){e.target.reportValidity();return;}
+    if(e.target.matches('[data-whole-payment]')&&e.target.value.trim())e.target.value=wholePayment(e.target.value);
     if(e.target.matches('[data-envelope-full-spent]')){const p=ensurePeriod(state,e.target.dataset.envelopePeriod);setEnvelopeFullySpent(p,e.target.dataset.envelopeFullSpent,e.target.checked);await commit();return;}
     if(e.target.matches('[data-mandatory-allocation]')){const p=selectedPeriod();if(e.target.dataset.mandatoryAllocation==='reserve')setReserveTarget(p,Math.max(0,parseMoney(e.target.value)));else (p.envelopeAllocations??={})[e.target.dataset.mandatoryAllocation]=Math.max(0,parseMoney(e.target.value));await commit();return;}
     if(e.target.matches('[data-category-plan]')){const p=e.target.dataset.envelopePeriod?ensurePeriod(state,e.target.dataset.envelopePeriod):selectedPeriod(),c=categoryById(e.target.dataset.categoryPlan);if(c){const amount=Math.max(0,parseMoney(e.target.value));setEnvelopeAllocation(p,c,amount);await commit()}return;}
@@ -2569,29 +2618,40 @@ function lifePreparation(item=null){
 }
 const LIFE_ACTIVITY_COLORS=['#537847','#b6547a','#526cad','#a2652b','#8254a6'];
 function boardLayoutDialog(){
-  const {cards,menu}=boardState(),draft={cards:[...cards],menu:[...menu]};
-  let group='cards',swap='';
+  const {cards,menu,views}=boardState(),draft={cards:[...cards],menu:[...menu],views:{...views}};
+  let group='cards',swap='',editing='';
   openModal('Настроить',[],async()=>{
     if(await saveBoard(b=>Object.assign(b,draft)))closeModal();
   },{submitLabel:'Готово'});
   const body=$('#modalBody');
   function render(){
+    if(editing){
+      const info=diaryDashboardSummary(),current=draft.views[editing]||0;
+      body.innerHTML=`<div class="db-editor">
+        ${boardButton('back',gardenLineIcon('chevronLeft',18)+' '+boardItems[editing][0],'db-back')}
+        ${widgetViews[editing].map((name,index)=>`<div class="db-option">
+          <div class="db-board" inert aria-hidden="true">${boardWidget(editing,info,index)}</div>
+          ${boardButton('view:'+index,`<span>${name}</span><i></i>`,'db-select',`aria-pressed="${current===index}"`)}
+        </div>`).join('')}</div>`;
+      return;
+    }
     const items=draft[group],isMenu=group==='menu',full=isMenu&&items.length===3;
     const available=boardOptions[group].filter(id=>!items.includes(id));
     const badge=id=>boardArt(boardItems[id][1])+`<b>${boardItems[id][0]}</b>`;
     const row=(id,j)=>{
       const label=boardItems[id][0];
-      const actions=j<0?dbIcon('add:'+id,full?'swap':'plus',(full?'Заменить вкладку на ':'Добавить · ')+label):
+      const actions=id==='finance'?'':j<0?dbIcon('add:'+id,full?'swap':'plus',(full?'Заменить вкладку на ':'Добавить · ')+label):
         (j>0?dbIcon('up:'+id,'arrowUp','Выше · '+label):'')+
         (j<items.length-1?dbIcon('down:'+id,'arrowDown','Ниже · '+label):'')+
         dbIcon('hide:'+id,'minus','Убрать · '+label);
-      return `<div class="db-arrange ${j<0?'available':''}">${badge(id)}${actions}</div>`;
+      const title=isMenu||j===-1?badge(id):boardButton('choose:'+id,boardArt(boardItems[id][1])+`<span><b>${label}</b><small>${widgetViews[id][draft.views[id]||0]} ›</small></span>`,'db-view');
+      return `<div class="db-arrange ${j===-1?'available':''}">${title}${actions}</div>`;
     };
     const tabs=[['cards','Главная'],['menu','Нижнее меню']].map(([id,title])=>boardButton('group:'+id,title,'',`aria-pressed="${group===id}"`)).join('');
     body.innerHTML=`<div class="db-editor">${swap?`<b>Вместо какой вкладки?</b>${items.map(id=>boardButton('swap:'+id,badge(id)+gardenLineIcon('chevronRight')+badge(swap),'db-swap')).join('')}${boardButton('group:menu','Назад','db-action')}`:
       `<div class="db-tabs">${tabs}</div>
       ${isMenu?`<div class="db-preview">${['dashboard','finance',...items].map(id=>`<div>${badge(id)}</div>`).join('')}</div>`:''}
-      ${items.length?`<div class="db-arrlist">${items.map(row).join('')}</div>`:''}
+      ${items.length||!isMenu?`<div class="db-arrlist">${isMenu?'':row('finance',-2)}${items.map(row).join('')}</div>`:''}
       ${available.length?`<small>${full?'Заменить вкладку':isMenu?'Добавить вкладку':'Добавить виджет'}</small><div class="db-arrlist">${available.map(id=>row(id,-1)).join('')}</div>`:''}`}</div>`;
     $('#modalSubmit').disabled=!!swap;
   }
@@ -2599,10 +2659,13 @@ function boardLayoutDialog(){
     const action=e.target.closest('[data-board]')?.dataset.board;
     if(!action)return;
     const [cmd,id]=action.split(':'),items=draft[group],i=items.indexOf(id);
-    if(cmd==='group'){group=id;swap='';}
+    if(cmd==='choose'){editing=id;body.scrollTop=0;}
+    else if(cmd==='back'){editing='';}
+    else if(cmd==='view'&&editing){draft.views[editing]=Number(id);editing='';}
+    else if(cmd==='group'){group=id;swap='';}
     else if(cmd==='add'&&i<0){
       if(group==='menu'&&items.length===3)swap=id;
-      else items.push(id);
+      else {items.push(id);if(group==='cards'){editing=id;body.scrollTop=0;}}
     }else if(cmd==='swap'&&i>=0&&swap){items[i]=swap;swap='';}
     else if(cmd==='hide'&&i>=0)items.splice(i,1);
     else if(cmd==='up'&&i>0)[items[i-1],items[i]]=[items[i],items[i-1]];

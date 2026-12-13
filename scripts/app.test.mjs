@@ -1412,3 +1412,65 @@ test('removed nutrition cannot be entered but legacy backups and the financial f
  assert.deepEqual(a.value('currentPeriod().categoryBudgets.food'),a.value('beforeFood'));
  assert.equal(a.value('validLifeData(state.life)'),true);
 });
+
+test('free timeline reconciles carry, reserves and intervening months without booking anything',()=>{
+  const a=app([2032,11,15,12]);
+  a.run(`
+    const previous=state.periods['2032-11'],now=currentPeriod(),next=state.periods['2033-01'];
+    previous.salary=284;setReserveTarget(previous,44);
+    now.salary=85;now.mandatory.housingPlan=70;
+    next.salary=92;setReserveTarget(next,64);
+    state.periods['2033-02'].mandatory.housingPlan=23;
+    const timeline=()=>monthFreePath(state,now.key,'2033-02');
+    const beforeTimeline=JSON.stringify(state);
+  `);
+  assert.deepEqual(a.value('timeline()'),{
+    opening:240,final:304,change:64,steps:[
+      {key:'2032-12',change:15},{key:'2033-01',change:72},{key:'2033-02',change:-23}
+    ]
+  });
+  assert.equal(a.run('JSON.stringify(state)===beforeTimeline'),true);
+  const old=a.value('timeline()');
+  a.run('confirmPeriodCarryover(state,now,284)');
+  assert.deepEqual(a.value('timeline()'),old);
+  a.run('next.extraIncome=19');
+  assert.equal(a.run('timeline().final'),323);
+  assert.equal(a.run("timeline().final===liveFreeBalance(state,state.periods['2033-02'])"),true);
+  assert.equal(a.run("monthFreePath(state,now.key,now.key).steps.length"),1);
+  assert.equal(a.run("monthFreePath(state,now.key,previous.key).final"),240);
+});
+
+test('month pin controls reflect saved pins without changing the amount or legacy backups',()=>{
+  const a=app();
+  a.run(`
+    const p=currentPeriod();p.salary=273;
+    p.selectedCategoryIds=['food','health'];p.pinnedCategoryIds=['health'];
+    const baseline=liveFreeBalance(state,p);
+    const legacy=structuredClone(state);
+    p.mandatory.pins=['payment'];
+    const restored=migrateBackupState(state);
+    const rows=monthRows(p,['payment']);
+  `);
+  assert.deepEqual(a.value('pinnedMandatory(legacy.periods[p.key])'),['housing']);
+  assert.deepEqual(a.value('pinnedMandatory(restored.periods[p.key])'),['payment']);
+  assert.deepEqual(a.value('restored.periods[p.key].pinnedCategoryIds'),['health']);
+  assert.match(a.run('rows'),/data-pin-category="food" aria-pressed="false"[^>]*><\/button>/);
+  assert.match(a.run('rows'),/data-pin-category="health" aria-pressed="true"[^>]*><span class="envelope-pin"/);
+  assert.equal(a.run('liveFreeBalance(state,p)===baseline'),true);
+});
+
+test('each month has a distinct offline cover and only future timelines expand',()=>{
+  const css=fs.readFileSync(new URL('../months.css',import.meta.url),'utf8');
+  const sw=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
+  const assets=new Set();
+  for(let m=1;m<=12;m++){
+    const file='./assets/months/'+m+'.png';
+    assert.ok(css.split('\n').some(line=>line.startsWith('#monthCover[data-month="'+m+'"]')&&line.includes(file)));
+    assert.ok(sw.includes("'"+file+"'"));
+    assets.add(fs.readFileSync(new URL('../'+file,import.meta.url)).toString('base64'));
+  }
+  assert.equal(assets.size,12);
+  const a=app();
+  assert.doesNotMatch(a.run('freeTimelineHtml(currentPeriod(),currentPeriod().key)'),/<details/);
+  assert.match(a.run('freeTimelineHtml(state.periods[shiftPeriodKey(currentPeriod().key,2)],currentPeriod().key)'),/<details class="free-path">/);
+});

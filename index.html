@@ -10,10 +10,11 @@
   <meta name="format-detection" content="telephone=no">
   <meta name="description" content="Личный трекер: финансы, активность и ежедневник.">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1.9.1">
-  <link rel="icon" type="image/png" href="./icons/favicon.png?v=1.9.1">
-  <link rel="stylesheet" href="./styles.css?v=1.9.1">
-  <link rel="stylesheet" href="./diary.css?v=1.9.1">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1.9.2">
+  <link rel="icon" type="image/png" href="./icons/favicon.png?v=1.9.2">
+  <link rel="stylesheet" href="./styles.css?v=1.9.2">
+  <link rel="stylesheet" href="./diary.css?v=1.9.2">
+  <link rel="stylesheet" href="./months.css?v=1.9.2">
   <title>Делишки</title>
 </head>
 <body>
@@ -28,18 +29,30 @@
 
     <main class="main-content">
       <section id="dashboard" class="screen"><div id="gardenHome" class="garden-root"></div></section>
+      <div id="monthCover" hidden>
+        <button id="prevMonth" aria-label="Предыдущий месяц"></button>
+        <button id="nextMonth" aria-label="Следующий месяц"></button>
+        <button type="button" id="monthTitle" aria-haspopup="dialog"></button>
+      </div>
       <nav id="financeSectionNav" class="finance-section-nav" aria-label="Разделы финансов" hidden></nav>
       <section id="life" class="screen"><div id="lifeContent"></div></section>
       <section id="home" class="screen active">
 
-        <div class="month-receipt"><div class="month-switcher receipt-period"><button id="prevMonth" aria-label="Предыдущий месяц"></button><div><button type="button" id="monthTitle" aria-haspopup="dialog"></button></div><button id="nextMonth" aria-label="Следующий месяц"></button></div><h2 class="receipt-title">Мой месяц</h2>
-        <article id="freeCard" class="hero-card status-good">
-          <button type="button" class="hero-orbit" id="editPeriodBtn" aria-label="Параметры выбранного месяца">План</button>
-          <div class="hero-card-head"><span>Можно потратить</span><span class="hero-card-actions"><button id="undoLastBtn" class="mini-icon undo-action-button" type="button" aria-label="Отменить последнее действие" title="Отменить последнее действие"></button><button id="editBalanceBtn" class="mini-icon" aria-label="Изменить сумму «Можно потратить»"></button></span></div>
-          <strong id="freeValue" hidden>0 BYN</strong><label class="receipt-balance-input"><input id="receiptBalanceInput" inputmode="decimal" aria-label="Можно потратить, BYN" autocomplete="off"><span>&nbsp;BYN</span></label><p class="hero-caption">После всех запланированных расходов</p><details class="balance-breakdown"><summary>Как считается</summary><small id="freeMeta"></small></details>
-        </article>
-<div class="receipt-columns"><span class="receipt-category-heading">Категория<button id="addCategoryBtn" class="text-button" type="button" aria-label="Добавить категорию"></button></span><span>Всего распределено</span><span>Осталось</span></div><div id="categoryList" class="category-list"></div>
-        <div id="receiptTotals" class="receipt-totals"></div><p id="receiptSalaryNote" class="receipt-salary-note"></p><button id="carryoverBtn" type="button" class="text-button" hidden>Перенос остатка с прошлого месяца</button></div><details class="account-history-disclosure"><summary>История операций</summary><div id="accountHistory" class="history-list"></div></details><div id="dailyActions">        <div id="homeQuickActions" class="quick-actions" aria-label="Быстрые действия"></div>
+        <div class="month-receipt">
+          <div class="receipt-columns"><span class="receipt-category-heading">Категория<button id="addCategoryBtn" class="text-button" type="button" aria-label="Добавить категорию"></button></span><span>Выделено</span><span>Осталось</span></div><div id="categoryList" class="category-list"></div>
+          <section id="freeTimeline" aria-live="polite" aria-label="Копилочка · свободный остаток в BYN"></section>
+          <div class="month-tools"><button type="button" class="text-button" id="editPeriodBtn" aria-label="Параметры выбранного месяца">План</button><div id="utilityAction"></div></div>
+          <button id="carryoverBtn" type="button" class="text-button" hidden>Перенос остатка с прошлого месяца</button>
+          <p id="receiptSalaryNote" class="receipt-salary-note"></p>
+          <details class="month-details"><summary>Итоги месяца</summary>
+            <article id="freeCard" class="hero-card status-good">
+              <div class="hero-card-head"><span>Свободно</span><span class="hero-card-actions"><button id="undoLastBtn" class="mini-icon undo-action-button" type="button" aria-label="Отменить последнее действие" title="Отменить последнее действие"></button><button id="editBalanceBtn" class="mini-icon" aria-label="Изменить свободный остаток"></button></span></div>
+              <strong id="freeValue" hidden>0 BYN</strong><label class="receipt-balance-input">Свободно <input id="receiptBalanceInput" inputmode="decimal" aria-label="Свободно для трат, BYN" autocomplete="off"><span>&nbsp;BYN</span></label><p class="hero-caption">После всех запланированных расходов</p><details class="balance-breakdown"><summary>Как считается</summary><small id="freeMeta"></small></details>
+            </article>
+            <div id="receiptTotals" class="receipt-totals"></div>
+          </details>
+        </div>
+        <details class="account-history-disclosure"><summary>История операций</summary><div id="accountHistory" class="history-list"></div></details><div id="dailyActions">        <div id="homeQuickActions" class="quick-actions" aria-label="Быстрые действия"></div>
         <button id="editQuickActionsBtn" type="button" class="mini-icon" aria-label="Настроить быстрые действия"></button>
 </div><div id="dailySummary">        <div class="section-row home-section-title"><h2>Сейчас</h2><span class="section-hint">Текущий период</span></div>
         <div class="home-summary-list">
@@ -128,6 +141,6 @@
       setTimeout(()=>unavailable('Приложение загружается дольше обычного. Можно попробовать открыть снова, не удаляя данные.'),12000);
     })();
   </script>
-  <script id="finansiBundle" src="./app.bundle.js?v=1.9.1"></script>
+  <script id="finansiBundle" src="./app.bundle.js?v=1.9.2"></script>
 </body>
 </html>

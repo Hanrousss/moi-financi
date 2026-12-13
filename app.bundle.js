@@ -1747,7 +1747,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.9.1';
+const APP_BUILD='1.9.2';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -2291,7 +2291,7 @@ function applyAppearance(){
     'icon-frame':t.soft,'icon-frame-line':t.line,dark:t.dark,'on-dark':t.onDark,'on-accent':t.onAccent||t.ink,'surface-soft':t.soft};
   Object.entries(tokens).forEach(([key,value])=>root.style.setProperty(`--${key}`,value));
   root.dataset.theme='receipt';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',t.bg);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',activeScreen==='home'?'#19131f':t.bg);
   document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.4.70');
   document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.4.70');
 }
@@ -2690,10 +2690,69 @@ function mandatoryEnvelope(period,kind,plan,spent){
   const allocated=num(period.envelopeAllocations?.[kind]??plan);
   return applyEnvelopeFullSpent(period,'mandatory:'+kind,{allocated,planned:plan,spent,remaining:roundMoney(allocated-spent)});
 }
+// Differences of free balances already include all intervening transfers and reserve changes.
+function monthFreePath(data,currentKey,selectedKey){
+  const first=selectedKey<currentKey?selectedKey:currentKey;
+  const rows=financialForecast(data,selectedKey,first);
+  const start=rows.findIndex(row=>row.key===first);
+  const opening=roundMoney(rows[start].carry-(rows[start-1]?.reserve||0));
+  const steps=rows.slice(start).map((row,i)=>({
+    key:row.key,change:roundMoney(row.free-(i?rows[start+i-1].free:opening))
+  }));
+  const final=rows.at(-1).free;
+  return {opening,final,change:roundMoney(final-opening),steps};
+}
+
+function freeTimelineHtml(period,currentKey){
+  const {opening,final,change,steps}=monthFreePath(state,currentKey,period.key);
+  const count=steps.length,past=period.key<currentKey;
+  const amount=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2});
+  const signed=n=>(n>0?'+':'')+amount(n);
+  const month=MONTHS_RU[Number(period.key.slice(5))-1].toLowerCase();
+  const plural={one:'месяц',few:'месяца',many:'месяцев'}[new Intl.PluralRules('ru').select(count)];
+  const label=count===1?'за '+month:'за '+count+' '+plural;
+  const genitive=new Intl.DateTimeFormat('ru-RU',{month:'long',day:'numeric'})
+    .formatToParts(new Date(Number(period.key.slice(0,4)),Number(period.key.slice(5))-1,1))
+    .find(part=>part.type==='month').value;
+  const summary=`<span class="point"><b>${amount(opening)}</b>${past?'В начале':'Сейчас'}</span>
+    <span class="increase"><b>${signed(change)}</b><i aria-hidden="true"></i><span>${label}${count>1?'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>':''}</span></span>
+    <span class="point goal"><b class="${final<0?'deficit':''}">${amount(final)}</b>${past?'Итог':'К концу'} ${genitive}</span>`;
+  if(count===1)return `<div class="free-line">${summary}</div>`;
+  const ticks=steps.map(({key,change})=>`<span class="month-tick" aria-label="${periodTitle(key)} ${signed(change)} BYN"><b>${signed(change)}</b>${MONTHS_RU[Number(key.slice(5))-1].slice(0,3).toLowerCase()}</span>`).join('');
+  return `<details class="free-path"><summary class="free-line">${summary}</summary>
+    <div class="step-scroll"><div class="month-steps" aria-label="Изменения по месяцам">${ticks}</div></div></details>`;
+}
+
+function pinnedMandatory(period){
+  return Array.isArray(period.mandatory.pins)?period.mandatory.pins:['housing'];
+}
+
+function categoryPin(id,name,pinned,mandatory=false){
+  return `<button type="button" class="month-pin" ${mandatory?'data-pin-mandatory':'data-pin-category'}="${esc(id)}" aria-pressed="${pinned}" aria-label="Закрепить категорию «${esc(name)}»">${pinned?envelopePin:''}</button>`;
+}
+
+function monthRows(period,sections){
+  const pins=pinnedMandatory(period);
+  const fixed=[['housing',mandatoryLabel('housing'),period.mandatory.housingPlan,period.mandatory.housingSpent]];
+  if(sections.includes('payment')){
+    const plan=state.payments.filter(item=>item.periodKey===period.key).reduce((sum,item)=>sum+num(item.planned),0);
+    fixed.push(['payment',sectionLabel('payments'),roundMoney(plan),periodPaymentsPaid(state,period.key)]);
+  }
+  if(sections.includes('reserve')||financialMonthForecast(state,period.key).reserve>0)
+    fixed.push(['reserve',mandatoryLabel('reserve'),period.mandatory.reservePlan,period.mandatory.reserveAllocated]);
+  const categories=orderedMonthCategories(period);
+  return [true,false].flatMap(pinned=>[
+    ...fixed.filter(([id])=>pins.includes(id)===pinned).map(([id,name,plan,spent])=>renderMandatoryCard(name,num(plan),num(spent),id)),
+    ...categories.filter(c=>period.pinnedCategoryIds.includes(c.id)===pinned).map(c=>renderCategorySummary(c,period))
+  ]).join('');
+}
+
+
 function renderMandatoryCard(name,plan,spent,kind){
-  if(kind==='reserve'){const r=financialMonthForecast(state,selectedPeriod().key);return `<article class="receipt-item"><div class="receipt-row reserve-summary-row"><button type="button" class="receipt-name text-button" data-edit-mandatory="reserve"><b>${esc(name)}</b><small>На конец месяца</small></button><span class="receipt-number"><input class="receipt-allocation" data-mandatory-allocation="reserve" ${moneyInputAttributes(0)} value="${r.reserve}" aria-label="Резерв на конец месяца, BYN"></span><button type="button" class="text-button" data-use-reserve>Использовать</button></div></article>`;}
+  const pin=categoryPin(kind,name,pinnedMandatory(selectedPeriod()).includes(kind),true);
+  if(kind==='reserve'){const r=financialMonthForecast(state,selectedPeriod().key);return `<article class="receipt-item"><div class="receipt-row reserve-summary-row">${pin}<button type="button" class="receipt-name text-button" data-edit-mandatory="reserve"><b>${esc(name)}</b></button><span class="receipt-number"><input class="receipt-allocation" data-mandatory-allocation="reserve" ${moneyInputAttributes(0)} value="${r.reserve}" aria-label="Резерв на конец месяца, BYN"></span><button type="button" class="text-button" data-use-reserve aria-label="Использовать резерв">Взять</button></div></article>`;}
   const action=kind==='payment'?'data-payment-card':`data-edit-mandatory="${kind}"`,e=mandatoryEnvelope(selectedPeriod(),kind,plan,spent);
-  return `<article class="receipt-item"><div class="receipt-row"><button class="receipt-name text-button" ${action}>${kind==='housing'?envelopePin:''}<b class="${e.allocated>0&&e.remaining<=0?'paid-in-ink':''}">${esc(name)}</b></button><span class="receipt-number"><input class="receipt-allocation" data-mandatory-allocation="${kind}" ${moneyInputAttributes(0)} value="${e.allocated||''}" placeholder="${plan||'0'}" aria-label="Отложено: ${esc(name)}">${allocationRecommendation(selectedPeriod(),'mandatory:'+kind,e.allocated)}</span><span class="receipt-number ${e.remaining<0?'negative-number':''}">${e.remaining.toLocaleString('ru-RU')}</span></div></article>`;
+  return `<article class="receipt-item"><div class="receipt-row">${pin}<button class="receipt-name text-button" ${action}><b class="${e.allocated>0&&e.remaining<=0?'paid-in-ink':''}">${esc(name)}</b></button><span class="receipt-number"><input class="receipt-allocation" data-mandatory-allocation="${kind}" ${moneyInputAttributes(0)} value="${e.allocated||''}" placeholder="${plan||'0'}" aria-label="Отложено: ${esc(name)}">${allocationRecommendation(selectedPeriod(),'mandatory:'+kind,e.allocated)}</span><span class="receipt-number ${e.remaining<0?'negative-number':''}">${e.remaining.toLocaleString('ru-RU')}</span></div></article>`;
 }
 function renderUtilityEnvelope(period){
   const utility=period.passThroughs?.[0];
@@ -2966,7 +3025,7 @@ function bindCheckpoints(list=$('#categoryList')){
 function renderCategorySummary(category,period){
   const id=esc(category.id),e=envelopeSummary(period,category),pinned=(period.pinnedCategoryIds||[]).includes(category.id);
   const allocated=`<input class="receipt-allocation" data-category-plan="${id}" ${moneyInputAttributes(0)} value="${e.allocated||''}" placeholder="${e.planned||'0'}" aria-label="Всего распределено: ${esc(category.name)}">`;
-  return `<article class="receipt-item" data-month-category="${id}" data-category="${id}"><div class="receipt-row"><button type="button" class="receipt-name text-button" data-layer-title>${pinned?envelopePin:''}<b class="${e.allocated>0&&e.remaining<=0?'paid-in-ink':''}">${esc(category.name)}</b></button><span class="receipt-number">${allocated}${allocationRecommendation(period,category.id,e.allocated)}</span>${[e.remaining].map(v=>`<span class="receipt-number ${v<0?'negative-number':''}">${num(v).toLocaleString('ru-RU',{maximumFractionDigits:2})}</span>`).join('')}</div>${categoryDragHandle(category.id)}</article>`;
+  return `<article class="receipt-item" data-month-category="${id}" data-category="${id}"><div class="receipt-row">${categoryPin(category.id,category.name,pinned)}<button type="button" class="receipt-name text-button" data-layer-title><b class="${e.allocated>0&&e.remaining<=0?'paid-in-ink':''}">${esc(category.name)}</b></button><span class="receipt-number">${allocated}${allocationRecommendation(period,category.id,e.allocated)}</span>${[e.remaining].map(v=>`<span class="receipt-number ${v<0?'negative-number':''}">${num(v).toLocaleString('ru-RU',{maximumFractionDigits:2})}</span>`).join('')}</div>${categoryDragHandle(category.id)}</article>`;
 }
 function renderCategoryCard(category,period){
   const e=envelopeSummary(period,category);
@@ -3019,22 +3078,27 @@ function renderMonth(){
   const p=selectedPeriod();
   reconcileCheckpointBudgets();
   const sections=mandatorySections(p);
-  $('#monthTitle').textContent=periodTitle(p.key);
-  $('#categoryList').innerHTML=[
-    renderMandatoryCard(mandatoryLabel('housing'),num(p.mandatory.housingPlan),num(p.mandatory.housingSpent),'housing'),
-    ...orderedMonthCategories(p).filter(category=>(p.pinnedCategoryIds||[]).includes(category.id)).map(category=>renderCategorySummary(category,p)),
-    sections.includes('payment')?renderMandatoryCard(sectionLabel('payments'),roundMoney(state.payments.filter(item=>item.periodKey===p.key).reduce((sum,item)=>sum+num(item.planned),0)),periodPaymentsPaid(state,p.key),'payment'):null,
-    (sections.includes('reserve')||financialMonthForecast(state,p.key).reserve>0)?renderMandatoryCard(mandatoryLabel('reserve'),num(p.mandatory.reservePlan),num(p.mandatory.reserveAllocated),'reserve'):null,
-
-    ...orderedMonthCategories(p).filter(category=>!(p.pinnedCategoryIds||[]).includes(category.id)).map(category=>renderCategorySummary(category,p)),
-    renderUtilityEnvelope(p)
-  ].filter(Boolean).join('');
+  const [year,month]=p.key.split('-').map(Number);
+  const cover=$('#monthCover');
+  cover.hidden=activeScreen!=='home';
+  cover.setAttribute?.('data-month',String(month));
+  $('#monthTitle').innerHTML=MONTHS_RU[month-1]+' <small>'+year+'</small>';
+  $('#categoryList').innerHTML=monthRows(p,sections);
+  $('#utilityAction').innerHTML=renderUtilityEnvelope(p);
+  const timeline=$('#freeTimeline');
+  const keepOpen=timeline.getAttribute?.('data-period')===p.key&&timeline.querySelector('details[open]');
+  timeline.setAttribute?.('data-period',p.key);
+  timeline.innerHTML=freeTimelineHtml(p,currentPeriod().key);
+  const path=timeline.querySelector('details');
+  if(path){
+    path.ontoggle=()=>{
+      if(!path.open)return;
+      const scroll=path.querySelector('.step-scroll');
+      scroll.scrollLeft=scroll.scrollWidth;
+    };
+    if(keepOpen)path.open=true;
+  }
   for(const el of document.querySelectorAll('[data-receipt-category]'))if(opened.includes(el.dataset.receiptCategory))el.open=true;
-  const totals=orderedMonthCategories(p).map(c=>envelopeSummary(p,c));
-  totals.push(mandatoryEnvelope(p,'housing',num(p.mandatory.housingPlan),num(p.mandatory.housingSpent)));
-  if(sections.includes('payment')){const planned=state.payments.filter(item=>item.periodKey===p.key).reduce((sum,item)=>sum+num(item.planned),0);totals.push(mandatoryEnvelope(p,'payment',planned,periodPaymentsPaid(state,p.key)));}
-  if(sections.includes('reserve'))totals.push(mandatoryEnvelope(p,'reserve',num(p.mandatory.reservePlan),num(p.mandatory.reserveAllocated)));
-  const sum=key=>roundMoney(totals.reduce((total,e)=>total+num(e[key]),0));
   $('#receiptTotals').innerHTML=financialMonthSummaryHtml(p);
   renderFinancialYear();
   const accountRows=[...(state.account.transactions||[])].filter(transaction=>accountTransactionPeriodKey(state,transaction)===p.key).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
@@ -3189,7 +3253,10 @@ function renderNav(){
   $('#navExpenseBtn').style.order=String(Math.ceil(visible.length/2)*2-1);
   nav.classList.toggle('icons-only',!labels);
   $$('.bottom-nav button[data-nav]').forEach(button=>{const item=navDefaults.find(item=>item.id===button.dataset.nav),shown=visible.includes(item.id);button.style.order=String(visible.indexOf(item.id)*2);button.hidden=!shown;button.setAttribute('aria-label',sectionLabel(item.id));button.setAttribute('aria-current',activeScreen===item.id?'page':'false');button.innerHTML=`<span class="nav-symbol">${navItemIconHtml(item,29)}</span>${labels?`<small>${esc(sectionLabel(item.id))}</small>`:''}`;button.classList.toggle('active',activeScreen===item.id);});
-  $('#settingsBtn').innerHTML=navItemIconHtml(settingsControlDefault,21);$('#closeOverlayBtn').innerHTML=icon('close',21);
+  const settingsIcon=navIconSettings().settings;
+  const defaultGear=(!settingsIcon?.image||settingsIcon.image===PACK_NAV.settings)&&(!settingsIcon?.icon||settingsIcon.icon==='settings');
+  $('#settingsBtn').innerHTML=activeScreen==='home'&&defaultGear?gardenLineIcon('settings',21):navItemIconHtml(settingsControlDefault,21);
+  $('#closeOverlayBtn').innerHTML=icon('close',21);
   $('#prevMonth').innerHTML=icon('chevronLeft');$('#nextMonth').innerHTML=icon('chevronRight');$('#foodPrevMonth').innerHTML=icon('chevronLeft');$('#foodNextMonth').innerHTML=icon('chevronRight');
   renderQuickActions();
   $('#undoLastBtn').innerHTML=icon('undo',18);
@@ -3197,7 +3264,7 @@ function renderNav(){
 }
 function fitReceiptAmounts(){
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-  for(const el of document.querySelectorAll('.receipt-number,#receiptBalanceInput')){
+  for(const el of document.querySelectorAll('.receipt-number,#receiptBalanceInput,.free-line b')){
     const input=el.matches('input')?el:el.querySelector('input'),target=input||el;
     target.style.fontSize='';
     const style=getComputedStyle(target),text=input?input.value:el.textContent;
@@ -3810,7 +3877,7 @@ function bindOrderEditing(){
     const row=e.target.closest('[data-month-category],[data-order-section]');
     if(!row||container(row)?.classList.contains('editing-order'))return;
     if(row.hasAttribute('data-month-category')&&!e.target.closest('.receipt-row'))return;
-    if(e.target.closest('.settings-actions'))return;
+    if(e.target.closest('.settings-actions,.month-pin'))return;
     pending={x:e.clientX,y:e.clientY,id:e.pointerId,timer:setTimeout(()=>{
       start(row);heldRow=row;stop();
     },1500)};
@@ -3822,6 +3889,13 @@ function bindOrderEditing(){
   document.addEventListener('contextmenu',e=>{if(pending||heldRow)e.preventDefault();});
   document.addEventListener('click',e=>{
     if(heldRow?.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();heldRow=null;return;}
+    const fixedPin=e.target.closest('[data-pin-mandatory]');
+    if(fixedPin){
+      e.preventDefault();e.stopImmediatePropagation();
+      const p=selectedPeriod(),id=fixedPin.dataset.pinMandatory,ids=pinnedMandatory(p);
+      p.mandatory.pins=ids.includes(id)?ids.filter(item=>item!==id):[...ids,id];
+      commit();return;
+    }
     const pin=e.target.closest('[data-pin-category]');
     if(pin){e.preventDefault();e.stopImmediatePropagation();const p=selectedPeriod(),id=pin.dataset.pinCategory,ids=p.pinnedCategoryIds||[];p.pinnedCategoryIds=ids.includes(id)?ids.filter(x=>x!==id):[...ids,id];commit();return;}
     const rename=e.target.closest('[data-rename-budget-category]');

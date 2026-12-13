@@ -1,5 +1,5 @@
 import {
-  financialForecast, financialMonthForecast, financialYearOverview, savingsMonthPlan, setSavingsMonthPlan, setReserveTarget, releaseReserve, confirmPeriodCarryover,
+  financialForecast, financialMonthForecast, savingsMonthPlan, setSavingsMonthPlan, setReserveTarget, confirmPeriodCarryover,
   VERSION, MONTHS_RU, uid, roundMoney, parseMoney, formatByn, formatUsd,
   periodKeyForDate, shiftPeriodKey, periodTitle, formatPeriodRange,
   periodStart, periodEnd, currentWeekIndex, daysToNextSalary,
@@ -18,7 +18,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.9.2';
+const APP_BUILD='1.9.3';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -279,6 +279,14 @@ async function refreshCurrentPeriod(){
 }
 
 function selectedPeriod(){const p=ensurePeriod(state,selectedPeriodKey);syncPeriodAutoClosedWeeks(p);return p;}
+// A price suffix belongs to the underlying record, not the compact category label.
+function categoryCaption(category){
+  const name=String(category?.name||'');
+  const trimPrice=value=>value.replace(/\s+·\s*\$\s*\d+(?:[.,]\d+)?\s*$/u,'').trim();
+  const short=trimPrice(name);
+  if(!short||short===name)return name;
+  return state.categories.some(other=>other.id!==category.id&&trimPrice(String(other.name||''))===short)?name:short;
+}
 function categoryById(id){return state.categories.find(c=>c.id===id);}
 function periodSavingsDeposited(key){return roundMoney(state.savings.filter(t=>t.type==='deposit'&&savingsTransactionPeriodKey(state,t)===key).reduce((s,t)=>s+num(t.amountUsd),0));}
 function syncPeriodAutoClosedWeeks(){return false;}
@@ -450,7 +458,6 @@ function optionalCategories(period){
   return visibleCategories().filter(c=>!ids.includes(c.id));
 }
 function totalOpenNeeds(){return envelopePlanItems(petViewPeriod(),'pet').filter(n=>!n.completed).reduce((s,n)=>s+num(n.costByn),0);}
-function dashboardStatus(value){return value<0?'status-bad':'status-good';}
 function txSavingCurrency(t){return t.currency||'usd';}
 function savingTxUsd(t){return txSavingCurrency(t)==='byn'?0:num(t.amountUsd);}
 function savingTxByn(t){return txSavingCurrency(t)==='byn'?num(t.amountByn):0;}
@@ -601,8 +608,9 @@ function expensePickerModal(){
   const period=currentPeriod(),categories=orderedMonthCategories(period);
   openModal('Деньги',[],null);
   $('#modalBackdrop').classList.add('expense-picker-modal');
-  const mandatory=[{id:'housing',name:mandatoryLabel('housing')},...mandatorySections(period).map(id=>({id,name:id==='payment'?sectionLabel('payments'):mandatoryLabel('reserve')}))];
-  $('#modalBody').innerHTML=`<button type="button" class="money-menu-button save-money-choice" data-picker-save><span>Отложить</span></button><h3 class="expense-picker-label">− Траты</h3><div class="expense-picker-list" role="group" aria-label="Категории трат">${mandatory.map(c=>`<button type="button" class="money-menu-button" data-picker-mandatory="${c.id}">${esc(c.name)}</button>`).join('')}${categories.map(c=>`<button type="button" class="money-menu-button" data-picker-category="${esc(c.id)}">${categoryIconHtml(c,22)}<span>${esc(c.name)}</span></button>`).join('')}</div>`;
+  const mandatory=[{id:'housing',name:mandatoryLabel('housing')}];
+  if(mandatorySections(period).includes('payment'))mandatory.push({id:'payment',name:sectionLabel('payments')});
+  $('#modalBody').innerHTML=`<button type="button" class="money-menu-button save-money-choice" data-picker-save><span>Отложить</span></button><h3 class="expense-picker-label">− Траты</h3><div class="expense-picker-list" role="group" aria-label="Категории трат">${mandatory.map(c=>`<button type="button" class="money-menu-button" data-picker-mandatory="${c.id}">${esc(c.name)}</button>`).join('')}${categories.map(c=>`<button type="button" class="money-menu-button" data-picker-category="${esc(c.id)}">${categoryIconHtml(c,22)}<span>${esc(categoryCaption(c))}</span></button>`).join('')}</div>`;
   $('#modalBody').onclick=e=>{
     if(e.target.closest('[data-picker-save]')){savingsModal('deposit');return;}
     const category=e.target.closest('[data-picker-category]');if(category){quickExpenseModal(category.dataset.pickerCategory);return;}
@@ -611,15 +619,14 @@ function expensePickerModal(){
   $('#modalBody [data-picker-save]').focus();
 }
 function mandatoryExpenseModal(kind){
-  if(kind==='reserve'){reservePlanModal();return;}
+  if(!['housing','payment'].includes(kind))return;
   const period=currentPeriod(),name=kind==='payment'?sectionLabel('payments'):mandatoryLabel(kind);
   openModal('Трата · '+name,[{name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true}],async values=>{
     const amount=roundMoney(num(values.amount));if(amount<=0){toast('Введи сумму расхода');return;}
     let linkedId='';
     if(kind==='housing')period.mandatory.housingSpent=roundMoney(num(period.mandatory.housingSpent)+amount);
-    else if(kind==='reserve')period.mandatory.reserveAllocated=roundMoney(num(period.mandatory.reserveAllocated)+amount);
     else{let payment=state.payments.find(item=>item.periodKey===period.key&&num(item.paid)<num(item.planned))||state.payments.find(item=>item.periodKey===period.key);if(!payment){payment={id:uid(),periodKey:period.key,planned:0,paid:0};state.payments.push(payment);}payment.paid=roundMoney(num(payment.paid)+amount);linkedId='payment:'+payment.id;}
-    recordAccountDelta(-amount,{type:kind==='reserve'?'transfer_out':'expense',date:todayISO(),periodKey:period.key,categoryId:'mandatory:'+kind,linkedId,note:name});
+    recordAccountDelta(-amount,{type:'expense',date:todayISO(),periodKey:period.key,categoryId:'mandatory:'+kind,linkedId,note:name});
     await commit();closeModal();
   },{submitLabel:'Учесть расход'});
 }
@@ -875,7 +882,6 @@ function greetGardenPig(button){
 function statusClass(value){return value<0?'negative':value===0?'neutral':'positive';}
 function budgetToneClass(plan,available){return available<0?'card-negative':num(plan)>0&&available<=num(plan)*0.2?'card-warning':'';}
 function budgetValueClass(plan,available){return available<0?'negative-number':num(plan)>0&&available<=num(plan)*0.2?'warning-number':'';}
-function editableAccountBalance(){return freeAfterPlans(currentPeriod());}
 function periodSpentDigest(period){
   const rows=[];
   const add=(name,spent)=>{const value=roundMoney(num(spent));if(value>0)rows.push({name,spent:value});};
@@ -884,7 +890,7 @@ function periodSpentDigest(period){
   add(sectionLabel('savings'),periodSavingsDepositedByn(state,period.key));
   state.categories.forEach(category=>{
     const budget=categoryBudget(period,category);
-    add(category.name,envelopeSummary(period,category).spent);
+    add(categoryCaption(category),envelopeSummary(period,category).spent);
   });
   Object.entries(period.categoryBudgets).filter(([id])=>!categoryById(id)).forEach(([,budget])=>add(budget.archivedName||'Удаленная категория',budget.spent));
   rows.sort((a,b)=>b.spent-a.spent);
@@ -893,35 +899,21 @@ function periodSpentDigest(period){
 }
 function renderHome(){
   const p=selectedPeriod(),isCurrent=p.key===currentPeriod().key;
-  const free=freeAfterPlans(p);
   const foodCategory=state.categories.find(c=>c.kind==='food');
   const weekPlan=envelopeSummary(p,foodCategory).remaining;
-  const forecast=financialMonthForecast(state,p.key),account=forecast.availableNow,reserved=forecast.remaining;
   $('#dailyActions').hidden=!isCurrent;
   const salaryNote=$('#receiptSalaryNote');salaryNote.hidden=!isCurrent;salaryNote.textContent='До зарплаты — '+pluralDays(daysToNextSalary(new Date(),state.settings.salaryDay));
   $('#dailySummary').hidden=!isCurrent;
   $('#carryoverBtn').hidden=!(isCurrent&&state.settings.carryoverStartPeriod&&p.key>state.settings.carryoverStartPeriod&&!p.carryoverConfirmed);
-  $('#editBalanceBtn').hidden=!isCurrent;
-  $('#freeValue').textContent=formatByn(free);
-  const balanceInput=$('#receiptBalanceInput');
-  $('#freeCard').setAttribute?.('data-balance-tone',free>0?'positive':free<0?'negative':'zero');
-  balanceInput.value=String(roundMoney(free)).replace('.',',');
-  balanceInput.style.width=Math.max(1,balanceInput.value.length)+'ch';
-  balanceInput.style.setProperty?.('--balance-width',Math.max(1,balanceInput.value.length)+'ch');
-  $('#freeMeta').textContent=`С учётом переноса: ${formatByn(account)} · Осталось по плану: ${formatByn(reserved)} · Резерв на конец: ${formatByn(forecast.reserve)}`;
-  $('#freeCard').className=`hero-card ${dashboardStatus(free)}`;
   $('#weekPlan').textContent=formatByn(weekPlan);
   $('#weekCard span').textContent=`${sectionLabel('food')} · осталось на месяц`;
-  $('#weekCard small').textContent=periodTitle(p.key);
   $('#weekCard').classList.toggle('card-negative',weekPlan<0);
   renderHomeInfo(p);
   const digestText=periodSpentDigest(p), digestTrack=$('#spendDigest');
   digestTrack.innerHTML='<span></span>';
   digestTrack.querySelector('span').textContent=digestText;
   digestTrack.querySelector('span').dataset.repeat=digestText;
-  $('#undoLastBtn').disabled=!undoState;
-
-  $('#weekCard').hidden=!monthCategoryIds(p).some(id=>categoryById(id)?.kind==='food');
+  $('#weekCard').hidden=activeScreen!=='home'||!isCurrent||!monthCategoryIds(p).includes(foodCategory.id);
 }
 
 function metric(label,value,fieldHtml=''){return `<div class="metric"><span>${label}</span>${fieldHtml||`<strong>${value}</strong>`}</div>`;}
@@ -966,7 +958,8 @@ function monthFreePath(data,currentKey,selectedKey){
   const first=selectedKey<currentKey?selectedKey:currentKey;
   const rows=financialForecast(data,selectedKey,first);
   const start=rows.findIndex(row=>row.key===first);
-  const opening=roundMoney(rows[start].carry-(rows[start-1]?.reserve||0));
+  const heldAtStart=data.periods[first]?.carryoverReserveByn??rows[start-1]?.reserve??0;
+  const opening=roundMoney(rows[start].carry-heldAtStart);
   const steps=rows.slice(start).map((row,i)=>({
     key:row.key,change:roundMoney(row.free-(i?rows[start+i-1].free:opening))
   }));
@@ -982,12 +975,9 @@ function freeTimelineHtml(period,currentKey){
   const month=MONTHS_RU[Number(period.key.slice(5))-1].toLowerCase();
   const plural={one:'месяц',few:'месяца',many:'месяцев'}[new Intl.PluralRules('ru').select(count)];
   const label=count===1?'за '+month:'за '+count+' '+plural;
-  const genitive=new Intl.DateTimeFormat('ru-RU',{month:'long',day:'numeric'})
-    .formatToParts(new Date(Number(period.key.slice(0,4)),Number(period.key.slice(5))-1,1))
-    .find(part=>part.type==='month').value;
   const summary=`<span class="point"><b>${amount(opening)}</b>${past?'В начале':'Сейчас'}</span>
     <span class="increase"><b>${signed(change)}</b><i aria-hidden="true"></i><span>${label}${count>1?'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>':''}</span></span>
-    <span class="point goal"><b class="${final<0?'deficit':''}">${amount(final)}</b>${past?'Итог':'К концу'} ${genitive}</span>`;
+    <span class="point goal"><b class="${final<0?'deficit':''}">${amount(final)}</b>${past?'Итог':'Прогноз'}</span>`;
   if(count===1)return `<div class="free-line">${summary}</div>`;
   const ticks=steps.map(({key,change})=>`<span class="month-tick" aria-label="${periodTitle(key)} ${signed(change)} BYN"><b>${signed(change)}</b>${MONTHS_RU[Number(key.slice(5))-1].slice(0,3).toLowerCase()}</span>`).join('');
   return `<details class="free-path"><summary class="free-line">${summary}</summary>
@@ -1009,8 +999,6 @@ function monthRows(period,sections){
     const plan=state.payments.filter(item=>item.periodKey===period.key).reduce((sum,item)=>sum+num(item.planned),0);
     fixed.push(['payment',sectionLabel('payments'),roundMoney(plan),periodPaymentsPaid(state,period.key)]);
   }
-  if(sections.includes('reserve')||financialMonthForecast(state,period.key).reserve>0)
-    fixed.push(['reserve',mandatoryLabel('reserve'),period.mandatory.reservePlan,period.mandatory.reserveAllocated]);
   const categories=orderedMonthCategories(period);
   return [true,false].flatMap(pinned=>[
     ...fixed.filter(([id])=>pins.includes(id)===pinned).map(([id,name,plan,spent])=>renderMandatoryCard(name,num(plan),num(spent),id)),
@@ -1021,7 +1009,6 @@ function monthRows(period,sections){
 
 function renderMandatoryCard(name,plan,spent,kind){
   const pin=categoryPin(kind,name,pinnedMandatory(selectedPeriod()).includes(kind),true);
-  if(kind==='reserve'){const r=financialMonthForecast(state,selectedPeriod().key);return `<article class="receipt-item"><div class="receipt-row reserve-summary-row">${pin}<button type="button" class="receipt-name text-button" data-edit-mandatory="reserve"><b>${esc(name)}</b></button><span class="receipt-number"><input class="receipt-allocation" data-mandatory-allocation="reserve" ${moneyInputAttributes(0)} value="${r.reserve}" aria-label="Резерв на конец месяца, BYN"></span><button type="button" class="text-button" data-use-reserve aria-label="Использовать резерв">Взять</button></div></article>`;}
   const action=kind==='payment'?'data-payment-card':`data-edit-mandatory="${kind}"`,e=mandatoryEnvelope(selectedPeriod(),kind,plan,spent);
   return `<article class="receipt-item"><div class="receipt-row">${pin}<button class="receipt-name text-button" ${action}><b class="${e.allocated>0&&e.remaining<=0?'paid-in-ink':''}">${esc(name)}</b></button><span class="receipt-number"><input class="receipt-allocation" data-mandatory-allocation="${kind}" ${moneyInputAttributes(0)} value="${e.allocated||''}" placeholder="${plan||'0'}" aria-label="Отложено: ${esc(name)}">${allocationRecommendation(selectedPeriod(),'mandatory:'+kind,e.allocated)}</span><span class="receipt-number ${e.remaining<0?'negative-number':''}">${e.remaining.toLocaleString('ru-RU')}</span></div></article>`;
 }
@@ -1095,14 +1082,15 @@ async function deleteBudgetCategory(id){
 function monthCategoryPicker(draft=null){
   const period=selectedPeriod(),selected=monthCategoryIds(period),sections=mandatorySections(period);
   const categories=state.categories.filter(c=>c.kind!=='food').sort((a,b)=>a.order-b.order);
-  const pinned=[{id:'payment',label:sectionLabel('payments')},{id:'reserve',label:mandatoryLabel('reserve')}];
-  const fields=pinned.map(({id,label})=>({name:'pinned-'+id,label,type:'checkbox',value:draft?.['pinned-'+id]??sections.includes(id)}));
+  const fields=[{name:'pinned-payment',label:sectionLabel('payments'),type:'checkbox',value:draft?.['pinned-payment']??sections.includes('payment')}];
   fields.push(...categories.map(c=>{
     const recommendation=recommendedAllocation(period,c.id);
-    return {name:c.id,label:c.name,type:'checkbox',value:draft?.[c.id]??selected.includes(c.id),help:recommendation?`Рекомендуется ${formatByn(recommendation)}`:'',deleteCategoryId:['food','pet'].includes(c.kind)?'':c.id};
+    return {name:c.id,label:categoryCaption(c),type:'checkbox',value:draft?.[c.id]??selected.includes(c.id),help:recommendation?`Рекомендуется ${formatByn(recommendation)}`:'',deleteCategoryId:['food','pet'].includes(c.kind)?'':c.id};
   }));
   openModal('Категории месяца',fields,async values=>{
-    period.mandatory.sections=pinned.filter(({id})=>values['pinned-'+id]??sections.includes(id)).map(({id})=>id);
+    const showPayments=values['pinned-payment']??sections.includes('payment');
+    period.mandatory.sections=sections.filter(id=>id!=='payment');
+    if(showPayments)period.mandatory.sections.unshift('payment');
     const retained=selected.filter(id=>categoryById(id)?.kind==='food'||(values[id]??true));
     for(const category of categories){
       const included=values[category.id]??selected.includes(category.id);
@@ -1161,7 +1149,7 @@ function showPeriodLayer(period,{category,panel}){
   if(payments)paymentViewPeriod=period.key;
   categoryLayer={category,previous:selectedPeriodKey,food:foodPeriodKey,focus:document.activeElement};
   selectedPeriodKey=period.key;foodPeriodKey=period.key;
-  $('#categoryLayerTitle').textContent=payments?sectionLabel('payments'):category.name;
+  $('#categoryLayerTitle').textContent=payments?sectionLabel('payments'):categoryCaption(category);
   layer.hidden=false;document.body.classList.add('category-layer-open');$('#app').inert=true;
   if(panel){const node=$('#'+panel),marker=document.createComment('category');node.before(marker);categoryLayer.marker=marker;categoryLayer.node=node;body.append(node);if(panel==='food')renderFood();}
   if(payments)renderPayments();
@@ -1178,7 +1166,7 @@ function renderCategoryLayer(){
   const payments=categoryLayer.node?.id==='payments';
   const body=$('#categoryLayerBody'),category=categoryLayer.category;
   if(!payments&&!category)return;
-  $('#categoryLayerTitle').textContent=payments?sectionLabel('payments'):category.name;
+  $('#categoryLayerTitle').textContent=payments?sectionLabel('payments'):categoryCaption(category);
   let fields=body.querySelector('[data-layer-fields]');
   if(category?.kind==='food'){if(fields)fields.remove();return;}
   if(!fields){fields=document.createElement('div');fields.dataset.layerFields='';body.prepend(fields);}
@@ -1294,32 +1282,23 @@ function bindCheckpoints(list=$('#categoryList')){
 }
 
 function renderCategorySummary(category,period){
-  const id=esc(category.id),e=envelopeSummary(period,category),pinned=(period.pinnedCategoryIds||[]).includes(category.id);
-  const allocated=`<input class="receipt-allocation" data-category-plan="${id}" ${moneyInputAttributes(0)} value="${e.allocated||''}" placeholder="${e.planned||'0'}" aria-label="Всего распределено: ${esc(category.name)}">`;
-  return `<article class="receipt-item" data-month-category="${id}" data-category="${id}"><div class="receipt-row">${categoryPin(category.id,category.name,pinned)}<button type="button" class="receipt-name text-button" data-layer-title><b class="${e.allocated>0&&e.remaining<=0?'paid-in-ink':''}">${esc(category.name)}</b></button><span class="receipt-number">${allocated}${allocationRecommendation(period,category.id,e.allocated)}</span>${[e.remaining].map(v=>`<span class="receipt-number ${v<0?'negative-number':''}">${num(v).toLocaleString('ru-RU',{maximumFractionDigits:2})}</span>`).join('')}</div>${categoryDragHandle(category.id)}</article>`;
+  const caption=categoryCaption(category),id=esc(category.id),e=envelopeSummary(period,category),pinned=(period.pinnedCategoryIds||[]).includes(category.id);
+  const allocated=`<input class="receipt-allocation" data-category-plan="${id}" ${moneyInputAttributes(0)} value="${e.allocated||''}" placeholder="${e.planned||'0'}" aria-label="Всего распределено: ${esc(caption)}">`;
+  return `<article class="receipt-item" data-month-category="${id}" data-category="${id}"><div class="receipt-row">${categoryPin(category.id,caption,pinned)}<button type="button" class="receipt-name text-button" data-layer-title><b class="${e.allocated>0&&e.remaining<=0?'paid-in-ink':''}">${esc(caption)}</b></button><span class="receipt-number">${allocated}${allocationRecommendation(period,category.id,e.allocated)}</span>${[e.remaining].map(v=>`<span class="receipt-number ${v<0?'negative-number':''}">${num(v).toLocaleString('ru-RU',{maximumFractionDigits:2})}</span>`).join('')}</div>${categoryDragHandle(category.id)}</article>`;
 }
 function renderCategoryCard(category,period){
   const e=envelopeSummary(period,category);
   return `<article class="category-card ${e.fullySpent?'spent-all-card':''}">${category.id==='pet'?`<div class="pet-envelope-avatar">${petAvatar()}</div>`:''}<div class="category-budget-fields"><div class="category-budget-field"><span>Потратить в этом месяце</span><label class="inline-money-input"><input class="number-field compact" data-category-plan="${esc(category.id)}" data-envelope-period="${esc(period.key)}" ${moneyInputAttributes(0)} value="${e.allocated||''}" placeholder="${e.planned||'0'}" aria-label="Потратить в этом месяце"><span>BYN</span></label>${allocationRecommendation(period,category.id,e.allocated)}</div></div><div class="category-remaining"><span>Осталось</span><strong class="${e.remaining<0?'negative-number':''}">${formatByn(e.remaining)}</strong></div><div class="category-remaining">${envelopeSpentToggle(period,category.id)}<strong>${formatByn(e.spent)}</strong></div>${checkpointList(period,category)}</article>`;
 }
-let financialViewYear=0,savingsViewYear=0;
-function financialMonthSummaryHtml(period){
-  const r=financialMonthForecast(state,period.key);
-  const line=(label,value,extra='')=>`<div class="receipt-total-primary ${extra}"><span>${label}</span><b>${formatByn(value)}</b></div>`;
-  return line(`Остаток прошлого месяца <small class="forecast-badge">${r.carryStatus==='confirmed'?'Подтверждено':'Прогноз'}</small>`,r.carry)+line('Доходы месяца',r.income)+line('Расходы по плану',r.expenses)+line('Пополнения накоплений · план и факт',roundMoney(r.savingsPlan.actualCost+r.savingsPlan.remainingByn))+(r.adjustments?line('Другие движения на счетах',r.adjustments):'')+line('Зарезервированные деньги',r.reserve)+line('Свободно для трат',r.free,'receipt-free-total '+(r.deficit?'negative-number':''))+line('Остаток на конец месяца · прогноз',r.closing)+(r.savingsPlan.missingRate?'<small>Для плана USD не задан курс или бюджет обмена.</small>':'');
-}
-function renderFinancialYear(){
-  const el=$('#financialYear');if(!el)return;
-  const year=financialViewYear||Number(selectedPeriod().key.slice(0,4)),rows=financialYearOverview(state,year);
-  el.innerHTML=`<div class="planning-year"><button type="button" class="mini-icon" data-financial-year-shift="-1" aria-label="Предыдущий год">‹</button><b>${year}</b><button type="button" class="mini-icon" data-financial-year-shift="1" aria-label="Следующий год">›</button></div><div class="planning-table-scroll" tabindex="0" aria-label="Прогноз по месяцам"><table class="planning-table"><caption>Все суммы в BYN, накопления — отдельно по валютам. Расходы включают выделенный бюджет платежей. Долг — по графику. Резерв входит в остаток.</caption><thead><tr><th>Месяц</th><th>Перенос</th><th>Доходы</th><th>Расходы</th><th>Долг · по графику</th><th>Резерв</th><th>Накопления · остаток</th><th>Свободно</th><th>Конец месяца</th></tr></thead><tbody>${rows.map(r=>`<tr><th scope="row">${esc(periodTitle(r.key))}</th><td>${formatByn(r.carry)}<small>${r.carryStatus==='confirmed'?'Подтверждено':'Прогноз'}</small></td><td>${formatByn(r.income)}</td><td>${formatByn(r.expenses)}</td><td>${formatByn(r.debt)}</td><td>${formatByn(r.reserve)}</td><td>${formatSavingsTotal(r.savingsUsd,r.savingsByn)}</td><td class="${r.deficit?'negative-number':''}">${formatByn(r.free)}</td><td>${formatByn(r.closing)}</td></tr>`).join('')}</tbody></table></div>`;
-}
+let savingsViewYear=0;
 function reservePlanModal(){
   const p=selectedPeriod(),r=financialMonthForecast(state,p.key);
-  openModal('Резерв бюджета',[{name:'amount',label:'Резерв на конец месяца, BYN',type:'money',min:0,required:true,value:r.reserve,help:'Это часть денег на счетах, закрытая для обычных трат. Не расход и не подушка. В следующих месяцах сохраняется итоговая сумма.'}],async v=>{setReserveTarget(p,v.amount);await commit();closeModal();});
+  openModal('Резерв бюджета',[{name:'amount',label:'Резерв на конец месяца, BYN',type:'money',min:0,required:true,value:r.reserve,help:'Если уменьшить сумму, разница вернётся в Копилочку.'}],async v=>{setReserveTarget(p,v.amount);await commit();closeModal();});
 }
-function useReserveModal(){
-  const p=selectedPeriod(),r=financialMonthForecast(state,p.key);
-  openModal('Использовать резерв',[{name:'amount',label:'Освободить для запланированных расходов, BYN',type:'money',min:0.01,max:r.reserve,required:true,help:`Резерв ${formatByn(r.reserve)}. Сумма станет доступна бюджету. Уже запланированные расходы не добавляются повторно; оплата вносится в их категории.`}],async v=>{releaseReserve(state,p.key,v.amount);await commit();closeModal();});
+function reserveLineHtml(period){
+  const {reserve}=financialMonthForecast(state,period.key);
+  return `<button type="button" class="reserve-line" data-edit-mandatory="reserve" aria-label="Изменить резерв, ${formatByn(reserve)}">
+    <span>${esc(mandatoryLabel('reserve'))}</span><b>${formatByn(reserve)}</b></button>`;
 }
 function renderSavingsPlanning(){
   const el=$('#savingsPlanning');if(!el)return;
@@ -1355,6 +1334,7 @@ function renderMonth(){
   cover.setAttribute?.('data-month',String(month));
   $('#monthTitle').innerHTML=MONTHS_RU[month-1]+' <small>'+year+'</small>';
   $('#categoryList').innerHTML=monthRows(p,sections);
+  $('#monthReserve').innerHTML=reserveLineHtml(p);
   $('#utilityAction').innerHTML=renderUtilityEnvelope(p);
   const timeline=$('#freeTimeline');
   const keepOpen=timeline.getAttribute?.('data-period')===p.key&&timeline.querySelector('details[open]');
@@ -1370,8 +1350,6 @@ function renderMonth(){
     if(keepOpen)path.open=true;
   }
   for(const el of document.querySelectorAll('[data-receipt-category]'))if(opened.includes(el.dataset.receiptCategory))el.open=true;
-  $('#receiptTotals').innerHTML=financialMonthSummaryHtml(p);
-  renderFinancialYear();
   const accountRows=[...(state.account.transactions||[])].filter(transaction=>accountTransactionPeriodKey(state,transaction)===p.key).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   $('#accountHistory').innerHTML=accountRows.length?accountRows.map(transaction=>`<article class="history-row"><span class="history-icon ${num(transaction.deltaByn)>=0?'green':'red'}">${icon(num(transaction.deltaByn)>=0?'arrowDown':'arrowUp',18)}</span><div><b class="${num(transaction.deltaByn)<0?'negative-number':''}">${num(transaction.deltaByn)>=0?'+':'−'} ${formatByn(Math.abs(num(transaction.deltaByn)))}</b><small>${esc(accountTransactionTitle(transaction))} · ${dateLabel(transaction.date)}</small></div><button class="mini-icon" data-delete-account-tx="${transaction.id}" aria-label="Удалить операцию">${icon('trash',17)}</button></article>`).join(''):'<div class="empty-state">В этом периоде пока нет новых операций по счету</div>';
 }
@@ -1508,8 +1486,8 @@ function renderSettings(){
   const settingsIconRow=`<article class="settings-row dashboard-setting"><span><span class="nav-icon-preview">${navItemIconHtml(settingsControlDefault,20)}</span><span><b>Кнопка настроек</b><small>Верхняя кнопка справа</small></span></span><span class="settings-actions"><button class="mini-icon" data-edit-nav-icon="settings" aria-label="Изменить иконку настроек">${icon('edit',16)}</button></span></article>`;
   $('#settingsNavIcons').innerHTML=`<label class="toggle-field"><input type="checkbox" data-nav-labels ${showNavLabels()?'checked':''}><span><b>Показывать названия</b><small>Если выключить, нижнее меню останется только с крупными иконками.</small></span></label>`+settingsIconRow+navDefaults.filter(item=>item.id!=='month').map(item=>`<article class="settings-row dashboard-setting"><span><span class="nav-icon-preview">${navItemIconHtml(item,20)}</span><span><b>${esc(sectionLabel(item.id))}</b><small>${['home'].includes(item.id)?'Обязательный раздел':navItems().includes(item.id)?'Показывается':'Скрыт'}</small></span></span><span class="settings-actions"><label class="mini-toggle"><input type="checkbox" data-nav-item="${item.id}" ${navItems().includes(item.id)?'checked':''} ${['home'].includes(item.id)?'disabled':''}><span></span></label><button class="mini-icon" data-edit-nav-icon="${item.id}" aria-label="Изменить раздел">${icon('edit',16)}</button></span></article>`).join('');
   const cardLabels={savings:sectionLabel('savings'),payments:sectionLabel('payments'),pet:sectionLabel('pet'),purchases:sectionLabel('purchases')};
-  const dashboardLabel=id=>cardLabels[id]||categoryById(dashboardCategoryId(id))?.name||id;
-  $('#settingsCategories').innerHTML=[...state.categories].sort((a,b)=>a.order-b.order).map(c=>`<button class="settings-row" data-settings-category="${c.id}"><span><span class="category-icon" style="${categoryColorStyle(c.color)}">${categoryIconHtml(c,20)}</span><span><b>${esc(c.name)}</b><small>${c.visible?'Показывается':'Скрыта'} · ${c.kind==='food'?'по месяцу':['pet','gift'].includes(c.kind)?'расширенная':'обычная'}</small></span></span>${icon('chevronRight',18)}</button>`).join('');
+  const dashboardLabel=id=>cardLabels[id]||categoryCaption(categoryById(dashboardCategoryId(id)))||id;
+  $('#settingsCategories').innerHTML=[...state.categories].sort((a,b)=>a.order-b.order).map(c=>`<button class="settings-row" data-settings-category="${c.id}"><span><span class="category-icon" style="${categoryColorStyle(c.color)}">${categoryIconHtml(c,20)}</span><span><b>${esc(categoryCaption(c))}</b><small>${c.visible?'Показывается':'Скрыта'} · ${c.kind==='food'?'по месяцу':['pet','gift'].includes(c.kind)?'расширенная':'обычная'}</small></span></span>${icon('chevronRight',18)}</button>`).join('');
   $('#exportBtn').innerHTML=`<span>${icon('download',20)}<b>Скачать полную резервную копию</b></span>${icon('chevronRight',18)}`;
   $('#importContent').innerHTML=`<span>${icon('upload',20)}<b>Восстановить полную копию</b></span>${icon('chevronRight',18)}`;
   $('#resetBtn').innerHTML=`<span>${icon('trash',20)}<b>Сбросить данные</b></span>${icon('chevronRight',18)}`;
@@ -1530,12 +1508,11 @@ function renderNav(){
   $('#closeOverlayBtn').innerHTML=icon('close',21);
   $('#prevMonth').innerHTML=icon('chevronLeft');$('#nextMonth').innerHTML=icon('chevronRight');$('#foodPrevMonth').innerHTML=icon('chevronLeft');$('#foodNextMonth').innerHTML=icon('chevronRight');
   renderQuickActions();
-  $('#undoLastBtn').innerHTML=icon('undo',18);
-  $('#editQuickActionsBtn').innerHTML=icon('edit',16);$('#editBalanceBtn').innerHTML=icon('edit',17);$('#addCategoryBtn').innerHTML=icon('plus',17);$('#addCategoryBtn').setAttribute('aria-label','Добавить или удалить категории месяца');$('#depositSavings').innerHTML=`${icon('plus',18)} Отложить`;$('#withdrawSavings').innerHTML=`${icon('minus',18)} Взять`;$('#topupPet').innerHTML=`${icon('plus',18)} Пополнить`;$('#spendPet').innerHTML=`${icon('minus',18)} Вычесть`;$('#topupGifts').innerHTML=`${icon('plus',18)} Пополнить`;$('#spendGifts').innerHTML=`${icon('minus',18)} Вычесть`;$('#addPetNeed').innerHTML=`${icon('plus',17)} Добавить`;$('#addGiftPlan').innerHTML=`${icon('plus',17)} Добавить`;$('#addPurchaseBtn').innerHTML=`${icon('plus',17)} Добавить`;$('#addPaymentBtn').innerHTML=`${icon('plus',17)} Добавить`;$('#settingsAddCategory').innerHTML=`${icon('plus',17)} Добавить`;$('#modalClose').innerHTML=icon('close',19);
+  $('#editQuickActionsBtn').innerHTML=icon('edit',16);$('#addCategoryBtn').innerHTML=icon('plus',17);$('#addCategoryBtn').setAttribute('aria-label','Добавить или удалить категории месяца');$('#depositSavings').innerHTML=`${icon('plus',18)} Отложить`;$('#withdrawSavings').innerHTML=`${icon('minus',18)} Взять`;$('#topupPet').innerHTML=`${icon('plus',18)} Пополнить`;$('#spendPet').innerHTML=`${icon('minus',18)} Вычесть`;$('#topupGifts').innerHTML=`${icon('plus',18)} Пополнить`;$('#spendGifts').innerHTML=`${icon('minus',18)} Вычесть`;$('#addPetNeed').innerHTML=`${icon('plus',17)} Добавить`;$('#addGiftPlan').innerHTML=`${icon('plus',17)} Добавить`;$('#addPurchaseBtn').innerHTML=`${icon('plus',17)} Добавить`;$('#addPaymentBtn').innerHTML=`${icon('plus',17)} Добавить`;$('#settingsAddCategory').innerHTML=`${icon('plus',17)} Добавить`;$('#modalClose').innerHTML=icon('close',19);
 }
 function fitReceiptAmounts(){
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-  for(const el of document.querySelectorAll('.receipt-number,#receiptBalanceInput,.free-line b')){
+  for(const el of document.querySelectorAll('.receipt-number,.free-line b')){
     const input=el.matches('input')?el:el.querySelector('input'),target=input||el;
     target.style.fontSize='';
     const style=getComputedStyle(target),text=input?input.value:el.textContent;
@@ -1571,6 +1548,12 @@ function fieldHtml(field){
   }
   if(field.type==='select')return `<label class="form-field"><span>${esc(field.label)}</span><select ${common}>${field.options.map(o=>`<option value="${esc(o.value)}" ${String(o.value)===String(value)?'selected':''}>${esc(o.label)}</option>`).join('')}</select>${field.help?`<small>${esc(field.help)}</small>`:''}</label>`;
   if(field.type==='textarea')return `<label class="form-field"><span>${esc(field.label)}</span><textarea ${common} rows="3" placeholder="${esc(field.placeholder||'')}">${esc(value)}</textarea>${field.help?`<small>${esc(field.help)}</small>`:''}</label>`;
+  if(field.type==='reserveChoice'){
+    return `<fieldset class="reserve-choice"><legend>${esc(field.label)}</legend>
+      <label><input type="radio" name="reserveChoice" value="keep" checked>Оставить в резерве</label>
+      <label><input type="radio" name="reserveChoice" value="return">Вернуть в Копилочку</label>
+      ${field.help?`<small>${esc(field.help)}</small>`:''}</fieldset>`;
+  }
   if(field.type==='checkbox'){
     const label=`<label class="toggle-field"><input type="checkbox" ${common} ${value?'checked':''}><span><b>${esc(field.label)}</b>${field.help?`<small>${esc(field.help)}</small>`:''}</span></label>`;
     return field.deleteCategoryId?`<div class="category-picker-row">${label}<button type="button" class="mini-icon" data-picker-delete-category="${esc(field.deleteCategoryId)}" aria-label="Удалить категорию «${esc(field.label)}»">${icon('trash',17)}</button></div>`:label;
@@ -1627,13 +1610,13 @@ function openMonthCalendar(){
   }
   draw();
 }
-function openPeriodEditor(){const p=selectedPeriod(),saving=savingsMonthPlan(state,p.key),explicitSaving=state.savingsPlanning?.monthly?.[p.key], utility=p.passThroughs?.[0]||{amount:120};openModal(`Параметры · ${periodTitle(p.key)}`,[
+function openPeriodEditor(){const p=selectedPeriod(),originalReserve=financialMonthForecast(state,p.key).reserve,saving=savingsMonthPlan(state,p.key),explicitSaving=state.savingsPlanning?.monthly?.[p.key], utility=p.passThroughs?.[0]||{amount:120};openModal(`Параметры · ${periodTitle(p.key)}`,[
   {name:'salary',label:'Зарплата, BYN',type:'money',value:p.salary},
   {name:'extra',label:'Дополнительный доход, BYN',type:'money',value:p.extraIncome},
   {name:'cash',label:'Отдельно отложено / наличные, BYN',type:'money',value:p.cashNow},
   {name:'housingPlan',label:`${mandatoryLabel('housing')} — план, BYN`,type:'money',value:p.envelopeAllocations?.housing??p.mandatory.housingPlan},
   {name:'housingSpent',label:`${mandatoryLabel('housing')} — оплачено, BYN`,type:'money',value:p.mandatory.housingSpent},
-  {name:'reservePlan',label:`${mandatoryLabel('reserve')} на конец месяца, BYN`,type:'money',min:0,value:financialMonthForecast(state,p.key).reserve,help:'Итоговая сумма, а не новый ежемесячный взнос. Уже имеющийся резерв переносится.'},
+  {name:'reservePlan',label:`${mandatoryLabel('reserve')} на конец месяца, BYN`,type:'money',min:0,value:originalReserve,help:'Если уменьшить сумму, разница вернётся в Копилочку.'},
   {name:'savingsUsd',label:`${sectionLabel('savings')} — план, $`,type:'money',value:explicitSaving&&saving.currency==='usd'?saving.plan:p.mandatory.savingsPlanUsd},
   {name:'savingsByn',label:`${sectionLabel('savings')} — план, BYN`,type:'money',value:explicitSaving?saving.budgetByn:p.mandatory.savingsPlanByn??0,help:'Бюджет пополнения в BYN. Для плана USD — бюджет обмена, без второго списания.'},
   {name:'utilities',label:'Коммунальные из аванса, BYN',type:'money',value:utility.amount},
@@ -1642,14 +1625,27 @@ function openPeriodEditor(){const p=selectedPeriod(),saving=savingsMonthPlan(sta
 ],async v=>{
   if(explicitSaving)setSavingsMonthPlan(state,p.key,{currency:saving.currency,amount:saving.currency==='usd'?v.savingsUsd:v.savingsByn,budgetByn:saving.currency==='usd'?v.savingsByn:undefined});
   const oldSalary=num(p.salary),oldExtraIncome=num(p.extraIncome),oldIncome=periodIncome(p), oldHousing=num(p.mandatory.housingSpent);
-  p.salary=num(v.salary);p.extraIncome=num(v.extra);p.cashNow=num(v.cash);p.mandatory.housingPlan=num(v.housingPlan);if(num(v.housingPlan)>0)p.housingHidden=false;(p.envelopeAllocations??={}).housing=num(v.housingPlan);p.mandatory.housingSpent=num(v.housingSpent);p.mandatory.reservePlan=num(v.reservePlan);(p.envelopeAllocations??={}).reserve=num(v.reservePlan);setReserveTarget(p,num(v.reservePlan));p.mandatory.savingsPlanUsd=num(v.savingsUsd);p.mandatory.savingsPlanByn=num(v.savingsByn);p.passThroughs=[{...(p.passThroughs?.[0]||{id:`${p.key}-utilities`,name:'Коммунальные',dueDay:25}),amount:num(v.utilities),paid:v.utilitiesPaid,note:'Аванс приходит и сразу уходит'}];p.note=v.note;
+  p.salary=num(v.salary);p.extraIncome=num(v.extra);p.cashNow=num(v.cash);p.mandatory.housingPlan=num(v.housingPlan);if(num(v.housingPlan)>0)p.housingHidden=false;(p.envelopeAllocations??={}).housing=num(v.housingPlan);p.mandatory.housingSpent=num(v.housingSpent);
+  if(v.reservePlan!=null&&num(v.reservePlan)!==originalReserve)setReserveTarget(p,num(v.reservePlan));
+  p.mandatory.savingsPlanUsd=num(v.savingsUsd);p.mandatory.savingsPlanByn=num(v.savingsByn);p.passThroughs=[{...(p.passThroughs?.[0]||{id:`${p.key}-utilities`,name:'Коммунальные',dueDay:25}),amount:num(v.utilities),paid:v.utilitiesPaid,note:'Аванс приходит и сразу уходит'}];p.note=v.note;
   const operationDate=toISODate(periodStart(p.key,state.settings.salaryDay));
   const incomeTransaction=recordAccountDelta(periodIncome(p)-oldIncome,{type:'income',date:operationDate,periodKey:p.key,note:`Доход · ${periodTitle(p.key)}`,linkedId:`income:${p.key}`});
   if(incomeTransaction){incomeTransaction.previousSalary=oldSalary;incomeTransaction.previousExtraIncome=oldExtraIncome;incomeTransaction.salaryDelta=roundMoney(p.salary-oldSalary);incomeTransaction.extraIncomeDelta=roundMoney(p.extraIncome-oldExtraIncome);if(incomeTransaction.extraIncomeDelta&&p.key===accountPeriodKey())incomeTransaction.extraIncomeDate=todayISO();}
   recordAccountDelta(-(num(p.mandatory.housingSpent)-oldHousing),{type:'expense',date:todayISO(),periodKey:p.key,categoryId:'mandatory:housing',note:mandatoryLabel('housing')});
   await commit();closeModal();
 });}
-function saveCarryover(period, amount){return confirmPeriodCarryover(state,period,amount);}
+function saveCarryover(period,amount,returnReserve=false){
+  if(period.carryoverConfirmed)return false;
+  const previous=financialMonthForecast(state,shiftPeriodKey(period.key,-1));
+  const planned=financialMonthForecast(state,period.key).reserve;
+  if(!confirmPeriodCarryover(state,period,amount))return false;
+  if(previous.reserve>0){
+    // The full carry already includes the reserve. Release only the inherited part.
+    period.carryoverReserveByn=returnReserve?0:previous.reserve;
+    setReserveTarget(period,returnReserve?Math.max(0,roundMoney(planned-previous.reserve)):planned);
+  }
+  return true;
+}
 
 async function maybeAskCarryover({force=false}={}){
   const period=currentPeriod();
@@ -1661,33 +1657,37 @@ async function maybeAskCarryover({force=false}={}){
   if(period.key<=state.settings.carryoverStartPeriod||period.carryoverConfirmed||(!force&&period.carryoverPrompted)||!$('#modalBackdrop').hidden)return;
   const firstPrompt=!period.carryoverPrompted;
   period.carryoverPrompted=true;
-  const previous=state.periods[shiftPeriodKey(period.key,-1)];
+  const previous=financialMonthForecast(state,shiftPeriodKey(period.key,-1));
   const forecast=financialMonthForecast(state,period.key);
-  const hint=`Прогноз переноса ${formatByn(forecast.carry)}. `;
-  openModal('Сколько перенести с прошлого месяца?',[
-    {name:'amount',label:'Перенести в новый бюджет, BYN',type:'money',min:0,value:Math.max(0,forecast.carry),required:true,help:hint+'Полный остаток на счетах, включая резерв. Фактическая сумма заменит прогноз. Накопления и подушка сюда не входят.'}
-  ],async values=>{
-    saveCarryover(period,values.amount);
+  const releasable=Math.min(previous.reserve,forecast.reserve);
+  const fields=[{name:'amount',label:'Остаток на счетах, BYN',type:'money',min:0,value:Math.max(0,forecast.carry),required:true,
+    help:'Сумма включает резерв. Накопления и подушка считаются отдельно.'}];
+  if(releasable>0)fields.push({
+    type:'reserveChoice',name:'reserveChoice',label:`В резерве осталось ${formatByn(releasable)}. Вернуть в Копилочку?`,
+    help:forecast.reserve>releasable?`В новом месяце останется в резерве ${formatByn(roundMoney(forecast.reserve-releasable))}.`:''
+  });
+  openModal('Сколько перенести с прошлого месяца?',fields,async values=>{
+    saveCarryover(period,values.amount,releasable>0&&values.reserveChoice==='return');
     await commit();closeModal();
   },{submitLabel:'Начать период'});
   if(firstPrompt)try{await commit(false,{undoable:false});}catch{/* Keep the prompt dismissed for this session if storage is unavailable. */}
 }
 
 function openBalanceEditor(){
-  const p=currentPeriod();
-  openModal('Можно потратить',[
-    {name:'balance',label:'Можно потратить, BYN',type:'money',min:null,required:true,value:editableAccountBalance(),help:'Это сумма после оставшихся планов. На главной появится именно введенное число; приложение запишет корректировку на разницу.'},
+  const p=selectedPeriod();
+  openModal('Копилочка · '+periodTitle(p.key),[
+    {name:'balance',label:'Свободный остаток, BYN',type:'money',min:null,required:true,value:freeAfterPlans(p),help:'Разница сохранится в истории как корректировка.'},
     {name:'cash',label:'Отдельно отложено / наличные, BYN',type:'money',value:p.cashNow},
     {name:'note',label:'Комментарий',value:'Сверка свободного остатка'}
-  ],async v=>{syncPeriodAutoClosedWeeks(p);p.cashNow=num(v.cash);reconcileSpendable(p,v.balance,{date:todayISO(),note:v.note.trim()||'Корректировка свободного остатка'});await commit();closeModal();});
+  ],async v=>{syncPeriodAutoClosedWeeks(p);p.cashNow=num(v.cash);reconcileSpendable(p,v.balance,{date:periodOperationDate(p),note:v.note.trim()||'Корректировка свободного остатка'});await commit();closeModal();});
 }
 function quickExpenseModal(categoryId=null){
   if(categoryById(categoryId)?.kind==='food'){foodExpenseModal(null,currentPeriod().key);return;}
   const categories=[...state.categories].sort((a,b)=>a.order-b.order);
   if(!categories.length){toast('Сначала добавь категорию');return;}
-  openModal(categoryId?'Трата · '+(categoryById(categoryId)?.name||'Категория'):'Новый расход',[
+  openModal(categoryId?'Трата · '+(categoryCaption(categoryById(categoryId))||'Категория'):'Новый расход',[
     {name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true},
-    {name:'category',label:'Категория',type:'select',value:categoryId||categories[0].id,options:categories.map(category=>({value:category.id,label:category.kind==='pet'||category.kind==='gift'?`${category.name} — из конверта`:category.name}))}
+    {name:'category',label:'Категория',type:'select',value:categoryId||categories[0].id,options:categories.map(category=>({value:category.id,label:category.kind==='pet'||category.kind==='gift'?`${categoryCaption(category)} — из конверта`:categoryCaption(category)}))}
   ],async values=>{
     const amount=roundMoney(num(values.amount));
     const category=categoryById(values.category);
@@ -1696,7 +1696,7 @@ function quickExpenseModal(categoryId=null){
     const period=currentPeriod();
     if(category.kind==='gift'){
       state.gifts.transactions.push({id:uid(),type:'spend',amountByn:amount,date:todayISO(),periodKey:period.key,note:'Быстрый расход'});
-      await commit();closeModal();toast(`${formatByn(amount)} · ${category.name}`);return;
+      await commit();closeModal();toast(`${formatByn(amount)} · ${categoryCaption(category)}`);return;
     }
     if(category.kind==='food')addFoodExpense(amount,todayISO());
     else{
@@ -1706,10 +1706,10 @@ function quickExpenseModal(categoryId=null){
     }
     await commit();
     closeModal();
-    toast(`${formatByn(amount)} · ${category.name}`);
+    toast(`${formatByn(amount)} · ${categoryCaption(category)}`);
   },{submitLabel:'Учесть расход'});
 }
-function openMandatoryEditor(kind){if(kind==='reserve'){reservePlanModal();return;}const p=selectedPeriod();if(kind==='payment'&&state.payments.filter(item=>item.periodKey===p.key).length>1){showPeriodLayer(p,{panel:'payments'});return;}const pay=state.payments.find(item=>item.periodKey===p.key)||{id:uid(),periodKey:p.key,title:'',planned:0,paid:0,note:''};const config={housing:{title:mandatoryLabel('housing'),plan:mandatoryEnvelope(p,'housing',num(p.mandatory.housingPlan),num(p.mandatory.housingSpent)).allocated,spent:p.mandatory.housingSpent},payment:{title:sectionLabel('payments'),plan:pay.planned,spent:pay.paid},reserve:{title:mandatoryLabel('reserve'),plan:mandatoryEnvelope(p,'reserve',num(p.mandatory.reservePlan),num(p.mandatory.reserveAllocated)).allocated,spent:p.mandatory.reserveAllocated}}[kind];let detailedSpent=num(config.spent);openModal(config.title,[{name:'name',label:'Название',value:config.title},{name:'plan',label:'Потратить в этом месяце, BYN',type:'money',value:config.plan},{name:'spent',label:'Потрачено, BYN',type:'money',value:config.spent},{name:'fullSpent',label:'Вся сумма потрачена',type:'checkbox',value:isEnvelopeFullySpent(p,'mandatory:'+kind)}],async v=>{const oldSpent=num(config.spent),newActual=v.fullSpent?detailedSpent:num(v.spent);setEnvelopeFullySpent(p,'mandatory:'+kind,!!v.fullSpent);if(kind!=='payment')(p.envelopeAllocations??={})[kind]=num(v.plan);if(kind==='payment')setSectionLabel('payments',v.name);else setMandatoryLabel(kind,v.name);if(kind==='housing'){p.mandatory.housingPlan=num(v.plan);p.mandatory.housingSpent=newActual}else if(kind==='payment'){if(!state.payments.includes(pay))state.payments.push(pay);pay.planned=num(v.plan);pay.paid=newActual}else{p.mandatory.reservePlan=num(v.plan);p.mandatory.reserveAllocated=newActual}const newSpent=kind==='housing'?num(p.mandatory.housingSpent):kind==='payment'?num(pay.paid):num(p.mandatory.reserveAllocated);recordAccountDelta(-(newSpent-oldSpent),{type:kind==='reserve'?'transfer_out':'expense',date:todayISO(),periodKey:p.key,categoryId:`mandatory:${kind}`,linkedId:kind==='payment'?`payment:${pay.id}`:'',note:v.name.trim()||config.title});await commit();closeModal();});
+function openMandatoryEditor(kind){if(kind==='reserve'){reservePlanModal();return;}const p=selectedPeriod();if(kind==='payment'&&state.payments.filter(item=>item.periodKey===p.key).length>1){showPeriodLayer(p,{panel:'payments'});return;}const pay=state.payments.find(item=>item.periodKey===p.key)||{id:uid(),periodKey:p.key,title:'',planned:0,paid:0,note:''};const config={housing:{title:mandatoryLabel('housing'),plan:mandatoryEnvelope(p,'housing',num(p.mandatory.housingPlan),num(p.mandatory.housingSpent)).allocated,spent:p.mandatory.housingSpent},payment:{title:sectionLabel('payments'),plan:pay.planned,spent:pay.paid},reserve:{title:mandatoryLabel('reserve'),plan:mandatoryEnvelope(p,'reserve',num(p.mandatory.reservePlan),num(p.mandatory.reserveAllocated)).allocated,spent:p.mandatory.reserveAllocated}}[kind];let detailedSpent=num(config.spent);openModal(config.title,[{name:'name',label:'Название',value:config.title},{name:'plan',label:'Потратить в этом месяце, BYN',type:'money',value:config.plan},{name:'spent',label:'Потрачено, BYN',type:'money',value:config.spent},{name:'fullSpent',label:'Вся сумма потрачена',type:'checkbox',value:isEnvelopeFullySpent(p,'mandatory:'+kind)}],async v=>{const oldSpent=num(config.spent),newActual=v.fullSpent?detailedSpent:num(v.spent);setEnvelopeFullySpent(p,'mandatory:'+kind,!!v.fullSpent);if(kind!=='payment')(p.envelopeAllocations??={})[kind]=num(v.plan);if(kind==='payment')setSectionLabel('payments',v.name);else setMandatoryLabel(kind,v.name);if(kind==='housing'){p.mandatory.housingPlan=num(v.plan);p.mandatory.housingSpent=newActual}else if(kind==='payment'){if(!state.payments.includes(pay))state.payments.push(pay);pay.planned=num(v.plan);pay.paid=newActual}else{p.mandatory.reservePlan=num(v.plan);p.mandatory.reserveAllocated=newActual}const newSpent=kind==='housing'?num(p.mandatory.housingSpent):kind==='payment'?num(pay.paid):num(p.mandatory.reserveAllocated);recordAccountDelta(-(newSpent-oldSpent),{type:'expense',date:todayISO(),periodKey:p.key,categoryId:`mandatory:${kind}`,linkedId:kind==='payment'?`payment:${pay.id}`:'',note:v.name.trim()||config.title});await commit();closeModal();});
   if(typeof document!=='undefined'){
     const body=$('#modalBody'),amount=body.querySelector('[name=spent]'),all=body.querySelector('[name=fullSpent]'),plan=body.querySelector('[name=plan]');
     const update=()=>{if(!amount||!all)return;if(all.checked){if(!amount.readOnly)detailedSpent=num(amount.value);amount.value=plan.value;amount.readOnly=true;}else{if(amount.readOnly)amount.value=detailedSpent;amount.readOnly=false;}};
@@ -1897,7 +1897,7 @@ function completePurchaseModal(item){
   openModal(`Купить · ${item.name}`,[
     {name:'source',label:'Откуда списать',type:'select',value:'savings',options:[{value:'savings',label:'Накопления USD'},{value:'safety',label:'Подушка безопасности USD'},{value:'account',label:'Обычный счет BYN'}]},
     {name:'accountByn',label:'Сумма с обычного счета, BYN',type:'money',min:0,help:'Нужно заполнить только при оплате с обычного счета.'},
-    {name:'category',label:'Категория для обычного счета',type:'select',value:categories[0]?.id||'',options:categories.map(category=>({value:category.id,label:category.name}))},
+    {name:'category',label:'Категория для обычного счета',type:'select',value:categories[0]?.id||'',options:categories.map(category=>({value:category.id,label:categoryCaption(category)}))},
     {name:'date',label:'Дата',type:'date',value:todayISO()}
   ],async v=>{
     const cost=purchaseCostUsd(item),date=v.date||todayISO();
@@ -2225,7 +2225,7 @@ function bindStaticEvents(){
   $('#profileAvatarBtn').addEventListener('click',profileAvatarModal);$('#editProfileAvatarBtn').addEventListener('click',profileAvatarModal);
   $$('.bottom-nav button[data-nav]').forEach(b=>b.addEventListener('click',()=>setScreen(b.dataset.nav)));
   $('#settingsBtn').addEventListener('click',()=>openOverlay('settings'));$('#closeOverlayBtn').addEventListener('click',closeOverlay);
-  $('#editHomeInfoBtn').addEventListener('click',homeInfoModal);$('#editQuickActionsBtn').addEventListener('click',quickActionsModal);$('#undoLastBtn').addEventListener('click',undoLastAction);
+  $('#editHomeInfoBtn').addEventListener('click',homeInfoModal);$('#editQuickActionsBtn').addEventListener('click',quickActionsModal);
   $('#carryoverBtn').addEventListener('click',()=>maybeAskCarryover({force:true}));
   $('#editBalanceBtn').addEventListener('click',openBalanceEditor);$('#weekCard').addEventListener('click',()=>showCategoryLayer(state.categories.find(c=>c.kind==='food'),selectedPeriod()));
   $('#monthTitle').addEventListener('click',openMonthCalendar);$('#prevMonth').addEventListener('click',()=>{selectedPeriodKey=shiftPeriodKey(selectedPeriodKey,-1);ensurePeriod(state,selectedPeriodKey);renderAll()});$('#nextMonth').addEventListener('click',()=>{selectedPeriodKey=shiftPeriodKey(selectedPeriodKey,1);ensurePeriod(state,selectedPeriodKey);renderAll()});
@@ -2261,19 +2261,6 @@ function bindDelegatedEvents(){
     const finance=e.target.closest('[data-finance-screen]');
     if(finance){setScreen(finance.dataset.financeScreen);return;}
   });
-  $('#receiptBalanceInput').addEventListener('change',async e=>{
-    const input=e.currentTarget,amount=parseMoney(input.value),p=selectedPeriod();
-    if(!Number.isFinite(amount)||!input.value.trim()){input.value=String(freeAfterPlans(p));toast('Введи сумму с точностью до копеек');return;}
-    if(amount===roundMoney(freeAfterPlans(p)))return;
-    reconcileSpendable(p,amount,{date:periodOperationDate(p),note:'Корректировка свободного остатка'});
-    await commit();
-  });
-  $('#receiptBalanceInput').addEventListener('keydown',e=>{
-    if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}
-    if(e.key==='Escape'){e.currentTarget.value=String(freeAfterPlans(selectedPeriod()));e.currentTarget.blur();}
-  });
-  $('#receiptBalanceInput').addEventListener('input',e=>{e.currentTarget.style.setProperty('--balance-width',Math.max(1,e.currentTarget.value.length)+'ch');fitReceiptAmounts();});
-
   document.addEventListener('click',async e=>{
     const removeCategory=e.target.closest('[data-picker-delete-category]');
     if(removeCategory){
@@ -2322,10 +2309,8 @@ function bindDelegatedEvents(){
     const editGift=e.target.closest('[data-edit-gift]');if(editGift){giftModal(state.gifts.plans.find(g=>g.id===editGift.dataset.editGift));return;}
     const giftDelete=e.target.closest('[data-delete-gift-tx]');if(giftDelete){if(!confirm('Удалить операцию и отменить ее влияние на баланс?'))return;const transaction=state.gifts.transactions.find(t=>t.id===giftDelete.dataset.deleteGiftTx);if(transaction?.giftPlanId){const gift=state.gifts.plans.find(item=>item.id===transaction.giftPlanId);if(gift)gift.completed=false;}if(transaction?.accountTransactionId)deleteAccountOperation(transaction.accountTransactionId);else{if(transaction?.type==='topup'&&num(transaction.amountByn)>giftBalanceByn()){toast('Сначала отмени связанные траты подарков.');return;}state.gifts.transactions=state.gifts.transactions.filter(t=>t.id!==giftDelete.dataset.deleteGiftTx);}await commit();return;}
     const editPayment=e.target.closest('[data-edit-payment]');if(editPayment){const payment=state.payments.find(p=>String(p.id)===editPayment.dataset.editPayment);if(payment)paymentModal(payment);return;}
-    if(e.target.closest('[data-use-reserve]')){useReserveModal();return;}
     if(e.target.closest('[data-edit-savings-goal]')){savingsGoalModal();return;}
     const savingPlan=e.target.closest('[data-edit-savings-plan]');if(savingPlan){savingsPlanModal(savingPlan.dataset.editSavingsPlan);return;}
-    const yearShift=e.target.closest('[data-financial-year-shift]');if(yearShift){financialViewYear=Math.max(1900,Math.min(9998,(financialViewYear||Number(selectedPeriod().key.slice(0,4)))+Number(yearShift.dataset.financialYearShift)));renderFinancialYear();return;}
     const savingYearShift=e.target.closest('[data-savings-year-shift]');if(savingYearShift){savingsViewYear=Math.max(1900,Math.min(9998,(savingsViewYear||Number(selectedPeriod().key.slice(0,4)))+Number(savingYearShift.dataset.savingsYearShift)));renderSavingsPlanning();return;}
     if(e.target.closest('[data-exchange-savings-byn]')){exchangeSavingsBynModal();return;}
   });

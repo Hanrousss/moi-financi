@@ -295,7 +295,7 @@ test('carryover starts next period, waits for other dialogs and remembers confir
   assert.equal(a.run('typeof modal'),'undefined');
 });
 
-test('home displays remaining food and category budgets and month highlights spendable money with a budget breakdown',()=>{
+test('month displays remaining food and category budgets with a single free balance timeline',()=>{
   const a=app();
   a.run(`globalThis.nodes=new Map();document={querySelectorAll:()=>[],querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{textContent:'',innerHTML:'',style:{},classList:{toggle(){},remove(){}},querySelector(){return {dataset:{}};}});return nodes.get(selector);}};
     const p=currentPeriod();p.salary=1000;p.categoryBudgets.everyday={plan:100,spent:40};
@@ -303,8 +303,9 @@ test('home displays remaining food and category budgets and month highlights spe
     state.settings.dashboardCards=[dashboardCategoryKey('everyday')];renderHome();renderMonth();`);
   assert.equal(a.value("nodes.get('#weekPlan').textContent"),a.run('formatByn(70)'));
   assert.match(a.value("nodes.get('#categoryList').innerHTML"),/60/);
-  assert.equal(a.value("nodes.get('#freeValue').textContent"),a.run('formatByn(800)'));
-  assert.equal(a.value("nodes.get('#freeMeta').textContent"),a.run('`С учётом переноса: ${formatByn(930)} · Осталось по плану: ${formatByn(130)} · Резерв на конец: ${formatByn(0)}`'));
+  assert.match(a.value("nodes.get('#freeTimeline').innerHTML"),/>800<\/b>/);
+  assert.equal(a.value("nodes.get('#weekCard').hidden"),false);
+  assert.deepEqual(a.value('[financialMonthForecast(state,p.key).availableNow,financialMonthForecast(state,p.key).remaining]'),[930,130]);
   assert.match(a.run("renderCategoryCard(categoryById('pet'),currentPeriod())"),/>Потратить в этом месяце</);
 });
 
@@ -624,7 +625,7 @@ test('only housing and food have default pins',()=>{
  const a=app();a.run('monthCategoryIds(currentPeriod());');
  assert.deepEqual(a.value('currentPeriod().pinnedCategoryIds'),['food']);
  assert.match(a.run("renderMandatoryCard('Квартира',0,0,'housing')"),/aria-label="Закреплено"/);
- for(const kind of ['payment','reserve'])assert.doesNotMatch(a.run(`renderMandatoryCard('Категория',0,0,'${kind}')`),/aria-label="Закреплено"/);
+ assert.doesNotMatch(a.run("renderMandatoryCard('Категория',0,0,'payment')"),/aria-label="Закреплено"/);
  assert.match(a.run("renderCategorySummary(categoryById('food'),currentPeriod())"),/aria-label="Закреплено"/);
 });
 
@@ -911,22 +912,22 @@ test('audit: normalized financial state survives repeated backup round trips wit
  for(const key of ['periods','account','savings','pet','gifts','safety'])assert.deepEqual(a.value('state.'+key),a.value('original.'+key),key);
 });
 
-test('audit: inline main-balance change handler persists comma amounts and rejects invalid values',async()=>{
+test('the balance dialog validates corrections and retains allocations after reload',async()=>{
  const a=app();
  a.run(`
-  const input={value:'125,56',style:{setProperty(){}},addEventListener(type,handler){this[type]=handler;}};
-  globalThis.document={addEventListener(){},querySelector(){return input;}};
-  bindDelegatedEvents();
+  const input={value:'125,56',dataset:{},hasAttribute:()=>false,setCustomValidity(v){this.error=v;},checkValidity(){return !this.error;}};
   selectedPeriod().salary=1000;
   setEnvelopeAllocation(selectedPeriod(),categoryById('sport'),700);
+  openBalanceEditor();
  `);
- await a.run('input.change({currentTarget:input});');
+ assert.equal(a.run('validateMoneyInput(input)'),true);
+ await a.run("modal.submit({balance:parseMoney(input.value),cash:0,note:''});");
  assert.equal(a.value('freeAfterPlans(selectedPeriod())'),125.56);
  assert.equal(a.value("saved.at(-1).periods['2026-10'].categoryBudgets.sport.plan"),700);
- a.run("state=migrateBackupState(saved.at(-1));normalizeState();input.value='invalid';");
- await a.run('input.change({currentTarget:input});');
+ a.run("state=migrateBackupState(saved.at(-1));normalizeState();input.value='invalid';openBalanceEditor();");
+ assert.equal(a.run('validateMoneyInput(input)'),false);
  assert.equal(a.value('freeAfterPlans(selectedPeriod())'),125.56);
- assert.equal(a.value('input.value'),'125.56');
+ assert.equal(a.value("modal.fields.find(f=>f.name==='balance').value"),125.56);
 });
 
 test('overspending and category deletion never release already spent money',async()=>{
@@ -1349,12 +1350,12 @@ test('planner edits round trip through backup state without changing the existin
 });
 
 test('planning UI uses one forecast before and after confirmation and preserves it on reload',async()=>{
- const a=app();a.run(`const prior=ensurePeriod(state,'2026-09');prior.salary=510;setReserveTarget(prior,510);const p=currentPeriod();p.salary=2400;p.categoryBudgets.everyday.plan=2385.50;setReserveTarget(p,524.50);globalThis.beforeHtml=financialMonthSummaryHtml(p);`);
+ const a=app();a.run(`const prior=ensurePeriod(state,'2026-09');prior.salary=510;setReserveTarget(prior,510);const p=currentPeriod();p.salary=2400;p.categoryBudgets.everyday.plan=2385.50;setReserveTarget(p,524.50);globalThis.beforeHtml=freeTimelineHtml(p,p.key);`);
  assert.equal(a.value('freeAfterPlans(currentPeriod())'),0);
- assert.match(a.value('beforeHtml'),/Прогноз/);assert.doesNotMatch(a.value('beforeHtml'),/negative-number/);
+ assert.match(a.value('beforeHtml'),/Прогноз/);assert.doesNotMatch(a.value('beforeHtml'),/deficit/);assert.equal(a.value('financialMonthForecast(state,p.key).carryStatus'),'forecast');
  a.run('saveCarryover(currentPeriod(),510);');await a.run('commit(false);');
  a.run('state=migrateBackupState(saved.at(-1));normalizeState();');
- assert.equal(a.value('freeAfterPlans(currentPeriod())'),0);assert.match(a.run('financialMonthSummaryHtml(currentPeriod())'),/Подтверждено/);
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),0);assert.equal(a.value('financialMonthForecast(state,currentPeriod().key).carryStatus'),'confirmed');assert.equal(a.value('freeTimelineHtml(currentPeriod(),currentPeriod().key)'),a.value('beforeHtml'));
  assert.equal(a.value('state.account.transactions.filter(t=>t.type===\'carryover\').length'),1);
 });
 test('reserve editor changes the ending total without recording a transfer or erasing legacy history',async()=>{
@@ -1362,7 +1363,11 @@ test('reserve editor changes the ending total without recording a transfer or er
  assert.match(a.value('modal.fields[0].label'),/на конец месяца/);
  await a.run('modal.submit({amount:230});');assert.equal(a.value('currentPeriod().reserveTargetByn'),230);assert.equal(a.value('currentPeriod().mandatory.reserveAllocated'),80);
  assert.equal(a.run('JSON.stringify(state.account)'),a.value('historyBefore'));
- a.run('useReserveModal();');await a.run('modal.submit({amount:70});');assert.equal(a.value('financialMonthForecast(state,currentPeriod().key).reserve'),160);
+ const free=a.value('freeAfterPlans(p)');
+ a.run('reservePlanModal();');await a.run('modal.submit({amount:160});');
+ assert.equal(a.value('freeAfterPlans(p)'),free+70);
+ assert.equal(a.run('JSON.stringify(state.account)'),a.value('historyBefore'));
+ assert.equal(a.value('financialMonthForecast(state,currentPeriod().key).reserve'),160);
 });
 test('savings goal and different monthly contributions survive full backup migration and track the real deposit',async()=>{
  const a=app();a.run('savingsGoalModal();');await a.run("modal.submit({target:3600,currency:'byn',date:'2027-10-12'});");
@@ -1376,10 +1381,14 @@ test('USD plan UI requires an explicit exchange budget and does not create actua
  const a=app();a.run("savingsPlanModal('2026-10');");await a.run("modal.submit({amount:90,currency:'usd',budget:''});");assert.equal(a.value('messages.length'),1);assert.equal(a.run('state.savingsPlanning'),undefined);
  await a.run("modal.submit({amount:90,currency:'usd',budget:315});");assert.equal(a.value("savingsMonthPlan(state,'2026-10').remainingByn"),315);assert.equal(a.value('state.savings.length'),0);assert.equal(a.value('state.account.transactions.length'),0);
 });
-test('year and savings planning render twelve compact rows with no pressure labels and all dynamic markup escaped',()=>{
- const a=app();a.run(`globalThis.nodes=new Map();document={querySelector:s=>{if(!nodes.has(s))nodes.set(s,{innerHTML:''});return nodes.get(s);}};renderFinancialYear();renderSavingsPlanning();`);
- const year=a.value("nodes.get('#financialYear').innerHTML");assert.equal((year.match(/scope="row"/g)||[]).length,12);assert.match(year,/Перенос/);assert.match(year,/Резерв/);assert.match(year,/Накопления/);
- const savings=a.value("nodes.get('#savingsPlanning').innerHTML");assert.equal((savings.match(/data-edit-savings-plan=/g)||[]).length,12);assert.doesNotMatch(year+savings,/не успела|не доделала|ещё нужно|просрочено/i);
+test('savings planning retains its twelve rows and the month screen omits the former summaries',()=>{
+ const a=app();a.run(`globalThis.nodes=new Map();document={querySelector:s=>{if(!nodes.has(s))nodes.set(s,{innerHTML:''});return nodes.get(s);}};renderSavingsPlanning();`);
+ const page=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ assert.doesNotMatch(page,/Годовой обзор|Итоги месяца|id="financialYear"|id="receiptTotals"/);
+ assert.ok(page.indexOf('id="monthCover"')<page.indexOf('id="weekCard"')&&page.indexOf('id="weekCard"')<page.indexOf('id="financeSectionNav"'));
+ assert.ok(page.indexOf('id="categoryList"')<page.indexOf('id="monthReserve"')&&page.indexOf('id="monthReserve"')<page.indexOf('id="freeTimeline"'));
+ assert.match(page,/>Копилочка<\/button>/);
+ const savings=a.value("nodes.get('#savingsPlanning').innerHTML");assert.equal((savings.match(/data-edit-savings-plan=/g)||[]).length,12);assert.doesNotMatch(savings,/не успела|не доделала|ещё нужно|просрочено/i);
 });
 
 test('budget editor and monthly savings plan edit the same allowance without creating a real transfer',async()=>{
@@ -1473,4 +1482,70 @@ test('each month has a distinct offline cover and only future timelines expand',
   const a=app();
   assert.doesNotMatch(a.run('freeTimelineHtml(currentPeriod(),currentPeriod().key)'),/<details/);
   assert.match(a.run('freeTimelineHtml(state.periods[shiftPeriodKey(currentPeriod().key,2)],currentPeriod().key)'),/<details class="free-path">/);
+});
+
+test('reserve is a separate editable total, never an expense, a category or a remaining amount',()=>{
+  const a=app();
+  a.run(`const p=currentPeriod();p.mandatory.sections=['reserve'];p.mandatory.pins=['reserve'];setReserveTarget(p,87);monthCategoryPicker();`);
+  assert.equal(a.run("modal.fields.some(f=>f.name==='pinned-reserve')"),false);
+  assert.doesNotMatch(a.run('monthRows(p,p.mandatory.sections)'),/reserve|Резерв/);
+  const line=a.run('reserveLineHtml(p)');
+  assert.match(line,/data-edit-mandatory="reserve"/);
+  assert.match(line,/>87 BYN</);
+  assert.doesNotMatch(line,/Взять|Осталось|Выделено|month-pin|data-use-reserve/);
+  a.run("delete globalThis.modal;mandatoryExpenseModal('reserve')");
+  assert.equal(a.run('typeof modal'),'undefined');
+});
+
+for(const decision of ['return','keep']){
+ test('unused reserve choice at rollover is applied once and survives reload: '+decision,async()=>{
+  const a=app([2033,0,9,12]);
+  a.run(`document={querySelector:()=>({hidden:true})};
+    state.settings.carryoverStartPeriod='2032-12';
+    const old=state.periods['2032-12'],p=currentPeriod();
+    old.salary=457;setReserveTarget(old,113);
+    p.salary=91;p.mandatory.housingPlan=32;
+    const before=JSON.stringify(old);`);
+  await a.run('maybeAskCarryover()');
+  assert.match(a.value("modal.fields.find(f=>f.name==='reserveChoice').label"),/113 BYN/);
+  assert.equal(a.value("modal.fields.find(f=>f.name==='amount').value"),457);
+  assert.equal(a.value('freeAfterPlans(p)'),403);
+  const submit="modal.submit({amount:421,reserveChoice:'"+decision+"'})";
+  await a.run(submit);await a.run(submit);
+  assert.equal(a.run('JSON.stringify(old)===before'),true);
+  a.run('state=migrateBackupState(saved.at(-1));normalizeState();delete globalThis.modal;');
+  await a.run('maybeAskCarryover({force:true})');
+  assert.equal(a.run('typeof modal'),'undefined');
+  assert.equal(a.value('state.account.transactions.length'),1);
+  assert.equal(a.value('state.account.transactions[0].deltaByn'),421);
+  assert.equal(a.value('state.savings.length'),0);
+  const held=decision==='keep'?113:0;
+  assert.equal(a.value('financialMonthForecast(state,p.key).reserve'),held);
+  assert.equal(a.value('freeAfterPlans(currentPeriod())'),480-held);
+  assert.deepEqual(a.value('monthFreePath(state,p.key,p.key)'),{opening:421-held,change:59,final:480-held,steps:[{key:'2033-01',change:59}]});
+  assert.equal(a.value("financialMonthForecast(state,'2033-02').free"),480-held);
+ });
+}
+
+test('releasing an inherited reserve preserves the additional amount planned for the new month',async()=>{
+ const a=app();
+ a.run(`const prior=state.periods[shiftPeriodKey(currentPeriod().key,-1)],p=currentPeriod();
+   prior.salary=300;setReserveTarget(prior,64);setReserveTarget(p,90);
+   saveCarryover(p,280,true);`);
+ assert.equal(a.value('financialMonthForecast(state,p.key).reserve'),26);
+ assert.equal(a.value('freeAfterPlans(p)'),254);
+ assert.equal(a.value('state.account.transactions.length'),1);
+});
+
+test('zero reserve needs no choice and category price captions never rewrite stored data',async()=>{
+ const a=app();
+ a.run(`state.settings.carryoverStartPeriod=shiftPeriodKey(currentPeriod().key,-1);document={querySelector:()=>({hidden:true})};
+ const c=categoryById('sport');c.name='Пример · $17';`);
+ await a.run('maybeAskCarryover()');
+ assert.equal(a.value("modal.fields.some(f=>f.name==='reserveChoice')"),false);
+ assert.equal(a.run('categoryCaption(c)'),'Пример');
+ assert.doesNotMatch(a.run('renderCategorySummary(c,currentPeriod())'),/\$17/);
+ assert.equal(a.run('c.name'),'Пример · $17');
+ a.run("categoryById('everyday').name='Пример · $23'");
+ assert.equal(a.run('categoryCaption(c)'),'Пример · $17');
 });

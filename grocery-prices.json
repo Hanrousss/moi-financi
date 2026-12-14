@@ -23,20 +23,15 @@
       "title": "Сыр Российский новый экстра вес 50% Скидель",
       "origin": "catalog",
       "byn": 18.59,
-      "checkedAt": "2026-12-10"
+      "checkedAt": "2026-12-14"
     }
   ],
-  "lastAttemptAt": "2026-12-13T21:58:25.117Z",
+  "lastAttemptAt": "2026-12-14T14:31:57.445Z",
   "failures": [
     {
       "store": "edostavka",
       "key": "mushrooms",
       "error": "locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for getByRole('heading', { name: 'Грибы шампиньоны, 250 г', exact: true, level: 1 }) to be visible\n"
-    },
-    {
-      "store": "green",
-      "key": "cheese",
-      "error": "locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'В корзину', exact: true }).first() to be visible\n"
     }
   ]
 }

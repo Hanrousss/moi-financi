@@ -1,5 +1,6 @@
+import { mountWelcome } from './welcome.js';
 import {
-  financialForecast, financialMonthForecast, savingsMonthPlan, setSavingsMonthPlan, categoryEnvelope, mandatoryBudget, giftPeriod, giftItems, giftCredit, periodExpenses, confirmPeriodCarryover,
+  financialForecast, financialMonthForecast, savingsMonthPlan, setSavingsMonthPlan, categoryEnvelope, mandatoryBudget, giftPeriod, giftItems, birthdayItems, DEFAULT_CATEGORIES, giftCredit, periodExpenses, confirmPeriodCarryover,
   VERSION, MONTHS_RU, uid, roundMoney, parseMoney, formatByn, formatUsd,
   periodKeyForDate, shiftPeriodKey, periodTitle, formatPeriodRange,
   periodStart, periodEnd, currentWeekIndex, daysToNextSalary,
@@ -18,7 +19,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.9.9';
+const APP_BUILD='1.10.0';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -601,8 +602,8 @@ function applyAppearance(){
   Object.entries(tokens).forEach(([key,value])=>root.style.setProperty(`--${key}`,value));
   root.dataset.theme='receipt';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#19131f');
-  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.9.9');
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.9.9');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.10.0');
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.10.0');
 }
 function navItemIconHtml(item,size=21){
   const custom=navIconSettings()[item.id]||{};
@@ -678,7 +679,10 @@ function sharedSectionIconHtml(id,size=22){
   return item?navItemIconHtml(item,size):icon(id,size);
 }
 
-async function commit(render=true,{undoable=true,petReaction=undoable}={}){
+async function commit(render=true,{undoable=true,petReaction=undoable,deferWelcome=false}={}){
+  // A skipped first setup can be resumed until the first manual save.
+  if(deferWelcome)state.settings.welcomeDeferred=true;
+  else delete state.settings.welcomeDeferred;
   const snapshot=cloneState(state);
   const pending=saveQueue.then(async()=>{
     await saveState(snapshot);
@@ -838,6 +842,20 @@ async function saveBoard(change){
   try{await commit(true,{petReaction:false});return true;}
   catch{if(previous)life.organizer=previous;else delete life.organizer;renderAll();return false;}
   finally{boardBusy=false;}
+}
+function calendarVisible(board){
+  return board.menu.includes('activity')||board.cards.includes('activity');
+}
+function toggleCalendar(){
+  return saveBoard(b=>{
+    if(calendarVisible(b)){
+      b.menu=b.menu.filter(id=>id!=='activity');
+      b.cards=b.cards.filter(id=>id!=='activity');
+    }else{
+      if(b.menu.length<3)b.menu.push('activity');
+      b.cards.push('activity');
+    }
+  });
 }
 function sportWeek(offset=0,now=new Date()){
   const start=new Date(now.getFullYear(),now.getMonth(),now.getDate()-(now.getDay()+6)%7+7*offset,12);
@@ -1000,6 +1018,9 @@ function renderGardenShell(){
   $('#primaryNav').innerHTML=boardNav();
   const finance=$('#financeSectionNav');finance.hidden=!GARDEN_FINANCE_SCREENS.includes(activeScreen);
   if(!finance.hidden)finance.innerHTML=[['home','Обзор'],['savings','Копилка'],['purchases','Покупки'],['payments','Платежи'],['pet',sectionLabel('pet')],['gifts','Подарки']].map(([id,title])=>`<button type="button" data-finance-screen="${id}" ${activeScreen===id?'aria-current="page"':''}>${esc(title)}</button>`).join('');
+  const showCalendar=calendarVisible(boardState());
+  $('#calendarSwitch').setAttribute('aria-checked',String(showCalendar));
+  $('#calendarSetup').hidden=!showCalendar;
   const directory=$('#settingsDirectory');
   if(directory)directory.hidden=boardState().menu.includes('personal');
   const date=$('#boardDate');
@@ -1254,6 +1275,8 @@ function monthCategoryIds(period){
   }
   if(defaultPins&&food&&!period.selectedCategoryIds.includes(food.id))period.selectedCategoryIds.unshift(food.id);
   period.selectedCategoryIds=period.selectedCategoryIds.filter((id,index,ids)=>categoryById(id)&&ids.indexOf(id)===index);
+  if(categoryById('gifts')&&!period.selectedCategoryIds.includes('gifts')&&birthdayItems(state,period).length)
+    return [...period.selectedCategoryIds,'gifts'];
   return period.selectedCategoryIds;
 }
 function categoryFinished(period,category){const e=envelopeSummary(period,category);return e.allocated>0&&e.remaining<=0;}
@@ -1261,7 +1284,7 @@ function orderedMonthCategories(period){return monthCategoryIds(period).map(cate
 function moveMonthCategory(period,id,targetId){
   const ids=monthCategoryIds(period),from=ids.indexOf(id),to=ids.indexOf(targetId);
   if(from<0||to<0||from===to||(period.pinnedCategoryIds||[]).includes(id)!==(period.pinnedCategoryIds||[]).includes(targetId))return false;
-  ids.splice(from,1);ids.splice(to,0,id);return true;
+  ids.splice(from,1);ids.splice(to,0,id);period.selectedCategoryIds=ids;return true;
 }
 function categoryDragHandle(id){
   const pinned=(selectedPeriod().pinnedCategoryIds||[]).includes(id);
@@ -1388,7 +1411,7 @@ function planPetItem(period,id,price){
   changeCheckpoint(period,categoryById('pet'),null,{id,title:item.title,amount,paid:false});
   state.pet.shoppingList=state.pet.shoppingList.filter(x=>x.id!==id);
   const ids=monthCategoryIds(period);
-  if(!ids.includes('pet'))ids.push('pet');
+  if(!ids.includes('pet'))period.selectedCategoryIds.push('pet');
   return true;
 }
 function returnPetItem(period,id){
@@ -1711,6 +1734,66 @@ function renderPet(){
   $('#petEnvelopeContent').innerHTML=category?renderCategoryCard(category,selectedPeriod()):'<div class="empty-state">Категория питомца не добавлена</div>';
 }
 
+function activeBirthdays(){
+  return (state.gifts.birthdays||[]).filter(b=>!b.untilKey);
+}
+function changeBirthday(id,values){
+  const fromKey=currentPeriod().key;
+  const list=state.gifts.birthdays??=[];
+  if(id){
+    const old=list.find(b=>b.id===id&&!b.untilKey);
+    if(!old)return;
+    // Keep past months and their purchase links intact when the schedule changes.
+    if(old.fromKey<fromKey)old.untilKey=fromKey;
+    else list.splice(list.indexOf(old),1);
+  }
+  if(!values)return;
+  if(!categoryById('gifts'))state.categories.push({...DEFAULT_CATEGORIES.find(c=>c.id==='gifts'),order:state.categories.length});
+  list.push({id:id||uid(),fromKey,name:values.name.trim(),day:Number(values.day),month:Number(values.month),amountByn:num(values.amount)});
+}
+function birthdayList(){
+  const dates=activeBirthdays().sort((a,b)=>a.month-b.month||a.day-b.day);
+  openModal('Дни рождения',[],null);
+  $('#modalSubmit').hidden=true;
+  const body=$('#modalBody');
+  body.innerHTML='<p class="field-help">Каждый год в месяце праздника появится план в «Подарках». Сумму можно указать позже.</p>'+
+    dates.map(b=>{
+      const text=new Date(2000,b.month-1,b.day).toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
+      return '<button type="button" class="settings-row" data-birthday="'+esc(b.id)+'"><span><b>'+esc(b.name)+'</b><small>'+text+(b.amountByn?' · '+formatByn(b.amountByn):'')+'</small></span>'+icon('edit',18)+'</button>';
+    }).join('')+'<button type="button" class="primary-button" data-birthday="">＋ Добавить день рождения</button>';
+  body.onclick=e=>{
+    const row=e.target.closest('[data-birthday]');
+    if(row)birthdayEditor(row.dataset.birthday);
+  };
+}
+function birthdayEditor(id){
+  const entry=activeBirthdays().find(b=>b.id===id);
+  if(id&&!entry){birthdayList();return;}
+  const month=entry?.month||Number(selectedPeriod().key.slice(5));
+  const days=m=>Array.from({length:new Date(2000,m,0).getDate()},(_,i)=>({value:i+1,label:i+1}));
+  async function save(values){
+    const before=cloneState(state);
+    changeBirthday(id,values);
+    try{await commit();}catch(e){state=before;renderAll();throw e;}
+    birthdayList();
+  }
+  openModal('День рождения',[
+    {name:'name',label:'У кого',value:entry?.name||'',required:true},
+    {name:'month',label:'Месяц',type:'select',value:month,options:MONTHS_RU.map((label,i)=>({label,value:i+1}))},
+    {name:'day',label:'День',type:'select',value:entry?.day||1,options:days(month)},
+    {name:'amount',label:'На подарок, BYN',type:'money',whole:true,min:0,allowEmpty:true,placeholder:'Необязательно',value:entry?.amountByn||'',help:'Повторяется каждый год. Покупка отмечается отдельно.'}
+  ],async values=>{
+    if(!values.name.trim()){toast('Нужно имя или короткая подпись');return;}
+    if(values.amount!=null&&(!Number.isSafeInteger(values.amount)||values.amount<0)){toast('Нужна целая сумма');return;}
+    await save(values);
+  },{extraAction:entry?{label:'Удалить дату',handler:async()=>{
+    if(confirm('Удалить дату и будущие планы? Уже внесённые расходы сохранятся.'))await save(null);
+  }}:null});
+  $('#field-month').onchange=e=>{
+    const day=$('#field-day'),options=days(Number(e.target.value)),value=Math.min(day.value,options.length);
+    day.replaceChildren(...options.map(o=>new Option(o.label,o.value,false,o.value===value)));
+  };
+}
 function renderGifts(){
   const period=selectedPeriod(),category=state.categories.find(c=>c.kind==='gift');
   const balance=category?envelopeSummary(period,category).remaining:0,open=envelopePlanItems(period,'gift').filter(g=>!g.completed);
@@ -1788,7 +1871,7 @@ function renderPayments(){
 
 function renderSettings(){
   $('#editAppearanceBtn').hidden=true;
-  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.9.9')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
+  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.10.0')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
   $('#editProfileAvatarBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(profileAvatarSource())}" alt=""><span><b>Моя аватарка</b><small>Выбрать фото и настроить кадр</small></span></span>${icon('chevronRight',18)}`;
   $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryDay} числа</small></span>${icon('chevronRight',18)}`;
   $('#editAppearanceBtn').innerHTML=`<span><span class="theme-preview-dot" aria-hidden="true"></span><span><b>Цветовая тема</b><small>${esc(selectedTheme().label)} · ${Object.keys(THEME_PRESETS).length} готовых палитр</small></span></span>${icon('chevronRight',18)}`;
@@ -1902,10 +1985,10 @@ function openMonthCalendar(){
   });
   const body=$('#modalBody');
   function draw(){
-    const first=periodStart(key,1);
+    const first=new Date(key+'-01T12:00:00');
     const offset=(first.getDay()+6)%7;
     const days=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
-    body.innerHTML=`<p class="period-calendar-label">Начало каждого бюджетного месяца</p><div class="period-calendar">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(day=>`<small>${day}</small>`).join('')}${'<span></span>'.repeat(offset)}${Array.from({length:days},(_,i)=>`<button type="button" data-period-day="${i+1}" aria-pressed="${i+1===startDay}" ${i>=28?'disabled':''}>${i+1}</button>`).join('')}</div><p aria-live="polite">${formatPeriodRange(key,startDay)}</p>`;
+    body.innerHTML=`<p class="period-calendar-label">Начало каждого бюджетного месяца</p><div class="period-calendar">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(day=>`<small>${day}</small>`).join('')}${'<span></span>'.repeat(offset)}${Array.from({length:days},(_,i)=>`<button type="button" data-period-day="${i+1}" aria-pressed="${i+1===startDay}">${i+1}</button>`).join('')}</div><p aria-live="polite">${formatPeriodRange(key,startDay)}</p>`;
     body.querySelector('.period-calendar').onclick=event=>{
       const button=event.target.closest('[data-period-day]');
       if(!button||button.disabled)return;
@@ -2298,10 +2381,10 @@ function profileAvatarModal(){
     await commit();closeModal();
   },{extraAction:state.settings.profileAvatarImage?{label:'Вернуть исходное фото',handler:async()=>{delete state.settings.profileAvatarImage;await commit();closeModal();}}:null});
 }
-function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(28,Math.max(1,num(v.salaryDay)||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
+function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(31,Math.max(1,Math.trunc(num(v.salaryDay))||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
 function appIconModal(){
   const a=appearanceSettings();
-  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.9.9',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
+  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.10.0',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
     if(v.appIcon)a.appIcon=await imageToDataUrl(v.appIcon,512,cropOptions(v,'appIcon'));
     await commit();closeModal();
   },{extraAction:a.appIcon?{label:'Вернуть свинку',handler:async()=>{delete a.appIcon;await commit();closeModal();}}:null});
@@ -2524,6 +2607,9 @@ function bindStaticEvents(){
   $('#resetMonthBtn').addEventListener('click',resetSelectedMonth);$('#editPeriodBtn').addEventListener('click',openPeriodEditor);$('#addCategoryBtn').addEventListener('click',()=>monthCategoryPicker());$('#settingsAddCategory').addEventListener('click',openNewCategory);
   $('#depositSavings').addEventListener('click',()=>savingsModal('deposit'));$('#withdrawSavings').addEventListener('click',()=>savingsModal('withdraw'));
   $('#topupPet').addEventListener('click',()=>petTransactionModal('topup'));$('#spendPet').addEventListener('click',()=>petTransactionModal('spend'));$('#addPetNeed').addEventListener('click',()=>needModal());
+  $('#calendarSwitch').addEventListener('click',toggleCalendar);
+  $('#openWelcome').addEventListener('click',()=>startWelcome());
+  $$('[data-birthdays]').forEach(button=>button.addEventListener('click',birthdayList));
   $('#topupGifts').addEventListener('click',()=>giftTransactionModal('topup'));$('#spendGifts').addEventListener('click',()=>giftTransactionModal('spend'));$('#addGiftPlan').addEventListener('click',()=>giftModal());
   $('#addPurchaseBtn').addEventListener('click',()=>purchaseModal());$('#addPaymentBtn').addEventListener('click',()=>paymentModal());$('#editGeneralBtn').addEventListener('click',generalModal);$('#editAppearanceBtn').addEventListener('click',appearanceModal);
   $('#exportBtn').addEventListener('click',exportBackup);$('#importInput').addEventListener('change',e=>{const file=e.target.files?.[0];if(file)importBackup(file);e.target.value=''});$('#resetBtn').addEventListener('click',async()=>{if(!confirm('Сбросить все данные приложения?'))return;await clearState();state=seedState(new Date());selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();setScreen('home');toast('Данные сброшены')});
@@ -2604,8 +2690,8 @@ function bindDelegatedEvents(){
     const moveWish=e.target.closest('[data-move-purchase]');if(moveWish){if(movePurchase(moveWish.dataset.movePurchase,Number(moveWish.dataset.direction)))await commit();return;}
     const deleteWish=e.target.closest('[data-delete-purchase]');if(deleteWish){const item=state.purchases.find(p=>p.id===deleteWish.dataset.deletePurchase);if(!item)return;if(!confirm(item.completed?'Удалить покупку и отменить связанное списание денег?':'Удалить желание «'+item.name+'»?'))return;if(deletePurchase(item.id))await commit();return;}
     const editPurchase=e.target.closest('[data-edit-purchase]');if(editPurchase){purchaseModal(state.purchases.find(p=>p.id===editPurchase.dataset.editPurchase));return;}
-    const completeGift=e.target.closest('[data-complete-gift]');if(completeGift){const g=state.gifts.plans.find(x=>x.id===completeGift.dataset.completeGift);if(g&&!g.completed){g.completed=true;const amount=num(g.costByn);if(amount>0)state.gifts.transactions.push({id:uid(),type:'spend',amountByn:amount,date:periodOperationDate(selectedPeriod()),periodKey:selectedPeriod().key,note:`Подарок: ${g.name}`,giftPlanId:g.id});await commit()}return;}
-    const editGift=e.target.closest('[data-edit-gift]');if(editGift){giftModal(state.gifts.plans.find(g=>g.id===editGift.dataset.editGift));return;}
+    const completeGift=e.target.closest('[data-complete-gift]');if(completeGift){const g=giftItems(state,selectedPeriod()).find(x=>x.id===completeGift.dataset.completeGift);if(g&&!g.completed){if(g.birthdayId&&!g.costByn){birthdayEditor(g.birthdayId);return;}g.completed=true;const amount=num(g.costByn);if(amount>0)state.gifts.transactions.push({id:uid(),type:'spend',amountByn:amount,date:periodOperationDate(selectedPeriod()),periodKey:selectedPeriod().key,note:`Подарок: ${g.name}`,giftPlanId:g.id});await commit()}return;}
+    const editGift=e.target.closest('[data-edit-gift]');if(editGift){const g=giftItems(state,selectedPeriod()).find(x=>x.id===editGift.dataset.editGift);if(g?.birthdayId)birthdayEditor(g.birthdayId);else if(g)giftModal(g);return;}
     const giftDelete=e.target.closest('[data-delete-gift-tx]');if(giftDelete){if(!confirm('Удалить операцию и отменить ее влияние на баланс?'))return;const transaction=state.gifts.transactions.find(t=>t.id===giftDelete.dataset.deleteGiftTx);if(transaction?.giftPlanId){const gift=state.gifts.plans.find(item=>item.id===transaction.giftPlanId);if(gift)gift.completed=false;}if(transaction?.accountTransactionId)deleteAccountOperation(transaction.accountTransactionId);else{if(transaction?.type==='topup'&&num(transaction.amountByn)>giftBalanceByn()){toast('Сначала отмени связанные траты подарков.');return;}state.gifts.transactions=state.gifts.transactions.filter(t=>t.id!==giftDelete.dataset.deleteGiftTx);}await commit();return;}
     const editPayment=e.target.closest('[data-edit-payment]');if(editPayment){const payment=state.payments.find(p=>String(p.id)===editPayment.dataset.editPayment);if(payment)paymentModal(payment);return;}
     if(e.target.closest('[data-edit-savings-goal]')){savingsGoalModal();return;}
@@ -3376,6 +3462,65 @@ function bindPhonePetPreview(){
   window.parent.postMessage({type:'delishki-phone-pet-ready'},location.origin);
 }
 
+// Only a fresh profile can receive the setup plan. Replays never write answers.
+function applyWelcomePlan(d){
+  const settings=state.settings;
+  settings.profileName=d.name.trim()||settings.profileName;
+  settings.salaryDay=Number(d.day)||5;
+  const first=currentPeriod().key;
+  settings.carryoverStartPeriod=first;
+  const allocations=[];
+  function include(id,label,amount){
+    if(!num(amount))return;
+    if(!id){
+      id=uid();
+      state.categories.push({id,name:label.trim(),kind:'monthly',icon:'wallet',color:'#e5edf8',visible:true,order:state.categories.length});
+    }
+    allocations.push({category:categoryById(id),amount:num(amount)});
+  }
+  d.items.slice(1).forEach(({label,v},i)=>include(['food','home'][i],label,v));
+  include('leisure','',d.self);
+  include('unexpected','',d.oops);
+  for(const b of d.birth)changeBirthday(null,{name:b.who,day:b.day,month:b.m+1,amount:b.sum});
+  if(d.debt?.total)settings.paymentPageTotalByn=d.debt.total;
+  for(let offset=0;offset<12;offset++){
+    const p=ensurePeriod(state,shiftPeriodKey(first,offset));
+    const planned=d.debt?.payments[offset];
+    if(planned){
+      p.mandatory.sections.push('payment');
+      state.payments.push({id:uid(),title:d.debtKind,periodKey:p.key,planned,paid:0,note:''});
+    }
+    // The existing period income already includes salary. No second ledger credit.
+    p.salary=num(d.salary);
+    p.mandatory.housingPlan=num(d.items[0].v);
+    (p.envelopeAllocations??={}).housing=p.mandatory.housingPlan;
+    p.selectedCategoryIds=['food'];
+    for(const {category,amount} of allocations){
+      if(category.id!=='food')p.selectedCategoryIds.push(category.id);
+      setEnvelopeAllocation(p,category,amount);
+    }
+  }
+  selectedPeriodKey=foodPeriodKey=observedCurrentPeriodKey=first;
+}
+function startWelcome(fresh=state.settings.welcomeDeferred===true){
+  if($('#welcome'))return;
+  mountWelcome({readOnly:!fresh,onTour:()=>{
+    setScreen('dashboard');
+    return [mandatoryLabel('housing'),...state.categories.map(categoryCaption),sectionLabel('payments')];
+  },finish:async plan=>{
+    if(!fresh)return;
+    const before=cloneState(state);
+    try{
+      if(plan)applyWelcomePlan(plan);
+      await commit(true,{undoable:false,deferWelcome:!plan});
+    }catch(error){
+      state=before;
+      selectedPeriodKey=foodPeriodKey=observedCurrentPeriodKey=currentPeriod().key;
+      renderAll();
+      throw error;
+    }
+  }});
+}
 async function init(){
   clearRetiredCloudSession();
   const saved=await loadState();
@@ -3383,7 +3528,7 @@ async function init(){
   state=saved?migrateBackupState(saved):seedState(new Date());
   const monthlyBalancesMigrated=normalizeState();
   const iconsCentered=await centerStoredIconImages();
-  if(syncAllAutoClosedWeeks()||iconsCentered||migrated||monthlyBalancesMigrated)await saveState(state);
+  if(saved&&(syncAllAutoClosedWeeks()||iconsCentered||migrated||monthlyBalancesMigrated))await saveState(state);
   selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;observedCurrentPeriodKey=selectedPeriodKey;ensurePeriod(state,selectedPeriodKey);
   committedState=cloneState(state);
   bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindMonthPlanner();personalUI().bind();bindDiary();bindSectionManager();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('dashboard');
@@ -3391,6 +3536,7 @@ async function init(){
   const route=new URLSearchParams(location.search).get('section');
   if(['activity','finance','monthPlanner','personal'].includes(route))openGardenSection(route);
   bindPhonePetPreview();
+  if(!saved)startWelcome(true);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
   window.addEventListener('focus',()=>refreshCurrentPeriod());
   setInterval(()=>{if(!document.hidden&&(periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey||gardenPetLastDay!==todayISO()))refreshCurrentPeriod();},60000);
@@ -3399,7 +3545,7 @@ function registerServiceWorker(){
   if(!('serviceWorker' in navigator))return;
   let reloading=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{
-    if(reloading)return;
+    if(reloading||$('#welcome'))return;
     reloading=true;
     location.reload();
   });

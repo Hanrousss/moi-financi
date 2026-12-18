@@ -1283,10 +1283,10 @@ test('garden companion treats fully allocated money as healthy and flags only a 
 });
 
 test('compact dashboard uses actual money, keeps other records intact and assigns no daily tasks',()=>{
- const a=app([2026,11,5,12]);a.run(`lifeData().nutrition=createNutrition();lifeData().nutrition.profile.budget=123;reconcileSpendable(currentPeriod(),700);lifeData().activities.push({id:'walk',date:'2026-12-05',kind:'steps',title:'Шаги'});globalThis.gardenBefore=cloneState(state);globalThis.nodes=new Map();document={body:{classList:{add(){}}},querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{dataset:{},innerHTML:'',hidden:false});return nodes.get(selector);}};activeScreen='dashboard';renderGardenShell();`);
+ const a=app([2026,11,5,12]);a.run(`lifeData().nutrition=createNutrition();lifeData().nutrition.profile.budget=123;reconcileSpendable(currentPeriod(),700);lifeData().activities.push({id:'walk',date:'2026-12-05',kind:'steps',title:'Шаги'});globalThis.gardenBefore=cloneState(state);globalThis.nodes=new Map();document={body:{classList:{add(){}}},querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{dataset:{},innerHTML:'',hidden:false,setAttribute(k,v){this[k]=v}});return nodes.get(selector);}};activeScreen='dashboard';renderGardenShell();`);
  const html=a.value("nodes.get('#gardenHome').innerHTML");assert.doesNotMatch(html,/data-garden-pig|fg-hero|data-personal|Питание|Меню и покупки|data-garden-open="nutrition"|Разобрать планы|Отметить активность/);assert.match(html,/700 BYN/);assert.match(html,/Потрачено/);assert.match(html,/Ещё по плану/);assert.doesNotMatch(html,/В резерве/);assert.match(html,/Доходы/);assert.doesNotMatch(html,/Ближайший платёж|Пачка открыта|Путешествие/);assert.match(html,/data-board="layout"/);assert.match(html,/data-expense-picker/);assert.match(html,/data-diary-income/);assert.doesNotMatch(html,/1.?240/);
- assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,3);
- assert.doesNotMatch(a.value("nodes.get('#primaryNav').innerHTML"),/data-garden-open="(pet|personal)"/);
+ assert.equal((a.value("nodes.get('#primaryNav').innerHTML").match(/data-garden-open=/g)||[]).length,2);
+ assert.doesNotMatch(a.value("nodes.get('#primaryNav').innerHTML"),/data-garden-open="(pet|personal|activity)"/);
  assert.deepEqual(a.value('state'),a.value('gardenBefore'));
 });
 
@@ -1628,7 +1628,7 @@ test('widget views persist independently from menu, and display only real record
   await a.run("saveBoard(b=>{b.views={finance:1,wishlist:1,activity:1}})");
   a.run('state=migrateBackupState(JSON.parse(JSON.stringify(saved.at(-1))))');
   assert.deepEqual(a.value('boardState().views'),{finance:1,wishlist:1,activity:1});
-  assert.deepEqual(a.value('boardState().menu'),['activity']);
+  assert.deepEqual(a.value('boardState().menu'),[]);
   assert.match(a.run('diaryDashboardHtml(info)'),/Two/);
   assert.doesNotMatch(a.run('diaryDashboardHtml(info)'),/db-stats/);
   assert.equal(a.run("validOrganizer({...boardState(),views:{history:17}})"),false);
@@ -1839,10 +1839,108 @@ test('pet shopping supports a missing price and protects a closed month',async()
 test('first launch hides optional tabs, preserving their availability and saved order',async()=>{
  const a=app();
  a.run('activeScreen="dashboard";const tabs=()=>Array.from(boardNav().matchAll(/data-garden-open="([^"]+)"/g),m=>m[1]);');
- assert.deepEqual(a.value('tabs()'),['dashboard','finance','activity']);
+ assert.deepEqual(a.value('tabs()'),['dashboard','finance']);
+ assert.deepEqual(a.value('boardState().cards'),['wishlist']);
+ assert.equal(await a.run('toggleCalendar()'),true);
  assert.equal(a.run("['pet','personal'].every(id=>boardOptions.menu.includes(id))"),true);
  assert.equal(await a.run("saveBoard(b=>b.menu.push('personal','pet'))"),true);
  a.run("state=migrateBackupState(JSON.parse(JSON.stringify(saved.at(-1))));normalizeState()");
  assert.deepEqual(a.value('tabs()'),['dashboard','finance','activity','personal','pet']);
- assert.deepEqual(a.value('boardState().cards'),['activity','wishlist']);
+ assert.deepEqual(a.value('boardState().cards'),['wishlist','activity']);
+});
+
+test('welcome uses the existing salary field once and the same debt schedule as the preview',()=>{
+ const a=app([2031,3,14,12]);
+ a.run(`normalizeState();
+ const debt=welcomePayments({debtKind:'Долг',debtTotal:377},Array.from({length:12},()=>({delta:417})));
+ applyWelcomePlan({name:'',salary:'941',day:'8',items:[{v:300},{v:170},{v:22},{label:'Связь',v:32}],
+   birth:[{who:'Тест',day:2,m:3,sum:27}],debtKind:'Долг',debt});
+ state=migrateBackupState(JSON.parse(JSON.stringify(state)));normalizeState();`);
+ assert.equal(a.value('currentPeriod().salary'),941);
+ assert.equal(a.value('state.account.transactions.length'),0);
+ assert.equal(a.value('state.payments.length'),12);
+ assert.deepEqual(a.value('state.payments.map(p=>p.planned)'),[...Array(11).fill(32),25]);
+ assert.equal(a.value('paymentPageSummary().remaining'),377);
+ assert.equal(a.value('paymentPageSummary().paid'),0);
+ assert.equal(a.value('freeAfterPlans(currentPeriod())'),358);
+ assert.equal(a.value("financialMonthForecast(state,'2032-03').closing"),417*12-377-27);
+ assert.equal(a.value("ensurePeriod(state,'2032-04').salary"),0);
+ assert.equal(a.value("giftItems(state,ensurePeriod(state,'2032-04')).length"),1);
+});
+
+test('debt suggestion respects limited room, optional skip and the contractual payment',()=>{
+ const a=app();
+ a.run(`const preview=(debtKind,instalment,delta=41)=>welcomePayments({debtKind,instalment,debtTotal:540},Array.from({length:12},()=>({delta})))`);
+ assert.equal(a.value("preview('Долг').suggested"),20);
+ assert.equal(a.value("preview('Долг',0,-2).suggested"),0);
+ assert.equal(a.value("preview('Долг',135).payments[4]"),0);
+ assert.equal(a.value("preview('Кредит',39).left"),72);
+ assert.equal(a.value("preview('Рассрочка',0).left"),540);
+ assert.equal(a.value("preview('',30).total"),0);
+});
+
+test('recurring gifts follow the named month, stay unique and preserve past payments',()=>{
+ const a=app([2031,1,16,12]);
+ a.run(`const legacy=JSON.parse(JSON.stringify(state));legacy.version=4;
+ legacy.gifts.plans.push({id:'once',name:'Тест',costByn:13,periodKey:'2031-02'});
+ state=migrateBackupState(legacy);normalizeState();
+ changeBirthday(null,{name:'Тест',day:29,month:2,amount:37});
+ const events=key=>birthdayItems(state,ensurePeriod(state,key));
+ const first=events('2031-02')[0];
+ const gifts=()=>categoryEnvelope(state,currentPeriod(),categoryById('gifts'));
+ currentPeriod().selectedCategoryIds=[];`);
+ assert.match(a.value('first.note'),/^28 /);
+ assert.deepEqual(a.value("events('2031-03')"),[]);
+ assert.equal(a.value("monthCategoryIds(currentPeriod()).includes('gifts')"),true);
+ assert.equal(a.value('gifts().remaining'),50);
+ a.run(`state.gifts.transactions.push({id:'tx',giftPlanId:first.id,type:'spend',amountByn:37,periodKey:'2031-02',date:'2031-02-16'});
+ state=migrateBackupState(JSON.parse(JSON.stringify(state)));normalizeState();`);
+ assert.deepEqual(a.value('[gifts().remaining,gifts().spent,gifts().budgetSpent]'),[13,37,37]);
+ assert.match(a.value("events('2032-02')[0].note"),/^29 /);
+ assert.equal(a.value("events('2032-02')[0].completed"),false);
+ assert.equal(a.value("events('2031-02')[0].completed"),true);
+ assert.equal(a.value('state.gifts.plans.length'),1);
+ a.setNow([2031,4,20,12]);
+ a.run("changeBirthday(first.birthdayId,{name:'Тест',day:1,month:8,amount:49})");
+ assert.equal(a.value("events('2031-08').length"),0);
+ assert.equal(a.value("events('2032-08')[0].costByn"),49);
+ assert.equal(a.value("events('2032-02').length"),0);
+ a.run('changeBirthday(first.birthdayId,null)');
+ assert.equal(a.value("events('2032-08').length"),0);
+ assert.equal(a.value("events('2031-02')[0].completed"),true);
+ assert.equal(a.value('state.gifts.transactions.length'),1);
+ assert.equal(a.value('validateState(state)'),true);
+});
+
+test('birthday with no price, single month exclusion and invalid backups',()=>{
+ const a=app([2030,3,19,12]);
+ a.run(`changeBirthday(null,{name:'Тест',day:1,month:4,amount:null});
+ const b=activeBirthdays()[0];currentPeriod().excludedGiftPlanIds=[birthdayItems(state,currentPeriod())[0].id]`);
+ assert.equal(a.value('giftItems(state,currentPeriod()).length'),0);
+ assert.equal(a.value("giftItems(state,ensurePeriod(state,'2031-04'))[0].costByn"),0);
+ assert.equal(a.value('validateState(state)'),true);
+ a.run('state.gifts.birthdays.push({...b})');
+ assert.equal(a.value('validateState(state)'),false);
+ a.run("state.gifts.birthdays.pop();b.day=31");
+ assert.equal(a.value('validateState(state)'),false);
+});
+
+test('calendar switch keeps sessions and does not displace a full custom menu',async()=>{
+ const a=app();
+ a.run(`const b=boardState();b.menu=['history','savings','wishlist'];b.types=[{id:'sample',title:'Тест',icon:'pulse',frequency:2,days:{'2030-01-01':true}}]`);
+ await a.run('toggleCalendar()');
+ assert.equal(a.value('calendarVisible(boardState())'),true);
+ assert.deepEqual(a.value('boardState().menu'),['history','savings','wishlist']);
+ await a.run('toggleCalendar()');
+ a.run('state=migrateBackupState(JSON.parse(JSON.stringify(saved.at(-1))))');
+ assert.equal(a.value('calendarVisible(boardState())'),false);
+ assert.equal(a.value("boardState().types[0].days['2030-01-01']"),true);
+});
+
+test('last-day paydays stay within February and still move to Friday',()=>{
+ const a=app();
+ assert.equal(a.value("toISODate(periodStart('2032-02',31))"),'2032-02-27');
+ assert.equal(a.value("periodKeyForDate(new Date(2032,1,27),31)"),'2032-02');
+ a.run('state.settings.salaryDay=31');
+ assert.equal(a.value('validateState(state)'),true);
 });

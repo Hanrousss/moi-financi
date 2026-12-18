@@ -10,12 +10,12 @@
   <meta name="format-detection" content="telephone=no">
   <meta name="description" content="Личный трекер: финансы, активность и ежедневник.">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1.9.9">
-  <link rel="icon" type="image/png" href="./icons/favicon.png?v=1.9.9">
-  <link rel="stylesheet" href="./styles.css?v=1.9.9">
-  <link rel="stylesheet" href="./diary.css?v=1.9.9">
-  <link rel="stylesheet" href="./months.css?v=1.9.9">
-  <link rel="stylesheet" href="./board.css?v=1.9.9">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1.10.0">
+  <link rel="icon" type="image/png" href="./icons/favicon.png?v=1.10.0">
+  <link rel="stylesheet" href="./styles.css?v=1.10.0">
+  <link rel="stylesheet" href="./diary.css?v=1.10.0">
+  <link rel="stylesheet" href="./months.css?v=1.10.0">
+  <link rel="stylesheet" href="./board.css?v=1.10.0">
   <title>Делишки</title>
 </head>
 <body>
@@ -94,6 +94,7 @@
       <section id="gifts" class="screen overlay-screen"><div id="giftEnvelopeContent"></div>
         <article class="gift-hero"><div class="gift-mark"><img class="pack-icon" src="./icons/universal/02-categories/08-gifts.png" alt=""></div><div><span>Осталось в конверте подарков</span><strong id="giftBalance">0 BYN</strong><small id="giftSummary"></small></div></article>
         <div class="button-row"><button id="topupGifts" class="primary-button"></button><button id="spendGifts" class="secondary-button"></button></div>
+        <button type="button" class="secondary-button" data-birthdays>Дни рождения</button>
         <div class="section-row"><h2>Подарки</h2><button id="addGiftPlan" class="text-button"></button></div><div id="giftPlans" class="gift-list"></div>
         <div class="section-row"><h2>История конверта</h2></div><div id="giftHistory" class="history-list"></div>
       </section>
@@ -104,7 +105,7 @@
       </section>
 
       <section id="settings" class="screen overlay-screen">
-        <div class="db-preferences"><button data-board="layout">Главная и нижнее меню</button><button data-board="setup">Настройки активности</button><button id="settingsDirectory" data-board="sections" hidden>Все разделы</button></div>
+        <div class="db-preferences"><button data-board="layout">Главная и нижнее меню</button><button id="calendarSwitch" type="button" role="switch" aria-checked="false">Календарь активности<span aria-hidden="true"></span></button><button id="calendarSetup" data-board="setup" hidden>Настройки активности</button><button id="openWelcome">Знакомство с Делишками</button><button data-birthdays>Дни рождения</button><button id="settingsDirectory" data-board="sections" hidden>Все разделы</button></div>
         <details class="settings-group settings-fold"><summary>Общие</summary><div class="settings-stack"><button id="editGeneralBtn" class="settings-row"></button><button id="editProfileAvatarBtn" class="settings-row"></button></div></details>
         <details class="settings-group settings-fold"><summary>Внешний вид</summary><div class="settings-stack"><button id="editAppearanceBtn" class="settings-row" hidden></button><button id="editAppIconBtn" class="settings-row"></button></div></details>
         <details class="settings-group settings-fold" hidden><summary>Разделы приложения</summary><div id="settingsAppSections" class="settings-stack"></div></details>
@@ -139,6 +140,6 @@
       setTimeout(()=>unavailable('Приложение загружается дольше обычного. Можно попробовать открыть снова, не удаляя данные.'),12000);
     })();
   </script>
-  <script id="finansiBundle" src="./app.bundle.js?v=1.9.9"></script>
+  <script id="finansiBundle" src="./app.bundle.js?v=1.10.0"></script>
 </body>
 </html>

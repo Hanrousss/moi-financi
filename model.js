@@ -40,7 +40,7 @@ export function shiftPeriodKey(key, delta) {
 }
 export function periodStart(key, salaryDay=5) {
   const [y,m] = key.split('-').map(Number);
-  const payday=new Date(y,m-1,salaryDay);
+  const payday=new Date(y,m-1,Math.min(salaryDay,new Date(y,m,0).getDate()));
   const weekday=payday.getDay();
   if(weekday===6)payday.setDate(payday.getDate()-1);
   if(weekday===0)payday.setDate(payday.getDate()-2);
@@ -206,7 +206,7 @@ export function seedState(now=new Date()) {
       sectionLabels: {},
       mandatoryLabels: {}
     },
-    life: {organizer:{cards:['activity','wishlist'],menu:['activity'],types:[]}},
+    life: {organizer:{cards:['wishlist'],menu:[],types:[]}},
     categories: structuredClone(DEFAULT_CATEGORIES),
     periods,
     payments: [],
@@ -338,6 +338,22 @@ export function mandatoryBudget(state,period,kind){
 export function giftPeriod(state,t){
   return t.budgetPeriodKey||t.periodKey||(t.date?accountTransactionPeriodKey(state,t):state.settings.undatedGiftPeriod||periodKeyForDate(new Date(),state.settings.salaryDay));
 }
+// A recurring gift belongs to the named calendar month, even before payday.
+// Occurrences are derived, never appended to the plan on render or import.
+export function birthdayItems(state,period){
+  const [year,month]=period.key.split('-').map(Number);
+  return (state.gifts?.birthdays||[]).flatMap(b=>{
+    if(b.month!==month||period.key<b.fromKey||b.untilKey&&period.key>=b.untilKey)return [];
+    const id='birthday:'+b.id+':'+year;
+    if(period.excludedGiftPlanIds?.includes(id))return [];
+    const purchase=state.gifts.transactions?.find(t=>t.giftPlanId===id);
+    if(purchase&&giftPeriod(state,purchase)!==period.key)return [];
+    const day=Math.min(b.day,new Date(year,month,0).getDate());
+    const date=new Date(year,month-1,day).toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
+    return [{id,birthdayId:b.id,periodKey:period.key,name:b.name,recipient:'День рождения',note:date,
+      completed:!!purchase,costByn:purchase?.amountByn??b.amountByn}];
+  });
+}
 export function giftItems(state,period){
   const fallback=state.settings.undatedGiftPeriod||periodKeyForDate(new Date(),state.settings.salaryDay);
   return (state.gifts?.plans||[]).filter(g=>{
@@ -346,7 +362,7 @@ export function giftItems(state,period){
     if(!g.completed)return fallback===period.key;
     const purchase=state.gifts.transactions?.find(t=>t.giftPlanId===g.id);
     return purchase&&giftPeriod(state,purchase)===period.key;
-  });
+  }).concat(birthdayItems(state,period));
 }
 function giftFlows(state){
   const flows=new Map();
@@ -673,12 +689,23 @@ export function validateState(v){
   const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&toISODate(parseISODate(value))===value;
   if(!object(v)||v.version!==VERSION||!object(v.settings)||!Array.isArray(v.categories)||!object(v.periods)||!Array.isArray(v.payments)||!Array.isArray(v.savings)||!Array.isArray(v.purchases)||!object(v.account)||!object(v.pet))return false;
   if(v.settings.paymentPageTotalByn!=null&&(!Number.isFinite(v.settings.paymentPageTotalByn)||v.settings.paymentPageTotalByn<0))return false;
-  if(v.settings.salaryDay!=null&&(!Number.isInteger(Number(v.settings.salaryDay))||Number(v.settings.salaryDay)<1||Number(v.settings.salaryDay)>28))return false;
+  if(v.settings.salaryDay!=null&&(!Number.isInteger(Number(v.settings.salaryDay))||Number(v.settings.salaryDay)<1||Number(v.settings.salaryDay)>31))return false;
   if(new Set(v.categories.map(c=>c?.id)).size!==v.categories.length||!v.categories.every(c=>object(c)&&typeof c.id==='string'&&c.id.length>0))return false;
   if(v.categories.filter(c=>c.kind==='food').length!==1)return false;
   if(!Object.entries(v.periods).every(([key,p])=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&(p.housingHidden==null||typeof p.housingHidden==='boolean')&&(p.spentEnvelopeIds==null||Array.isArray(p.spentEnvelopeIds)&&p.spentEnvelopeIds.every(id=>typeof id==='string'))&&moneyFields(p,['salary','extraIncome','cashNow','accountOpeningAdjustmentByn','foodAllocated'])&&moneyFields(p.mandatory,['housingPlan','housingSpent','reservePlan','reserveAllocated','savingsPlanUsd','savingsPlanByn'])&&(p.envelopeAllocations==null||object(p.envelopeAllocations)&&moneyFields(p.envelopeAllocations,['housing','payment','reserve']))&&object(p.categoryBudgets)&&Object.values(p.categoryBudgets).every(b=>moneyFields(b,['plan','spent','envelopeAllocated','archivedExtra','archivedDebitExtra'])&&(b.checkpoints==null||Array.isArray(b.checkpoints)&&new Set(b.checkpoints.map(r=>r?.id)).size===b.checkpoints.length&&b.checkpoints.every(r=>object(r)&&typeof r.id==='string'&&typeof r.title==='string'&&moneyFields(r,['amount','bookedPlan','bookedSpent'])&&Number(r.amount)>0&&typeof r.paid==='boolean')))&&Array.isArray(p.foodWeeks)&&p.foodWeeks.every(w=>moneyFields(w,['plan','spent']))))return false;
   const month=value=>typeof value==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(value);
   const nonnegative=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
+  const birthdays=v.gifts?.birthdays;
+  if(birthdays!=null&&(!Array.isArray(birthdays)||!birthdays.every(b=>
+    object(b)&&typeof b.id==='string'&&/^[a-zA-Z0-9_-]+$/.test(b.id)&&typeof b.name==='string'&&b.name.trim()&&
+    Number.isInteger(b.month)&&b.month>=1&&b.month<=12&&Number.isInteger(b.day)&&b.day>=1&&
+    b.day<=new Date(2000,b.month,0).getDate()&&nonnegative(b.amountByn)&&Number.isSafeInteger(b.amountByn)&&
+    month(b.fromKey)&&(b.untilKey==null||month(b.untilKey)&&b.fromKey<b.untilKey))))return false;
+  const lastEnd=new Map();
+  for(const b of [...(birthdays||[])].sort((a,b)=>a.fromKey.localeCompare(b.fromKey))){
+    if(lastEnd.has(b.id)&&lastEnd.get(b.id)>b.fromKey)return false;
+    lastEnd.set(b.id,b.untilKey||'9999-99');
+  }
   if(v.settings.undatedGiftPeriod!=null&&!month(v.settings.undatedGiftPeriod))return false;
   if(Object.values(v.periods).some(p=>p.envelopeClosedOn!=null&&(!object(p.envelopeClosedOn)||!Object.values(p.envelopeClosedOn).every(date))))return false;
   if(Object.values(v.periods).some(p=>p.piggyGoalByn!=null&&!nonnegative(p.piggyGoalByn)||p.reserveTargetByn!=null&&!nonnegative(p.reserveTargetByn)||p.carryoverAmountByn!=null&&!nonnegative(p.carryoverAmountByn)||p.carryoverReserveByn!=null&&!nonnegative(p.carryoverReserveByn)))return false;

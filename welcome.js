@@ -442,7 +442,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <div class="dh-bars" role="progressbar" aria-label="Сцена" aria-valuemin="1" aria-valuemax="7" aria-valuenow="1"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 <div class="dh-top"><span class="dh-logo">делишки</span>
 <button class="dh-replay" data-go="replay" aria-label="Ещё раз посмотреть мультик"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/><path d="M11 9l5 3-5 3Z" fill="currentColor" stroke-width="1"/></svg></button>
-<button class="dh-sound" aria-label="Звуковые эффекты" aria-pressed="true" data-go="sound"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="dh-waves" d="M16 10l5 5m0-5-5 5"/></svg></button>
+<button class="dh-sound" aria-label="Звук в обучении" aria-pressed="true" data-go="sound"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="dh-waves" d="M16 10l5 5m0-5-5 5"/></svg></button>
 <button class="dh-skip" data-go="skip">Позже</button></div>
 <div class="dh-hero">
 <svg class="dh-art" viewBox="0 0 380 342" aria-hidden="true">
@@ -733,10 +733,12 @@ let saving=false;
 async function exit(plan){
  if(saving)return;
  saving=true;
+ pausePlanMusic();
  try{
   await finish(readOnly?null:plan);
  }catch{
   saving=false;
+  syncPlanMusic();
   msg('Не удалось сохранить план. Можно попробовать ещё раз.');
   return;
  }
@@ -753,6 +755,7 @@ function dispose(){
  track.load();
  URL.revokeObjectURL(soundtrack);
  URL.revokeObjectURL(titleTrack);
+ if(planTrack){planTrack.removeAttribute('src');planTrack.load();URL.revokeObjectURL(planTrackUrl);}
  ac?.close().catch(()=>{});
  app.inert=false;
  host.remove();
@@ -871,7 +874,7 @@ q('.dh-next span').textContent=action;
 function go(n){
 const previous=page;
 if(n===7){exit({...d,debt:calc().debt});return}
-page=n;expanded=false;msg();story.hidden=false;host.scrollTop=0;
+page=n;expanded=false;msg();story.hidden=false;host.scrollTop=0;syncPlanMusic();
 [year,start]=periodKeyForDate(new Date(),Number(d.day)||5).split('-').map(Number);
 start--;
 const idx=[0,5,1,4,2,5,3][n],size=[78,62,32,draft?37:65,47,39,41][n];
@@ -1044,9 +1047,9 @@ root.addEventListener('click',ev=>{
  const b=ev.target.closest('button[data-go]');if(!b)return;
  const i=+b.dataset.index;
  switch(b.dataset.go){
- case 'sound':sound=!sound;chirp('pay');b.setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');break;
+ case 'sound':sound=!sound;syncPlanMusic();chirp('pay');b.setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');break;
  case 'replay':
- story.hidden=true;film.hidden=false;elapsed=0;drawFilm(0);
+ story.hidden=true;pausePlanMusic();film.hidden=false;elapsed=0;drawFilm(0);
  bars.forEach(v=>v.style.setProperty('--part',0));startFilm();break;
  case 'explain':explain(b);break;
  case 'dismiss':dismiss();break;
@@ -1096,6 +1099,17 @@ const soundtrack=URL.createObjectURL(new Blob([welcomeSong()],{type:'audio/wav'}
 const titleAudio=welcomeTitleSong();
 const titleTrack=URL.createObjectURL(new Blob([titleAudio],{type:'audio/wav'}));
 let playRequest=0,onTitle=true,waitingForGesture=false,titleLoop=null;
+let planTrack=null,planTrackUrl=null;
+function pausePlanMusic(){planTrack?.pause();}
+function syncPlanMusic(){
+ if(!sound||saving||document.hidden||story.hidden||!film.hidden||page<1){pausePlanMusic();return;}
+ if(!planTrack){
+  planTrack=new Audio();
+  planTrackUrl=URL.createObjectURL(new Blob([welcomePlanSong()],{type:'audio/wav'}));
+  planTrack.src=planTrackUrl;planTrack.loop=true;
+ }
+ if(planTrack.paused)planTrack.play().catch(()=>{});
+}
 function stopLoop(){
  if(titleLoop){titleLoop.stop();titleLoop.disconnect();titleLoop=null}
 }
@@ -1197,8 +1211,10 @@ film.addEventListener('click',e=>{
 });
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){
+   pausePlanMusic();
    if(playing)pauseFilm();else if(onTitle)quiet();
  }else if(onTitle)startMusic();
+ else syncPlanMusic();
 },{signal:events.signal});
 document.body.append(host);
 app.inert=true;
@@ -1221,6 +1237,20 @@ export function welcomeTitleSong(){
      tone(lead[k]+12,.22,.009,'sine',0,.016);
    }
  },.3125);
+}
+
+// A slow, quiet variation on the title's music-box harmony, only for the plan form.
+function welcomePlanSong(){
+ const chords=[[48,55,64,67],[45,52,60,64],[41,48,57,64],[43,50,59,62],
+               [48,55,64,67],[40,47,55,62],[41,48,57,60],[43,50,59,62]];
+ const phrase=[76,0,79,0, 76,0,72,0, 74,0,72,0, 71,0,0,0,
+               76,0,79,0, 74,0,71,0, 72,0,69,0, 71,0,0,0];
+ return welcomeAudio(32,(k,tone)=>{
+   const [root,fifth,third,upper]=chords[k>>2];
+   if(k%4===0){tone(root,1.30,.025);tone(third,.98,.014,'sine',0,.085);}
+   if(k%4===2){tone(fifth,1.27,.018);tone(upper,.86,.011,'sine',0,.065);}
+   if(phrase[k]){tone(phrase[k],.70,.022);tone(phrase[k]+12,.35,.004,'sine',0,.025);}
+ },60/76);
 }
 
 // An in-memory PCM track also works offline and needs no external requests.

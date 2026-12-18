@@ -2,7 +2,7 @@ import { periodKeyForDate, periodStart, periodSavingsDepositedByn, periodSavings
 import { nutritionDate } from './nutrition.js';
 
 const mascotNum=value=>Number(value)||0;
-const mascotCurrentPeriod=(data,day)=>periodKeyForDate(new Date(day+'T12:00:00'),data.settings?.salaryDay||5);
+const mascotCurrentPeriod=(data,day)=>periodKeyForDate(new Date(day+'T12:00:00'),data.settings);
 function mascotIncomeRows(data,today){
  // Ledger entries keep their existing accounting dates. Where an extra
  // income date is recorded, display only that portion on its actual day.
@@ -69,7 +69,7 @@ export function mascotSavedReaction(before,after,today){
 }
 export function mascotDayScene(data,period,free,today){
  const rows=mascotIncomeRows(data,today);
- const salaryDay=period?.key&&mascotNum(period.salary)>0&&toISODate(periodStart(period.key,data.settings?.salaryDay||5))===today;
+ const salaryDay=period?.key&&mascotNum(period.salary)>0&&toISODate(periodStart(period.key,data.settings))===today;
  if(rows.length?mascotNetIncome(rows)>0:salaryDay)return 'income';
  if(free<0)return 'low';
  if((data.life?.activities||[]).some(row=>row.kind==='gym'&&row.date===today))return 'gym';

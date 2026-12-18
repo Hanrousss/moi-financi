@@ -44,9 +44,13 @@ const bundle = [
   stripExports(read('receipts.js')),
   stripImports(stripExports(read('groceries.js'))),
   stripImports(stripExports(read('nutrition.js'))),
+  // Keep the storage module private and preserve the aliases imported by app.js.
+  'const {loadPersistentState,savePersistentState,clearPersistentState}=(()=>{',
   stripExports(read('storage.js')),
+  'return {loadPersistentState:loadState,savePersistentState:saveState,clearPersistentState:clearState};})();',
   stripExports(read('personal.js')),
   stripImports(stripExports(read('mascot.js'))),
+  stripExports(read('envelope-film.js')),
   stripImports(stripExports(read('welcome.js'))),
   stripImports(read('app.js'))
 ].join('\n\n');

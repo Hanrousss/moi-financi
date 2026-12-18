@@ -19,13 +19,13 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.10.12';
+const APP_BUILD='1.10.15';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
-const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
-const loadState=()=>DEMO_STAGE===null?loadPersistentState():Promise.resolve(null);
-const saveState=value=>DEMO_STAGE===null?savePersistentState(value):Promise.resolve();
-const clearState=()=>DEMO_STAGE===null?clearPersistentState():Promise.resolve();
+const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
+function loadState(){return DEMO_STAGE===null?loadPersistentState():Promise.resolve(null);}
+function saveState(value){return DEMO_STAGE===null?savePersistentState(value):Promise.resolve();}
+function clearState(){return DEMO_STAGE===null?clearPersistentState():Promise.resolve();}
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -191,7 +191,7 @@ function normalizeState(){
   }
   const foodCategory=state.categories?.find(c=>c.id==='food');
   if(foodCategory)foodCategory.visible=true;
-  const activePeriod=ensurePeriod(state,periodKeyForDate(new Date(),state.settings.salaryDay));
+  const activePeriod=ensurePeriod(state,periodKeyForDate(new Date(),state.settings));
   migrateLegacyAccount(state,activePeriod);
   const monthlyBalancesMigrated=migrateMonthlyBalances(state);
   state.account.transactions=Array.isArray(state.account.transactions)?state.account.transactions:[];
@@ -224,7 +224,7 @@ function normalizeState(){
     if(period.foodManualWeeksVersion!==1){
       for(const week of period.foodWeeks)week.closed=!!week.manualClosed;
       period.foodManualWeeksVersion=1;
-      if(period.key===periodKeyForDate(new Date(),state.settings.salaryDay)&&period.foodAllocated!=null)rebalanceFoodPlan(period);
+      if(period.key===periodKeyForDate(new Date(),state.settings)&&period.foodAllocated!=null)rebalanceFoodPlan(period);
       manualFoodMigrated=true;
     }
   }
@@ -271,9 +271,9 @@ let undoing=false;
 
 const cloneState = value => JSON.parse(JSON.stringify(value));
 
-function currentPeriod(){const p=ensurePeriod(state,periodKeyForDate(new Date(),state.settings.salaryDay));syncPeriodAutoClosedWeeks(p);return p;}
+function currentPeriod(){const p=ensurePeriod(state,periodKeyForDate(new Date(),state.settings));syncPeriodAutoClosedWeeks(p);return p;}
 function refreshCurrentPeriodSelection(){
-  const key=periodKeyForDate(new Date(),state.settings.salaryDay);
+  const key=periodKeyForDate(new Date(),state.settings);
   if(key===observedCurrentPeriodKey)return false;
   if(categoryLayer||$('#modalBackdrop')?.hidden===false)return false;
   const previous=observedCurrentPeriodKey;
@@ -289,6 +289,7 @@ async function refreshCurrentPeriod(){
   if(todayISO()!==gardenPetLastDay){
     gardenPetLastDay=todayISO();
     if(activeScreen==='dashboard')renderGardenShell();
+    if(activeScreen==='home'&&state.settings.salaryMode==='manual')renderHome();
     if(activeScreen==='life'&&lifeSection==='activity')renderLifeActivity();
   }
   if(activeScreen==='home'&&lifeSection==='home')await maybeAskCarryover();
@@ -318,12 +319,12 @@ function setFoodWeekSpent(period,index,amount){
   rebalanceFoodPlan(period);
 }
 function categoryAvailable(period,category){const b=categoryBudget(period,category);return roundMoney(num(b.plan)-num(b.spent));}
-function accountPeriodKey(date=todayISO()){return periodKeyForDate(new Date(`${date}T12:00:00`),state.settings.salaryDay);}
+function accountPeriodKey(date=todayISO()){return periodKeyForDate(new Date(`${date}T12:00:00`),state.settings);}
 function recordAccountDelta(deltaByn,{type='adjustment',date=todayISO(),periodKey='',categoryId='',note='',linkedId=''}={}){
   return addAccountTransaction(state,{deltaByn,type,date,periodKey:periodKey||accountPeriodKey(date),categoryId,note,linkedId});
 }
 function periodOperationDate(period){
-  return accountPeriodKey()===period.key?todayISO():toISODate(periodStart(period.key,state.settings.salaryDay));
+  return accountPeriodKey()===period.key?todayISO():toISODate(periodStart(period.key,state.settings));
 }
 function setCategorySpent(period,category,targetSpent){
   const target=Math.max(0,roundMoney(targetSpent)), current=num(categoryBudget(period,category).spent), difference=roundMoney(target-current);
@@ -332,7 +333,7 @@ function setCategorySpent(period,category,targetSpent){
   const foodBefore=category.kind==='food'?period.foodWeeks.map(week=>num(week.spent)):null;
   if(category.kind==='food'){
     if(difference>0){
-      const index=currentWeekIndex(period.key,new Date(`${date}T12:00:00`),state.settings.salaryDay),week=period.foodWeeks[index]||period.foodWeeks[0];
+      const index=currentWeekIndex(period.key,new Date(`${date}T12:00:00`),state.settings),week=period.foodWeeks[index]||period.foodWeeks[0];
       if(week)week.spent=roundMoney(num(week.spent)+difference);
     }else{
       let amountToRemove=-difference;
@@ -370,7 +371,7 @@ function rollbackAccountCategory(transaction){
         add(week,'spent',-num(change.deltaSpent));
       }
     }else{
-      const index=currentWeekIndex(period.key,new Date(`${transaction.date}T12:00:00`),state.settings.salaryDay),week=period.foodWeeks[index]||period.foodWeeks[0];
+      const index=currentWeekIndex(period.key,new Date(`${transaction.date}T12:00:00`),state.settings),week=period.foodWeeks[index]||period.foodWeeks[0];
       add(week,'spent',delta);
     }
   }else{
@@ -715,7 +716,9 @@ async function undoLastAction(){
     if(!undoState){toast('Пока нечего отменять');return;}
     state=cloneState(undoState);
     normalizeState();
-    ensurePeriod(state,periodKeyForDate(new Date(),state.settings.salaryDay));
+    const restoredKey=periodKeyForDate(new Date(),state.settings);
+    if(restoredKey!==observedCurrentPeriodKey)selectedPeriodKey=foodPeriodKey=observedCurrentPeriodKey=restoredKey;
+    ensurePeriod(state,restoredKey);
     await commit(true,{undoable:false});
     undoState=null;
     renderAll();toast('Последнее действие отменено');
@@ -1002,7 +1005,7 @@ function boardWidget(id,info,variant=boardState().views?.[id]||0){
 }
 function diaryDashboardHtml(info){
   return `<div class="db-board">
-    ${boardWidget('finance',info)}
+    ${boardWidget('finance',info)}${paydayButton()}
     <div class="db-heading"><h2>Под рукой</h2>${boardButton('layout','Настроить '+gardenLineIcon('sliders',16))}</div>
     ${boardState().cards.map(id=>boardWidget(id,info)).join('')}
   </div>`;
@@ -1165,7 +1168,10 @@ function renderHome(){
   const foodCategory=state.categories.find(c=>c.kind==='food');
   const weekPlan=envelopeSummary(p,foodCategory).remaining;
   $('#dailyActions').hidden=!isCurrent;
-  const salaryNote=$('#receiptSalaryNote');salaryNote.hidden=!isCurrent;salaryNote.textContent='До зарплаты — '+pluralDays(daysToNextSalary(new Date(),state.settings.salaryDay));
+  const salaryNote=$('#receiptSalaryNote'),manual=state.settings.salaryMode==='manual';
+  salaryNote.hidden=!isCurrent||(manual&&!canStartSalaryMonth());
+  if(manual)salaryNote.innerHTML=isCurrent?paydayButton():'';
+  else salaryNote.textContent='До зарплаты — '+pluralDays(daysToNextSalary(new Date(),state.settings));
   $('#dailySummary').hidden=!isCurrent;
   $('#carryoverBtn').hidden=!(isCurrent&&state.settings.carryoverStartPeriod&&p.key>state.settings.carryoverStartPeriod&&!p.carryoverConfirmed);
   $('#weekPlan').textContent=formatByn(weekPlan);
@@ -1390,7 +1396,7 @@ const homeInfoOptions=[{value:'salary',label:'Дни до зарплаты'},{va
 function renderHomeInfo(period){
   const mode=state.settings.homeInfo||'salary';
   const rows={
-    salary:['До зарплаты',pluralDays(daysToNextSalary(new Date(),state.settings.salaryDay)),`Новый период с ${state.settings.salaryDay}-го числа`],
+    salary:state.settings.salaryMode==='manual'?['Финансовый месяц',periodTitle(period.key),'Зарплата в разные дни']:['До зарплаты',pluralDays(daysToNextSalary(new Date(),state.settings)),`Новый период с ${state.settings.salaryDay}-го числа`],
     free:['Можно потратить',formatByn(freeAfterPlans(period)),'После запланированных расходов'],
     planned:['Запланированные траты',formatByn(remainingPlannedOutflows(state,period)),'Ещё предстоит потратить'],
     spent:['Потрачено за месяц',formatByn(displayedPeriodSpent(period)),'По всем категориям']
@@ -1591,7 +1597,7 @@ function changeCheckpoint(period,category,row,next){
   const oldSpent=row?.paid?oldPlan:0, newSpent=next?.paid?newPlan:0;
   if(category.kind==='food'){
     const date=row?.foodDate||periodOperationDate(period);
-    const week=period.foodWeeks[currentWeekIndex(period.key,new Date(date+'T12:00:00'),state.settings.salaryDay)]||period.foodWeeks[0];
+    const week=period.foodWeeks[currentWeekIndex(period.key,new Date(date+'T12:00:00'),state.settings)]||period.foodWeeks[0];
 
     const before=num(week.spent);
     week.spent=Math.max(0,roundMoney(before+newSpent-oldSpent));
@@ -1699,7 +1705,7 @@ function renderMonth(){
 function addFoodExpense(amount,date){
  const category=state.categories.find(c=>c.kind==='food');
  const period=ensurePeriod(state,accountPeriodKey(date));
- const week=period.foodWeeks[currentWeekIndex(period.key,new Date(date+'T12:00:00'),state.settings.salaryDay)]||period.foodWeeks[0];
+ const week=period.foodWeeks[currentWeekIndex(period.key,new Date(date+'T12:00:00'),state.settings)]||period.foodWeeks[0];
  week.spent=roundMoney(num(week.spent)+amount);
  const transaction=recordAccountDelta(-amount,{type:'expense',date,periodKey:period.key,categoryId:category.id,note:category.name});
  transaction.foodChanges=[{weekId:week.id,start:week.start,deltaSpent:amount}];
@@ -1729,7 +1735,7 @@ function renderFood(){
  const period=ensurePeriod(state,foodPeriodKey),category=state.categories.find(c=>c.kind==='food');
  const summary=envelopeSummary(period,category);
  $('#foodMonthTitle').textContent=periodTitle(period.key);
- $('#foodMonthRange').textContent=formatPeriodRange(period.key,state.settings.salaryDay);
+ $('#foodMonthRange').textContent=state.settings.salaryMode==='manual'?periodTitle(period.key):formatPeriodRange(period.key,state.settings);
  const status=summary.remaining<0?'Перерасход — '+formatByn(-summary.remaining):summary.remaining===0&&summary.spent>0?'Бюджет израсходован':'';
  $('#foodTotal').innerHTML=renderCategoryCard(category,period)+(status?`<p class="food-budget-status" role="status">${esc(status)}</p>`:'')+`<button type="button" class="primary-button food-add-expense" data-food-expense>− Добавить трату</button>`;
  const rows=state.account.transactions.filter(t=>t.categoryId===category.id&&accountTransactionPeriodKey(state,t)===period.key).slice().sort((a,b)=>b.date.localeCompare(a.date));
@@ -1892,7 +1898,7 @@ function renderSettings(){
   $('#editAppearanceBtn').hidden=true;
   $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/lifie-pig-180.png')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
   $('#editProfileAvatarBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(profileAvatarSource())}" alt=""><span><b>Моя аватарка</b><small>Выбрать фото и настроить кадр</small></span></span>${icon('chevronRight',18)}`;
-  $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryDay} числа</small></span>${icon('chevronRight',18)}`;
+  $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryMode==='manual'?'в разные дни':state.settings.salaryDay+' числа'}</small></span>${icon('chevronRight',18)}`;
   $('#editAppearanceBtn').innerHTML=`<span><span class="theme-preview-dot" aria-hidden="true"></span><span><b>Цветовая тема</b><small>${esc(selectedTheme().label)} · ${Object.keys(THEME_PRESETS).length} готовых палитр</small></span></span>${icon('chevronRight',18)}`;
   const settingsIconRow=`<article class="settings-row dashboard-setting"><span><span class="nav-icon-preview">${navItemIconHtml(settingsControlDefault,20)}</span><span><b>Кнопка настроек</b><small>Верхняя кнопка справа</small></span></span><span class="settings-actions"><button class="mini-icon" data-edit-nav-icon="settings" aria-label="Изменить иконку настроек">${icon('edit',16)}</button></span></article>`;
   $('#settingsNavIcons').innerHTML=`<label class="toggle-field"><input type="checkbox" data-nav-labels ${showNavLabels()?'checked':''}><span><b>Показывать названия</b><small>Если выключить, нижнее меню останется только с крупными иконками.</small></span></label>`+settingsIconRow+navDefaults.filter(item=>item.id!=='month').map(item=>`<article class="settings-row dashboard-setting"><span><span class="nav-icon-preview">${navItemIconHtml(item,20)}</span><span><b>${esc(sectionLabel(item.id))}</b><small>${['home'].includes(item.id)?'Обязательный раздел':navItems().includes(item.id)?'Показывается':'Скрыт'}</small></span></span><span class="settings-actions"><label class="mini-toggle"><input type="checkbox" data-nav-item="${item.id}" ${navItems().includes(item.id)?'checked':''} ${['home'].includes(item.id)?'disabled':''}><span></span></label><button class="mini-icon" data-edit-nav-icon="${item.id}" aria-label="Изменить раздел">${icon('edit',16)}</button></span></article>`).join('');
@@ -1996,6 +2002,7 @@ async function updateCropPreview(root,name){
 }
 
 function openMonthCalendar(){
+  if(state.settings.salaryMode==='manual')return generalModal();
   const key=selectedPeriod().key;
   let startDay=state.settings.salaryDay;
   openModal('Даты периода · '+periodTitle(key),[],async ()=>{
@@ -2035,7 +2042,7 @@ function openPeriodEditor(){const p=selectedPeriod(),saving=savingsMonthPlan(sta
   p.salary=num(v.salary);p.extraIncome=num(v.extra);p.cashNow=num(v.cash);p.mandatory.housingPlan=num(v.housingPlan);if(num(v.housingPlan)>0)p.housingHidden=false;(p.envelopeAllocations??={}).housing=num(v.housingPlan);p.mandatory.housingSpent=num(v.housingSpent);
   if(v.piggyGoal!=null)p.piggyGoalByn=Math.max(0,wholePayment(v.piggyGoal));
   p.mandatory.savingsPlanUsd=num(v.savingsUsd);p.mandatory.savingsPlanByn=num(v.savingsByn);p.passThroughs=[{...(p.passThroughs?.[0]||{id:`${p.key}-utilities`,name:'Коммунальные',dueDay:25}),amount:num(v.utilities),paid:v.utilitiesPaid,note:'Аванс приходит и сразу уходит'}];p.note=v.note;
-  const operationDate=toISODate(periodStart(p.key,state.settings.salaryDay));
+  const operationDate=toISODate(periodStart(p.key,state.settings));
   const incomeTransaction=recordAccountDelta(periodIncome(p)-oldIncome,{type:'income',date:operationDate,periodKey:p.key,note:`Доход · ${periodTitle(p.key)}`,linkedId:`income:${p.key}`});
   if(incomeTransaction){incomeTransaction.previousSalary=oldSalary;incomeTransaction.previousExtraIncome=oldExtraIncome;incomeTransaction.salaryDelta=roundMoney(p.salary-oldSalary);incomeTransaction.extraIncomeDelta=roundMoney(p.extraIncome-oldExtraIncome);if(incomeTransaction.extraIncomeDelta&&p.key===accountPeriodKey())incomeTransaction.extraIncomeDate=todayISO();}
   recordAccountDelta(-(num(p.mandatory.housingSpent)-oldHousing),{type:'expense',date:todayISO(),periodKey:p.key,categoryId:'mandatory:housing',note:mandatoryLabel('housing')});
@@ -2306,7 +2313,7 @@ function completePurchaseModal(item){
       if(!category){toast('Выбери категорию');return;}
       const period=ensurePeriod(state,accountPeriodKey(date));
       if(category.kind==='food'){
-        const index=currentWeekIndex(period.key,new Date(`${date}T12:00:00`),state.settings.salaryDay),week=period.foodWeeks[index]||period.foodWeeks[0];
+        const index=currentWeekIndex(period.key,new Date(`${date}T12:00:00`),state.settings),week=period.foodWeeks[index]||period.foodWeeks[0];
         if(week)week.spent=roundMoney(num(week.spent)+amount);
       }else{
         period.categoryBudgets[category.id]=period.categoryBudgets[category.id]||{plan:0,spent:0};
@@ -2314,7 +2321,7 @@ function completePurchaseModal(item){
       }
       const transaction=recordAccountDelta(-amount,{type:'expense',date,periodKey:period.key,categoryId:category.id,note:`Покупка: ${item.name}`,linkedId:`purchase:${item.id}`});
       if(category.kind==='food')rebalanceFoodPlan(period);
-    if(category.kind==='food'&&transaction){const week=period.foodWeeks[currentWeekIndex(period.key,new Date(`${date}T12:00:00`),state.settings.salaryDay)]||period.foodWeeks[0];transaction.foodChanges=[{weekId:week.id,start:week.start,deltaSpent:amount}];}
+    if(category.kind==='food'&&transaction){const week=period.foodWeeks[currentWeekIndex(period.key,new Date(`${date}T12:00:00`),state.settings)]||period.foodWeeks[0];transaction.foodChanges=[{weekId:week.id,start:week.start,deltaSpent:amount}];}
     }
     item.completed=true;item.completedAt=date;item.paidFrom=v.source;await commit();closeModal();
   },{submitLabel:'Подтвердить покупку'});
@@ -2400,7 +2407,59 @@ function profileAvatarModal(){
     await commit();closeModal();
   },{extraAction:state.settings.profileAvatarImage?{label:'Вернуть исходное фото',handler:async()=>{delete state.settings.profileAvatarImage;await commit();closeModal();}}:null});
 }
-function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(31,Math.max(1,Math.trunc(num(v.salaryDay))||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
+function setSalarySchedule(day,key,date){
+  const settings=state.settings;
+  if(day==='manual'){
+    if(settings.salaryMode==='manual')return;
+    settings.salaryMode='manual';
+    settings.paydays=[{key,date}];
+  }else{
+    settings.salaryDay=Math.max(1,Math.min(31,Math.trunc(num(day))||5));
+    delete settings.salaryMode;
+    delete settings.paydays;
+  }
+}
+function generalModal(){
+  const manual=state.settings.salaryMode==='manual';
+  openModal('Общие настройки',[
+    {name:'name',label:'Имя',value:state.settings.profileName},
+    {name:'salaryDay',label:'День зарплаты',type:'select',value:manual?'manual':state.settings.salaryDay,
+     options:[{value:'manual',label:'По-разному'},...Array.from({length:31},(_,i)=>({value:i+1,label:(i+1)+'-го'}))]}
+  ],async v=>{
+    const key=currentPeriod().key;
+    state.settings.profileName=v.name.trim()||'Пользователь';
+    setSalarySchedule(v.salaryDay,key,toISODate(periodStart(key,state.settings)));
+    selectedPeriodKey=foodPeriodKey=observedCurrentPeriodKey=currentPeriod().key;
+    await commit();closeModal();
+  });
+}
+function canStartSalaryMonth(){
+  return state.settings.salaryMode==='manual'&&state.settings.paydays.at(-1).date<todayISO();
+}
+function paydayButton(){
+  return canStartSalaryMonth()?'<button type="button" class="payday-button" data-payday>Получил ЗП</button>':'';
+}
+function confirmSalaryMonth(){
+  if(!canStartSalaryMonth())return;
+  const previous=currentPeriod().key,next=shiftPeriodKey(previous,1);
+  openModal('Начать новый финансовый месяц?',[],async()=>{
+    if(!canStartSalaryMonth()||previous!==currentPeriod().key)return;
+    const before=cloneState(state),selection=[selectedPeriodKey,foodPeriodKey,observedCurrentPeriodKey];
+    // The target plan already includes salary. Never post another income.
+    state.settings.paydays.push({key:next,date:todayISO()});
+    state.settings.carryoverStartPeriod??=previous;
+    selectedPeriodKey=foodPeriodKey=observedCurrentPeriodKey=next;
+    ensurePeriod(state,next);
+    try{await commit();}
+    catch(error){
+      state=before;
+      [selectedPeriodKey,foodPeriodKey,observedCurrentPeriodKey]=selection;
+      renderAll();throw error;
+    }
+    closeModal();
+    if(activeScreen==='home')await maybeAskCarryover();
+  },{submitLabel:'Начать · '+periodTitle(next)});
+}
 function appIconModal(){
   const a=appearanceSettings();
   openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/lifie-pig-180.png',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
@@ -2477,7 +2536,7 @@ function migrateBackupState(input){
     const defaults=createPeriod(key);
     restored.periods[key]={...defaults,...period,key,mandatory:{...defaults.mandatory,...period.mandatory},categoryBudgets:period.categoryBudgets||defaults.categoryBudgets,foodWeeks:Array.isArray(period.foodWeeks)?period.foodWeeks:defaults.foodWeeks};
   }
-  const activePeriod=ensurePeriod(restored,periodKeyForDate(new Date(),restored.settings.salaryDay||5));
+  const activePeriod=ensurePeriod(restored,periodKeyForDate(new Date(),restored.settings));
   migrateLegacyAccount(restored,activePeriod);
   restored.pet=restored.pet&&typeof restored.pet==='object'?restored.pet:{balanceByn:0,avatarImage:'',transactions:[],needs:[]};
   restored.pet.transactions=Array.isArray(restored.pet.transactions)?restored.pet.transactions:[];
@@ -2633,7 +2692,7 @@ function bindStaticEvents(){
   $$('[data-birthdays]').forEach(button=>button.addEventListener('click',birthdayList));
   $('#topupGifts').addEventListener('click',()=>giftTransactionModal('topup'));$('#spendGifts').addEventListener('click',()=>giftTransactionModal('spend'));$('#addGiftPlan').addEventListener('click',()=>giftModal());
   $('#addPurchaseBtn').addEventListener('click',()=>purchaseModal());$('#addPaymentBtn').addEventListener('click',()=>paymentModal());$('#editGeneralBtn').addEventListener('click',generalModal);$('#editAppearanceBtn').addEventListener('click',appearanceModal);
-  $('#exportBtn').addEventListener('click',exportBackup);$('#importInput').addEventListener('change',e=>{const file=e.target.files?.[0];if(file)importBackup(file);e.target.value=''});$('#resetBtn').addEventListener('click',async()=>{if(!confirm('Сбросить все данные приложения?'))return;await clearState();state=seedState(new Date());selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();setScreen('home');toast('Данные сброшены')});
+  $('#exportBtn').addEventListener('click',exportBackup);$('#importInput').addEventListener('change',e=>{const file=e.target.files?.[0];if(file)importBackup(file);e.target.value=''});$('#resetBtn').addEventListener('click',async()=>{if(!confirm('Сбросить все данные приложения?'))return;await clearState();state=seedState(new Date());selectedPeriodKey=periodKeyForDate(new Date(),state.settings);foodPeriodKey=selectedPeriodKey;await commit();setScreen('home');toast('Данные сброшены')});
   $('#modalClose').addEventListener('click',closeModal);$('#modalCancel').addEventListener('click',closeModal);$('#modalBackdrop').addEventListener('click',e=>{if(e.target===e.currentTarget)closeModal()});
   $('#modalForm').addEventListener('submit',async e=>{
     e.preventDefault();if(modalSubmitting)return;
@@ -2653,6 +2712,7 @@ function bindDelegatedEvents(){
   document.addEventListener('click',e=>{
     const board=e.target.closest('[data-board]');
     if(board){void handleBoard(board.dataset.board);return;}
+    if(e.target.closest('[data-payday]')){confirmSalaryMonth();return;}
     if(e.target.closest('[data-diary-income]')){diaryIncomeModal();return;}
     const pig=e.target.closest('[data-garden-pig]');
     if(pig){greetGardenPig(pig);return;}
@@ -3487,7 +3547,10 @@ function bindPhonePetPreview(){
 function applyWelcomePlan(d){
   const settings=state.settings;
   settings.profileName=d.name.trim()||settings.profileName;
-  settings.salaryDay=Number(d.day)||5;
+  if(d.day===''){
+    const key=todayISO().slice(0,7);
+    setSalarySchedule('manual',key,key+'-01');
+  }else setSalarySchedule(d.day||settings.salaryDay);
   const first=currentPeriod().key;
   settings.carryoverStartPeriod=first;
   const allocations=[];
@@ -3528,7 +3591,17 @@ function startWelcome(fresh=state.settings.welcomeDeferred===true,demoStep=null)
   mountWelcome({readOnly:!fresh,demoStep,demoSample:DEMO_STAGE!==null&&DEMO_QUERY.get('sample')==='1',onTour:()=>{
     setScreen('dashboard');
     return [mandatoryLabel('housing'),...state.categories.map(categoryCaption),sectionLabel('payments')];
-  },finish:async plan=>{
+  },onBirthday:()=>new Promise(resolve=>{
+    // The editor can switch to the annual list before the user closes it.
+    const backdrop=$('#modalBackdrop');
+    birthdayEditor();
+    const observer=new MutationObserver(()=>{
+      if(!backdrop.hidden)return;
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(backdrop,{attributes:true,attributeFilter:['hidden']});
+  }),finish:async plan=>{
     if(!fresh)return;
     const before=cloneState(state);
     try{
@@ -3550,7 +3623,7 @@ async function init(){
   const monthlyBalancesMigrated=normalizeState();
   const iconsCentered=await centerStoredIconImages();
   if(saved&&(syncAllAutoClosedWeeks()||iconsCentered||migrated||monthlyBalancesMigrated))await saveState(state);
-  selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;observedCurrentPeriodKey=selectedPeriodKey;ensurePeriod(state,selectedPeriodKey);
+  selectedPeriodKey=periodKeyForDate(new Date(),state.settings);foodPeriodKey=selectedPeriodKey;observedCurrentPeriodKey=selectedPeriodKey;ensurePeriod(state,selectedPeriodKey);
   committedState=cloneState(state);
   bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindMonthPlanner();personalUI().bind();bindDiary();bindSectionManager();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('dashboard');
   if(DEMO_STAGE===null)registerServiceWorker();
@@ -3558,15 +3631,22 @@ async function init(){
   if(['activity','finance','monthPlanner','personal'].includes(route))openGardenSection(route);
   bindPhonePetPreview();
   if(DEMO_STAGE!==null){
-    const link=document.createElement('a');link.href='./test.html';link.textContent='Тест · к выбору шага';
-    link.setAttribute('aria-label','Тестовый режим: вернуться к выбору шага');
-    link.style.cssText='position:fixed;z-index:100001;right:10px;bottom:max(7px,env(safe-area-inset-bottom));padding:5px 9px;border-radius:20px;background:#fff2fb;color:#562442;font:600 11px system-ui;box-shadow:0 1px 5px #27162f38';
-    document.body.append(link);
-    if(DEMO_STAGE!=='home')startWelcome(true,DEMO_STAGE==='intro'?null:Number(DEMO_STAGE));
+    if(window.frameElement?.id!=='appPreview'){
+      const controls=document.createElement('nav');
+      controls.setAttribute('aria-label','Тестовый режим');
+      controls.style.cssText='position:fixed;z-index:100001;left:50%;transform:translateX(-50%);bottom:max(2px,env(safe-area-inset-bottom));display:flex;gap:12px;padding:4px 10px;border-radius:20px;background:#fff2fb;font:600 11px system-ui;white-space:nowrap;box-shadow:0 1px 5px #27162f38';
+      for(const [title,href] of [['Запустить сначала','./?demo=intro'],['К выбору шага','./test.html']]){
+        const link=document.createElement('a');
+        link.href=href;link.textContent=title;link.style.color='#562442';
+        controls.append(link);
+      }
+      document.body.append(controls);
+    }
+    if(DEMO_STAGE!=='home')startWelcome(true,DEMO_STAGE==='intro'?null:DEMO_STAGE==='rollover'?'rollover':Number(DEMO_STAGE));
   }else if(!saved)startWelcome(true);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
   window.addEventListener('focus',()=>refreshCurrentPeriod());
-  setInterval(()=>{if(!document.hidden&&(periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey||gardenPetLastDay!==todayISO()))refreshCurrentPeriod();},60000);
+  setInterval(()=>{if(!document.hidden&&(periodKeyForDate(new Date(),state.settings)!==observedCurrentPeriodKey||gardenPetLastDay!==todayISO()))refreshCurrentPeriod();},60000);
 }
 function registerServiceWorker(){
   if(!('serviceWorker' in navigator))return;

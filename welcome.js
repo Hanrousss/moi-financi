@@ -1,4 +1,5 @@
-import { periodKeyForDate } from './model.js';
+import { envelopeFilmDefs, envelopeFilmArt, paintEnvelopeBeat } from './envelope-film.js';
+import { periodKeyForDate, toISODate } from './model.js';
 
 // Preview and save use the same instalments. Only the next 12 months are planned.
 // For a bank schedule both figures come from the user, including any interest.
@@ -16,19 +17,32 @@ export function welcomePayments(d,months){
   return {total,suggested,payments,left};
 }
 
+// Calculator and the silent dog reaction advance automatically; reading scenes wait for the user.
+const WELCOME_AUTO_SCENES=new Set([6,10]);
 const WELCOME_SCENES=[
- ['Ого, зарплата!','«Я весь месяц пахал. Надо себя наградить!»'],
- ['Суши на завтрак','«А что? Живём один раз!»'],
- ['Новый айфон','«А как ещё красиво сфоткать суши?»'],
- ['И трон для кота','«Он тоже весь месяц работал. Мурчал.»'],
- ['Через два дня…','«Ваше Мурчество, одолжишь до зарплаты?»']
+ ['Ого, зарплата!','«Я весь месяц пахал. Надо себя наградить!»',3000,'Купить суши'],
+ ['Суши на завтрак','«А что? Живём один раз!»',3000,'Купить новый айфон'],
+ ['Новый айфон','«А как ещё красиво сфоткать суши?»',3000,'Купить шубу для пса'],
+ ['И шуба для пса','«Он тоже работал. Грел мне ноги!»',3000,'Заглянуть в кошелёк'],
+ ['Через два дня…','«Дружище, одолжишь до зарплаты?»',4000,'Собрать свой план'],
+ ['Метод конвертов','У нас 150 монеток. Разложим их по конвертам для обязательных расходов. У меня это жильё, еда и уход за псом.',2000,'Посчитать расходы'],
+ ['Считаем расходы','Считаем, сколько положить в каждый конверт на месяц.',3000,'Разложить монетки'],
+ ['План готов!','В конвертах 149 монеток. Ещё одна осталась свободной.',3000,'Кто там?'],
+ ['«А это мне?»','Кое-кто узнал свой конверт.',2000,'Купить вкусняшку'],
+ ['Вкусняшка за 5','Было 50 монеток на пса. Осталось 45.',3000,'Угостить пса'],
+ ['Хрум!','',1000,'Пёс просит ещё'],
+ ['«А можно ещё?»','Дружок, давай не будем тратить весь конверт на вкусняшки. Тебе скоро на прививку, да и корм заканчивается. Если потом останутся монетки, купим ещё!',4000,'Открыть «Делишки»'],
+ ['Теперь в телефон','В «Делишках» конверты станут карточками.',2000,'Перенести конверты'],
+ ['План — ориентир','Можно потратить больше. «Делишки» покажут разницу.',3000,'Отложить монетку'],
+ ['Свободный остаток','Монетку можно потратить или отложить. Пусть летит в Копилочку!',4000,'Заглянуть в будущее'],
+ ['Сколько накопится?','В Копилочке видно, сколько монеток получится отложить за месяц или за год. Это ориентир. Меняешь план или записываешь траты — прогноз обновляется сам.',3000,'К моим расходам']
 ];
-const WELCOME_SCENE_MS=3000;
-const WELCOME_LAST_SCENE_EXTRA_MS=1000;
+const WELCOME_STARTS=WELCOME_SCENES.map((_,i)=>WELCOME_SCENES.slice(0,i).reduce((t,line)=>t+line[2],0));
+const WELCOME_TOTAL=WELCOME_STARTS.at(-1)+WELCOME_SCENES.at(-1)[2];
 const WELCOME_BEATS=16;
 
 // Keep the film, its artwork and the temporary form isolated from the app's input handlers.
-export function mountWelcome({finish,readOnly=false,onTour,demoStep=null,demoSample=false}){
+export function mountWelcome({finish,readOnly=false,onTour,onBirthday,demoStep=null,demoSample=false}){
 const host=document.createElement('div'),app=document.getElementById('app');
 host.id='welcome';
 host.style.cssText='position:fixed;inset:0;z-index:99999;overflow:auto;overscroll-behavior:contain;background:#19131f;color-scheme:light';
@@ -37,15 +51,20 @@ const browserTheme=document.querySelector('meta[name="theme-color"]');
 const originalTheme=browserTheme?.getAttribute('content');
 const fullBleed=matchMedia('(max-width:640px)');
 let currentPalette=null;
+function previewEdges(top='#19131f',bottom=top,dark=false){
+ if(window.parent!==window)window.parent.postMessage({type:'delishki-phone-edges',top,bottom,dark},location.protocol==='file:'?'*':location.origin);
+}
 function refreshBackdrop(){
  if(!currentPalette||!fullBleed.matches){
    host.removeAttribute('data-welcome-backdrop');
+   previewEdges();
    if(browserTheme&&originalTheme!=null)browserTheme.setAttribute('content',originalTheme);
    return;
  }
  const [view,stop,endVar]=currentPalette, colors=getComputedStyle(view);
  const top=colors.getPropertyValue('--paper').trim(),bottom=colors.getPropertyValue(endVar).trim();
  if(!top||!bottom)return;
+ previewEdges(top,bottom,true);
  host.style.setProperty('--welcome-bg','linear-gradient(180deg,'+top+','+bottom+' '+stop+'%)');
  host.setAttribute('data-welcome-backdrop','');
  browserTheme?.setAttribute('content',top);
@@ -133,6 +152,28 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-film[data-scene="2"]{--paper:#81d9ef;--film2:#cdf8f0}
 #deli-hello .dh-film[data-scene="3"]{--paper:#f795bd;--film2:#ffdaec}
 #deli-hello .dh-film[data-scene="4"]{--paper:#a594e5;--film2:#e1dbff}
+#deli-hello .dh-film[data-envelopes]{--paper:#acddff;--film2:#e0f3ff}
+#deli-hello .dh-film .dh-ledger-title{display:none}
+#deli-hello .dh-film[data-envelopes][data-intro] .dh-ledger-title{display:block}
+#deli-hello .dh-film[data-envelopes][data-intro] [data-take].dh-current{display:none}
+#deli-hello .dh-film[data-envelopes="desk"] .dh-film-art{width:93%}
+#deli-hello .dh-film[data-scene="6"] .dh-transport{flex-direction:row}
+#deli-hello .dh-film[data-scene="6"] .dh-audio{order:-1}
+#deli-hello .dh-captioning p:empty{display:none}
+#deli-hello .dh-film[data-intro] .dh-captioning h2{font-size:8.5cqw;line-height:1.04;white-space:pre-line}
+#deli-hello .dh-film[data-envelopes="desk"] [data-take="5"] [data-move^="paper"]>g{animation:dh-hover-paper 2.8s 2s ease-in-out infinite}
+@keyframes dh-hover-paper{50%{transform:translateY(-5px)}}
+#deli-hello .dh-film[data-envelopes="snack"]{--paper:#ffabb7;--film2:#ffead7}
+#deli-hello .dh-film[data-envelopes="phone"]{--paper:#8ce2cc}
+#deli-hello .dh-film[data-envelopes] .dh-film-art>ellipse,#deli-hello .dh-film[data-envelopes] .dh-film-art>.dh-shine{display:none}
+#deli-hello .dh-film[data-envelopes] [data-take].dh-current{animation:none}
+#deli-hello .dh-film[data-envelopes] .dh-captioning h2{font-size:8.6cqw}
+#deli-hello .dh-tilt{transform-origin:186px 161px;animation:dhtilt 2.4s ease-in-out infinite}
+#deli-hello .dh-ears{animation:dhears 1.15s ease-in-out infinite}
+#deli-hello .dh-wag{transform-origin:250px 274px;animation:dhwag .57s ease-in-out infinite alternate}
+@keyframes dhtilt{45%,68%{transform:translateY(4px) rotate(-8deg)}}
+@keyframes dhears{45%{transform:translateY(5px)}}
+@keyframes dhwag{from{transform:rotate(-14deg)}to{transform:rotate(12deg)}}
 #deli-hello .dh-film:before{content:'';position:absolute;inset:0;background:linear-gradient(180deg,var(--paper),transparent 80%);z-index:-3}
 #deli-hello .dh-film .dh-top{padding:0 20px}
 #deli-hello .dh-cut{display:flex;align-items:center;justify-content:center;position:relative;flex:1}
@@ -144,16 +185,22 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-captioning p{font-size:clamp(15px,4.6cqw,18px);color:#39213d;font-weight:600;line-height:1.26;margin:11px 1px 0;text-wrap:balance}
 #deli-hello .dh-film .dh-transport{display:flex;align-items:center;justify-content:space-between;flex-direction:row-reverse;padding:8px 26px 6px 21px}
 #deli-hello .dh-film .dh-play{position:relative;width:72px;height:72px;border:3px solid var(--ink);border-radius:50%;background:#ff84bb;color:var(--ink);box-shadow:0 5px 0 var(--ink);isolation:isolate}
-#deli-hello .dh-play[aria-pressed=false]{animation:dh-pulse 1.65s ease-in-out infinite}
-#deli-hello .dh-play[aria-pressed=false]::before{content:'';position:absolute;inset:-3px;border-radius:inherit;border:3px solid #ca336e;pointer-events:none;animation:dh-ripple 1.65s ease-out infinite}
-#deli-hello .dh-play[aria-pressed=false] svg{animation:dh-nudge 1.65s ease-in-out infinite}
+#deli-hello .dh-film[data-intro] .dh-play{animation:dh-pulse 1.65s ease-in-out infinite}
+#deli-hello .dh-film[data-intro] .dh-play::before{content:'';position:absolute;inset:-3px;border-radius:inherit;border:3px solid #ca336e;pointer-events:none;animation:dh-ripple 1.65s ease-out infinite}
+#deli-hello .dh-film[data-intro] .dh-play svg{animation:dh-nudge 1.65s ease-in-out infinite}
 #deli-hello .dh-film .dh-play:active{animation:none;transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}
-#deli-hello .dh-film .dh-play[aria-pressed=true]{background:var(--ink);color:#fff7e4;box-shadow:none}
+#deli-hello .dh-film:not([data-intro]) .dh-transport{padding:10px 5cqw 9px;gap:2.2cqw;min-height:86px}
+#deli-hello .dh-film:not([data-intro]) .dh-play{display:grid;place-items:center;flex:none;width:52px;height:52px;margin-inline-start:auto;padding:0}
+#deli-hello .dh-film .dh-play[hidden]{display:none}
+#deli-hello .dh-film .dh-prev{background:#fff9eb96;border-radius:50%;width:46px;height:46px}
+#deli-hello .dh-film:not([data-intro]) .dh-audio{width:46px;height:46px}
+#deli-hello .dh-play svg{flex:none}
+
 #deli-hello .dh-film .dh-audio{width:50px;height:50px;background:#fff9eb96;border-radius:50%}
 @keyframes dh-pulse{0%,55%,100%{transform:scale(1)}22%{transform:scale(1.09)}}
 @keyframes dh-nudge{0%,52%,100%{transform:translateX(-1px)}24%{transform:translateX(4px)}}
 @keyframes dh-ripple{0%{opacity:0;transform:scale(1)}15%{opacity:.6}65%,100%{opacity:0;transform:scale(1.44)}}
-@media(prefers-reduced-motion:reduce){#deli-hello .dh-play[aria-pressed=false]::before{display:none}}
+@media(prefers-reduced-motion:reduce){#deli-hello .dh-film[data-intro] .dh-play::before{display:none}}
 @media(max-height:740px){#deli-hello .dh-film svg.dh-film-art{max-height:46svh}#deli-hello .dh-captioning{min-height:32cqw}}
 #deli-hello .dh-film .dh-skipfilm{font-size:14px;font-weight:680}
 #deli-hello .dh-film[data-intro] [data-take="0"],#deli-hello .dh-film[data-intro] [data-take="0"] *{animation:none}
@@ -169,8 +216,6 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-flap{transform-origin:78px 308px;animation:flapnotes 1.8s ease-in-out infinite}
 #deli-hello .dh-laugh{transform-origin:195px 215px;animation:dhlaugh 2s ease-in-out infinite}
 #deli-hello .dh-fall{animation:dhfall 3s linear infinite}
-#deli-hello .dh-poker{transform-origin:186px 175px;animation:dhpoker 2.8s ease-in-out infinite}
-#deli-hello .dh-tail{transform-origin:233px 249px;animation:dhclaw 1.5s ease-in-out infinite}
 #deli-hello .dh-fly{transform-origin:55px 126px;animation:dhfly 1.65s ease-in-out infinite}
 #deli-hello .dh-replay{width:44px;margin-right:1px}
 #deli-hello .dh-film:not([data-scene="0"]) h2{font-size:8.7cqw}
@@ -185,15 +230,12 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 @keyframes dh-snap{0%{transform:translateY(30px) rotate(-7deg)}54%,100%{transform:none}68%{transform:scale(.97)}74%{transform:scale(1.04)}}
 @keyframes dh-flash{0%,68%,78%,100%{opacity:0}69%{opacity:.94}}
 @keyframes dhfly{0%,100%{transform:translate(4px,1px) rotate(5deg)}40%{transform:translate(22px,-21px) rotate(22deg)}75%{transform:translate(8px,-29px) rotate(-17deg)}}
-#deli-hello .dh-film.dh-paused .dh-cut *{animation-play-state:paused!important}
 @keyframes dhfilm-in{from{transform:translateY(45px) scale(.8) rotate(-5deg)}to{transform:none}}
 #deli-hello .dh-reply{transform-origin:281px 123px;animation:dh-answer .22s .8s cubic-bezier(.14,.8,.42,1.3) both}
 @keyframes dh-answer{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
-@keyframes dhclaw{0%,100%{transform:none}45%{transform:rotate(-25deg)}}
 @keyframes flapnotes{0%,50%,100%{transform:rotate(0)}20%,62%{transform:rotate(-5deg)}36%,76%{transform:rotate(4deg)}}
 @keyframes dhlaugh{0%,100%{transform:rotate(-2deg)}26%{transform:translateY(-5px) rotate(3deg)}37%{transform:rotate(1deg)}50%{transform:translateY(-6px) rotate(4deg)}}
 @keyframes dhfall{0%{transform:translateY(-65px);opacity:0}14%,70%{opacity:1}92%,100%{transform:translateY(255px);opacity:0}}
-@keyframes dhpoker{0%,100%{transform:none}54%{transform:translateY(6px) rotate(-5deg)}}
 </style>
 <section class="dh-film" data-scene="0" data-intro aria-label="Мультик о зарплате">
 <div class="dh-stripe" aria-hidden="true"></div>
@@ -264,36 +306,74 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <path d="M109 295Q134 292 144 279L153 265Q149 278 142 287Q136 293 124 296L113 306Z" fill="#e88a60" stroke="none"/>
 <use href="#dh-watch" transform="translate(95 295) rotate(34)"/>
 </g>
-<g id="dh-cat">
-<g class="dh-tail">
-<path d="M225 245C312 280 300 170 276 200C260 221 301 247 232 225" stroke-width="24"/><path d="M225 245C312 280 300 170 276 200C260 221 301 247 232 225" stroke-width="17" stroke="#53415f"/></g>
-<path d="M142 158Q103 199 125 219Q102 251 139 258H232Q275 253 249 216Q264 197 229 158" fill="#53415f"/>
-<path d="M158 170L155 197L167 195L183 236L203 197L212 201L214 170" fill="#fffae8"/>
-<path d="M154 205L149 232C125 233 129 258 155 258H170L173 211M218 207L222 232C248 233 242 258 218 258H201L198 209" fill="#53415f"/>
-<path fill="#fff9ed" d="M149 232q15 0 21 9v17H155C129 258 125 233 149 232ZM222 232q-15 0-21 9v17h17C242 258 248 233 222 232Z"/>
-<path d="M145 249v7m10-7v8m62-8v8m10-9v7" stroke-width="2.5"/>
-<path d="M161 175l-20-10-2 33 23-8q20 13 43 1l24 7-2-36-24 13Z" fill="#ef5374"/>
-<circle cx="185" cy="183" r="11" fill="#ffce47"/>
-<g class="dh-poker"><g transform="rotate(-5 186 127)">
-<path d="M111 111L109 55Q110 47 118 53L161 84Q194 74 217 84L252 53Q263 45 262 58L260 115Q282 128 257 153Q242 180 186 179Q117 178 107 148Q97 126 111 111Z" fill="#493956"/>
-<path d="M119 69l3 32 19-14ZM252 69l-4 32-17-14Z" fill="#fa9eac" stroke-width="2"/>
-<path d="M141 151Q166 139 185 107Q203 140 231 148Q224 177 185 177Q147 176 141 151Z" fill="#fff9e6" stroke="none"/>
-<path d="M126 112l45 2q-15 35-45-2ZM201 111l44 1q-26 35-44-1Z" fill="#ffe479"/>
-<path d="M149 115v8m70-9v9" stroke-width="7"/>
-<path d="M140 98l18 3m55-4 18-3" stroke="#ae96ba" stroke-width="4"/>
-<circle cx="222" cy="115" r="26" fill="#ffef9120" stroke="#ffda59" stroke-width="4"/>
-<path d="M247 116Q269 156 238 192" stroke="#ffda59" stroke-width="3" stroke-dasharray="2 5"/>
-<path d="M178 138h16l-8 7Z" fill="#f58999"/>
-<path d="M186 146q-9 13-27 4l-10-6q1 23 37 12 32 10 37-13l-11 7q-20 8-26-4Z" fill="#47304e"/>
-<path d="M136 136l-41-6m41 15-34 7m132-15 41-6m-39 14 35 6" stroke-width="2.6"/>
+<g id="dh-ledger-chair"><path d="M37 249L34 168Q33 142 59 142H199Q227 142 227 165V249Z" fill="#9460bf"/>
+<path d="M44 195V166Q44 153 58 153H80" stroke="#d7a3ff" stroke-width="5"/></g>
+<g id="dh-ledger-face"><use href="#dh-man"/>
+  <g fill="#fffdf3" stroke-width="2.6" class="dl-glance">
+   <ellipse cx="172" cy="111" rx="18" ry="19"/><ellipse cx="226" cy="109" rx="17" ry="19"/>
+   <g class="dl-pupils" stroke="none">
+    <g fill="#2a1832"><ellipse cx="172" cy="110" rx="9" ry="10.5"/><ellipse cx="226" cy="108" rx="9" ry="10.5"/></g>
+    <circle cx="175" cy="106" r="3"/><circle cx="229" cy="104" r="3"/>
+   </g>
+  </g>
+  <path d="M148 81Q161 74 181 83" class="dl-brow" stroke-width="7"/>
+  <path d="M214 82Q229 74 238 80" stroke-width="7"/>
+  <path d="M198 108Q223 127 203 131L195 129" fill="#ffb483" stroke-width="3"/>
+  <g stroke="#281832" stroke-width="6">
+   <path d="M118 106L146 102M196 105Q200 100 203 104M249 99L254 98"/>
+   <path d="M146 98Q146 89 155 89L186 88Q196 88 196 98L194 115C192 140 151 141 148 116ZM203 97Q203 88 212 87L241 86Q250 86 249 97L247 113C244 136 208 138 205 114Z" fill="#b9e8ff" fill-opacity=".08"/>
+  </g>
+  <path d="M153 104L161 95M235 95l-7 7" stroke="#fff" stroke-width="3" opacity=".8"/></g>
+<g id="dh-ledger-desk"><g transform="translate(-9 2) scale(.83)" stroke-width="4"> <path d="M143 189L91 207Q54 215 42 277L105 290L108 314H272L280 284L322 263Q306 215 269 207L212 189L179 222Z" fill="#64d8be"/>
+ <path d="M141 183L115 199L147 239L178 222L202 237L237 200L214 191L182 214Z" fill="#b3f4db"/>
+ <path d="M179 217L163 230L174 250L154 330L181 351L201 333L186 250L196 229Z" fill="#fb6087"/>
+ <path d="M173 249H186M104 255L105 289M269 244l11 40"/>
+ <path d="M172 261l15 11m-20 11 22 15" stroke="#ffc17a" stroke-width="7"/>
+ <path d="M219 252h40v26l-20 12-20-12Z" fill="#a2efce"/>
 </g>
-<g transform="translate(7 -14) rotate(-6 186 80)">
-<path d="M152 95l-10-37 26 12 17-28 16 28 28-15-11 40Z" fill="#ffda38"/>
-<path d="M155 86h64M187 66l8 10-8 8-8-8Z" fill="#ff5c96"/>
-<g fill="#ffda38"><circle cx="142" cy="57" r="6"/><circle cx="185" cy="41" r="6"/><circle cx="228" cy="54" r="6"/></g>
+<path d="M13 254Q13 244 28 244H346Q356 244 360 254L374 302Q379 320 359 320H21Q1 320 6 302Z" fill="#ba79ba"/>
+<path d="M15 248Q18 239 32 239H342Q356 239 358 248L373 296Q376 310 359 310H21Q4 310 8 296Z" fill="#e1c4ff"/>
+<g fill="#9163a9" opacity=".34" stroke="none">
+ <ellipse cx="310" cy="296" rx="48" ry="8"/><ellipse cx="133" cy="300" rx="104" ry="8"/><ellipse cx="75" cy="282" rx="58" ry="10"/>
 </g>
+<path d="M225 234L253 221Q274 258 251 271L215 284L204 259L232 252Z" fill="#ffb483"/></g>
+<g id="dh-ledger-book"><g stroke-width="3">
+ <path d="M93 254Q95 250 102 250H215Q221 250 223 256L238 297Q240 304 232 304H83Q77 303 79 296Z" fill="#fc648e"/>
+ <path d="M101 254Q125 247 158 255Q183 246 216 254L230 295Q192 290 158 298Q126 290 86 296Z" fill="#fff8d9"/>
+ <path d="M158 255V298" stroke="#ae789d" stroke-width="2"/>
+ <path d="M111 264h35m-39 9h43m-45 10h45m18-19h32m-32 9h36m-36 10h45" stroke="#e9b6b8" stroke-width="1.7"/>
+ <path d="M170 264l3-4 3 4 4-5m6 4h11m-27 10 4-4 3 4 4-5m6 4h14M114 273l6-3 5 3 6-4 2 3h7" stroke="#5c4563" stroke-width="2.3"/>
+ <path d="M123 282l3-3 2 4 3-4 2 4 3-4 2 4 3-3 4 2" class="dl-ink" stroke="#5c4563" stroke-width="2"/>
+ <path d="M154 261q4-5 8 0m-8 9q4-5 8 0m-8 9q4-5 8 0m-8 9q4-5 8 0" stroke-width="3.3"/>
+</g></g>
+<g id="dh-ledger-left"><path d="M242 247Q221 246 207 256Q194 272 205 276Q208 285 217 282Q223 289 230 282Q237 284 243 275L250 269" fill="#ffb483"/>
+<path d="M205 275l6-7m6 13 4-8m9 8 4-7" stroke-width="2.6"/>
 </g>
+<g id="dh-ledger-bank"><use href="#dh-bank" transform="translate(310 254) scale(.68)"/></g>
+<g id="dh-ledger-writing"><path d="M56 252L60 240L33 235Q23 247 21 265Q20 286 43 284L64 275L61 254" fill="#ffb483" stroke="none"/><path d="M56 252L60 240L33 235Q23 247 21 265Q20 286 43 284"/>
+<g class="dl-stretch"><path d="M43 284L79 275L78 249L53 252" fill="#ffb483"/></g>
+<g class="dl-pencil">
+ <path d="M65 253L90 246L94 274L66 278Z" fill="#ffb483" stroke="none"/>
+ <path d="M82 249Q99 225 109 248L116 263Q119 282 93 276L81 268" fill="#ffb483"/>
+ <g transform="translate(123 282) rotate(-28)">
+  <rect x="-5.5" y="-89" width="11" height="77" rx="3" fill="#ffcb37" stroke-width="2.7"/>
+  <rect x="-6" y="-93" width="12" height="13" rx="4" fill="#ff729c" stroke-width="2.6"/>
+  <path d="M-5-79H5" stroke-width="5"/>
+  <path d="M-5-13L0 0L5-13Z" fill="#ffe1a3" stroke-width="2.4"/>
+ </g>
+ <path d="M82 251Q91 241 100 243L113 248Q122 251 118 258Q124 264 117 268Q118 277 107 276L96 274" fill="#ffb483"/>
+ <path d="M118 258l-11-3m10 13-11-4" stroke-width="2.5"/>
+ <use href="#dh-watch" transform="translate(69 266) rotate(79) scale(.86)"/>
+</g></g>
+<g id="dh-ledger">
+ <use href="#dh-ledger-chair"/>
+ <g transform="translate(-9 2) scale(.83)" stroke-width="4">
+  <g class="dl-look"><use href="#dh-ledger-face"/><path d="M181 151Q193 146 207 149"/></g>
+ </g>
+ <use href="#dh-ledger-desk"/><use href="#dh-ledger-book"/>
+ <use href="#dh-ledger-left"/><use href="#dh-ledger-bank"/><use href="#dh-ledger-writing"/>
 </g>
+${envelopeFilmDefs}
 <g id="dh-maki">
 <path d="M-33-8v23c0 26 66 26 66 0V-8" fill="#284247"/>
 <path d="M-25 8v9m6-6v10M24 8v8" stroke="#52a28c" stroke-width="4"/>
@@ -332,31 +412,6 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <path d="M171 266l10 9m-17 11 15 10m-21 6 16 11" stroke="#e9b978" stroke-width="6"/>
 <path d="M216 297l37 9-9 33-37-9Z" fill="#f3c58a"/>
 <path d="M219 292l-3 11m17-8-3 11m-2 23-3 11m16-9-3 11m-34-20 11 3m-7-16 11 3" stroke-width="2.5"/>
-</g>
-<g id="dh-throne-foot">
-<path d="M80 281H119L106 320Q100 334 80 329Q71 327 74 315Z" fill="#ffbf3e"/>
-<path d="M85 302L82 317" stroke="#fff4ac" stroke-width="4"/>
-</g>
-<g id="dh-throne-arm">
-<path d="M74 202H98V273H74Z" fill="#ffcb48"/>
-<path d="M81 226V264" stroke="#fff0a5" stroke-width="4"/>
-<circle cx="86" cy="201" r="22" fill="#ffce47"/>
-<path d="M75 199q2-9 11-9" stroke="#fff9cd" stroke-width="5.5"/>
-</g>
-<g id="dh-throne">
-<path d="M78 246V118Q47 55 124 39Q186-19 248 39Q325 55 294 118V246Z" fill="#ffce47" stroke-width="4.5"/>
-<path d="M96 242V114Q70 64 133 54Q186 1 239 54Q302 64 276 114V242Z" fill="#c64778"/>
-<path d="M96 127L197 228M276 127L175 228M96 191L133 228M276 191L239 228" stroke="#902953" stroke-width="3"/>
-<path d="M86 81Q90 62 114 55M155 37Q171 25 185 25" stroke="#fff6b8" stroke-width="5"/>
-<use href="#dh-throne-foot"/>
-<use href="#dh-throne-foot" transform="translate(372 0) scale(-1 1)"/>
-<path d="M86 272V237Q86 220 107 220H265Q286 220 286 237V272Z" fill="#fc7497"/>
-<ellipse cx="186" cy="248" rx="80" ry="14" stroke="none" fill="#ac2c5e" opacity=".4"/>
-<use href="#dh-cat"/>
-<use href="#dh-throne-arm"/>
-<use href="#dh-throne-arm" transform="translate(372 0) scale(-1 1)"/>
-<rect x="69" y="272" width="234" height="23" rx="9" fill="#ffca4b"/>
-<path d="M81 280H128" stroke="#fff6b8" stroke-width="4"/>
 </g>
 </defs>
 <use href="#dh-spark" x="48" y="106" class="dh-shine"/>
@@ -437,7 +492,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <g transform="translate(336 57)"><use href="#dh-spark" class="dh-shine"/></g>
 </g>
 <g data-take="3">
-<use href="#dh-throne" transform="translate(5 4)"/>
+<use href="#dh-coat" transform="translate(5 4)"/>
 <g transform="translate(45 151) scale(.73)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
 <g class="dh-fall" style="animation-delay:-1s"><use href="#dh-note" transform="translate(331 41) rotate(52) scale(.59)"/></g>
 <g class="dh-fall" style="animation-delay:-2.1s"><use href="#dh-note" transform="translate(38 42) rotate(-35) scale(.56)"/></g>
@@ -445,7 +500,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <path d="M40 266l10-8m-11 24 11-2M311 104l12-12m-5 25 15-3" stroke-width="5"/>
 </g>
 <g data-take="4">
-<g transform="translate(167 129) scale(.59)"><use href="#dh-throne"/></g>
+<g transform="translate(167 129) scale(.59)"><use href="#dh-coat"/></g>
 <g transform="translate(-28 68) scale(.76)">
 <g class="dh-laugh"><use href="#dh-plead" transform="rotate(5 190 185)"/></g><use href="#dh-rags"/>
 <path d="M303 276L323 284Q341 302 323 321Q303 334 279 321L250 298Q231 296 212 282L198 271C191 263 199 255 208 260L227 270L197 247C188 240 197 230 205 235L235 255L211 232C204 224 213 214 221 222L247 244L235 227C229 217 239 211 247 219L272 246Q278 252 279 246L277 231C276 220 288 218 293 230L301 256Q303 263 300 274Z" fill="#ffb483"/>
@@ -464,12 +519,13 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <text x="274" y="46" text-anchor="middle" fill="#29152e" stroke="none" style="font:800 17px/1 system-ui,sans-serif">А что у вас<tspan x="274" dy="20">в залог?</tspan><tspan x="274" dy="20">Суши остались?</tspan></text>
 </g></g>
 </g>
+${envelopeFilmArt()}
 </svg></div>
 <div class="dh-captioning" aria-live="polite"><h2></h2><p></p><span style="position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden"></span></div>
-<div class="dh-transport"><button class="dh-play" data-go="playfilm"></button><button class="dh-audio" data-go="music" aria-label="Музыка и звуки" aria-pressed="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="dh-notes" d="M16 9q3 3 0 6m3-9q6 6 0 12"/></svg></button></div>
+<div class="dh-transport"><button class="dh-play" data-go="playfilm"></button><button class="dh-prev" data-go="prevfilm" aria-label="Предыдущий кадр" hidden><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><button class="dh-audio" data-go="music" aria-label="Музыка и звуки" aria-pressed="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="dh-notes" d="M16 9q3 3 0 6m3-9q6 6 0 12"/></svg></button></div>
 </section>
 <section class="dh-story" data-part="0" aria-label="Как устроен бюджет">
-<div class="dh-bars" role="progressbar" aria-label="Сцена" aria-valuemin="1" aria-valuemax="7" aria-valuenow="1"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="dh-bars" role="progressbar" aria-label="Сцена" aria-valuemin="1" aria-valuemax="6" aria-valuenow="1"><i class="on"></i><i></i><i></i><i></i><i></i><i></i></div>
 <div class="dh-top"><span class="dh-logo">делишки</span>
 <button class="dh-replay" data-go="replay" aria-label="Ещё раз посмотреть мультик"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/><path d="M11 9l5 3-5 3Z" fill="currentColor" stroke-width="1"/></svg></button>
 <button class="dh-sound" aria-label="Звук в обучении" aria-pressed="true" data-go="sound"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="dh-waves" d="M16 10l5 5m0-5-5 5"/></svg></button>
@@ -477,6 +533,33 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <div class="dh-hero">
 <svg class="dh-art" viewBox="0 0 380 342" aria-hidden="true">
 <defs>
+<g id="dh-friendly-pup" stroke-width="4">
+ <g class="dh-wag">
+  <path d="M248 275Q301 265 311 204C350 246 328 302 248 298Z" fill="#ff993e"/>
+  <path d="M311 211Q327 229 326 248L315 239L304 244L311 233L303 232Q309 220 311 211Z" fill="#fff5d8" stroke="none"/>
+ </g>
+ <path d="M130 157Q122 206 112 238C78 245 81 305 120 305H253C298 304 294 245 264 238Q253 188 241 154Z" fill="#ffa848"/>
+ <path d="M135 176Q129 205 147 234L135 230Q132 279 158 295Q180 307 211 295Q246 246 220 181Z" fill="#fff4d6" stroke="none"/>
+ <path d="M102 261q22-2 23 25m149-25q-23-1-24 25" stroke="#bd5730" stroke-width="3"/>
+ <use href="#dh-paw" transform="translate(115 294) scale(.94)"/>
+ <use href="#dh-paw" transform="translate(263 294) scale(.83)"/>
+ <path d="M192 236Q185 270 189 298L231 299Q244 254 234 230" fill="#ffa848"/>
+ <use href="#dh-paw" transform="translate(209 301)"/>
+ <path d="M119 160Q182 190 249 158L242 192Q187 212 129 193Z" fill="#57d8bc"/>
+ <circle cx="185" cy="204" r="15" fill="#ffd34e"/>
+ <path d="M179 200q1-4 6-4" stroke="#fffacc" stroke-width="4"/>
+ <g class="dh-tilt"><use href="#dh-pup" y="2"/></g>
+ <g class="dh-wave" style="transform-origin:84% 85%">
+  <path fill="#ffa848" d="M146 220Q118 222 94 192L59 214Q98 280 146 258"/>
+  <g transform="translate(71 191) rotate(-23)">
+   <path fill="#fff5d8" d="M-31-2C-41-22-25-37-15-26C-13-49 10-49 13-27C28-40 41-19 31-4C41 14 23 35 4 33Q-34 34-31-2Z"/>
+   <g fill="#f88597" stroke="none">
+    <ellipse cx="-21" cy="-11" rx="6" ry="9"/><ellipse cy="-20" rx="7" ry="10"/><ellipse cx="22" cy="-11" rx="6" ry="9"/>
+    <path d="M-17 11Q-2-12 13 3C27 20 15 25 3 21C-10 24-23 23-17 11Z"/>
+   </g>
+  </g>
+ </g>
+</g>
 <path id="dh-spark" d="M0-19Q2-2 14 0Q2 2 0 19Q-2 2-14 0Q-2-2 0-19Z" fill="#fffbed" stroke-width="2.1"/>
 <g id="dh-co">
 <ellipse cy="3" rx="24" ry="28" fill="#e99321"/>
@@ -560,12 +643,17 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <g transform="translate(290 38) scale(.71)"><use href="#dh-spark" class="dh-shine dh-delay"/></g>
 <g transform="translate(323 248) scale(.84)"><use href="#dh-spark" class="dh-shine"/></g>
 <g transform="translate(107 262) scale(.63)"><use href="#dh-spark" class="dh-shine dh-delay"/></g>
-<path d="M92 57l-4-10m-3 15-11-6M333 186l10-9m-6 18 13-1M59 290l-12 5" stroke-width="3"/>
+<path class="dh-accents" d="M92 57l-4-10m-3 15-11-6M333 186l10-9m-6 18 13-1M59 290l-12 5" stroke-width="3"/>
 <g class="dh-shot">
-<g transform="translate(46 48) rotate(-32) scale(.92)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
-<g transform="translate(335 215) rotate(37) scale(.72)"><g class="dh-toss" style="--lag:-1.1s"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
-<g class="dh-float"><use href="#dh-diva"/></g>
-<path d="M296 72q-8 9-6 20m64-28q5 14-1 24" stroke-width="2.7"/>
+ <g transform="translate(-8 15) scale(.83)" stroke-width="4">
+  <g class="dh-laugh"><use href="#dh-cheer" transform="rotate(5 185 173)"/></g>
+  <use href="#dh-shirt"/>
+  <path d="M52 316Q40 361 76 354L142 350C153 361 190 362 197 351Q204 340 190 329Q186 309 164 307Q149 304 132 317L93 321L93 319" fill="#ffb483"/>
+  <path d="M161 351q-2-12 7-16m14 18q-3-10 5-15" stroke-width="3"/>
+  <use href="#dh-watch" transform="translate(112 336) rotate(85) scale(.92)"/>
+ </g>
+ <use href="#dh-friendly-pup" transform="translate(142 110) scale(.65)"/>
+ <path d="M266 109l3-14m12 18 13-12m-5 24 12-3" stroke-width="4"/>
 </g>
 <g class="dh-shot" style="display:none">
 <g transform="translate(315 101) rotate(28) scale(.91)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
@@ -652,10 +740,48 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <use href="#dh-face" transform="translate(190 185) scale(1.15)"/>
 <g transform="translate(269 244) rotate(-26) scale(1.48)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
 </g></g></g>
+<g class="dh-shot" data-notebook style="display:none"><use href="#dh-ledger"/></g>
 </svg></div>
 <div class="dh-copy" aria-live="polite" aria-atomic="true">
 <h2 class="dh-title">Привет!<br>Как тебя зовут?</h2><p></p></div>
 <style>
+
+.dl-stretch,.dl-look,.dl-pupils,.dl-pencil,.dl-glance,.dl-ink,.dl-brow{animation-duration:5.8s;animation-timing-function:ease-in-out;animation-iteration-count:infinite;transform-box:view-box}
+.dl-look{transform-origin:176px 181px;animation-name:dlLook}
+.dl-pupils{animation-name:dlEyes}
+.dl-glance{animation-name:dlBlink;transform-origin:197px 110px}
+.dl-brow{animation-name:dlBrow}
+.dl-pencil{transform-origin:46px 273px;animation-name:dlWrite}
+.dl-ink{animation-name:dlLine;stroke-dasharray:34;stroke-dashoffset:34}
+@keyframes dlLook{0%,47%,87%,100%{transform:translate(1px,1px) rotate(6deg)}55%,79%{transform:translate(-3px,-3px) rotate(-2deg)}}
+@keyframes dlEyes{0%,45%,84%,100%{transform:translate(-1px,8px)}50%,78%{transform:translate(-5px,-2px)}}
+@keyframes dlBlink{0%,23%,27%,46%,50%,79%,83%,100%{transform:scaleY(1)}25%,48%,81%{transform:scaleY(.04)}}
+@keyframes dlBrow{0%,50%,81%,100%{transform:translateY(0)}56%,75%{transform:translateY(-5px)}}
+.dl-stretch{animation-name:dlArm;transform-origin:43px 269px;animation-timing-function:linear}
+@keyframes dlArm{0%,100%{transform:scaleX(1)}45%{transform:scaleX(1.63)}52%,79%{transform:rotate(-8deg) scaleX(1.55)}88%{transform:rotate(-5deg) scaleX(1.14)}}
+@keyframes dlWrite{
+0%,100%{transform:translate(0,0)}
+4%{transform:translate(2px,0) rotate(-2deg)}
+8%{transform:translate(4px,0) rotate(1deg)}
+12%{transform:translate(6px,0) rotate(-1.5deg)}
+16%{transform:translate(8px,0) rotate(1deg)}
+20%{transform:translate(10px,0) rotate(-1.5deg)}
+24%{transform:translate(12px,0) rotate(.6deg)}
+28%{transform:translate(14px,0) rotate(-1.5deg)}
+32%{transform:translate(16px,0) rotate(.4deg)}
+36%{transform:translate(18px,0) rotate(-1.5deg)}
+40%{transform:translate(20px,0) rotate(.3deg)}
+45%{transform:translate(22px,0)}
+52%,79%{transform:translate(20px,-3px) rotate(-5deg)}
+88%{transform:translate(4px,0) rotate(-4deg)}}
+@keyframes dlLine{0%{stroke-dashoffset:34}45%,83%{stroke-dashoffset:0;opacity:1}93%,100%{stroke-dashoffset:0;opacity:0}}
+@media(prefers-reduced-motion:reduce){.dh-shot *{animation:none!important}}
+
+.dh-bank-eyes{transform-origin:-12px -8px;animation:dlPigBlink 4.9s linear infinite}
+.dh-bank-ear{transform-origin:42px -33px;animation:dlEar 5.8s ease-in-out infinite}
+@keyframes dlPigBlink{0%,34%,39%,100%{transform:scaleY(1)}36.5%{transform:scaleY(.04)}}
+@keyframes dlEar{0%,58%,68%,100%{transform:rotate(0)}61%{transform:rotate(10deg)}64%{transform:rotate(-5deg)}}
+@media(prefers-reduced-motion:reduce){.dh-bank-eyes,.dh-bank-ear{animation:none!important}}
 #deli-hello .dh-phone{width:min(100%,382px);font-variant-numeric:tabular-nums}
 #deli-hello .dh-story{min-height:max(645px,185cqw);padding-bottom:18px}
 #deli-hello .dh-story[data-part="4"]{--paper:#ffa6c4;--base:#ffe1ed}
@@ -663,10 +789,18 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-hero{display:flex;align-items:center;justify-content:center;flex:0 0 auto}
 #deli-hello .dh-art{width:var(--art,80%);margin:auto}
 #deli-hello .dh-story[data-step="0"] .dh-hero{flex:1}
+#deli-hello .dh-story:is([data-step="0"],[data-step="1"]) .dh-accents{display:none}
 #deli-hello .dh-copy{padding:7px 19px 13px;flex:none}
 #deli-hello .dh-copy h2{font-size:clamp(26px,8.35cqw,35px);line-height:1.04;overflow-wrap:anywhere;letter-spacing:-.045em}
 #deli-hello [data-step="0"] .dh-copy h2{font-size:10cqw}
 #deli-hello .dh-copy p{font-size:clamp(14px,4.2cqw,16px);line-height:1.32;margin-top:9px;text-wrap:balance;max-width:90cqw}
+#deli-hello [data-step="4"] .dh-copy{padding-bottom:8px}
+#deli-hello [data-step="4"] .dh-fields{align-content:start;padding-top:4px}
+#deli-hello [data-step="4"] .dh-fields>.dh-hint:first-child{font-size:clamp(14px,4.2cqw,16px);font-weight:650;margin-bottom:5px}
+#deli-hello .dh-self-note{color:#52344b;margin:8px 0 0;text-wrap:pretty}
+#deli-hello .dh-self-choice{display:flex;flex:1;gap:8px}
+#deli-hello .dh-self-choice button{flex:1;padding:5px 8px;line-height:1.12;border:1.8px solid var(--ink);border-radius:28px;font-size:clamp(14px,3.8cqw,16px);font-weight:730}
+#deli-hello .dh-self-choice button:last-child{background:var(--ink);color:var(--cream)}
 #deli-hello .dh-fields{padding:0 21px;display:grid;align-content:center;gap:8px;position:relative;flex:1}
 #deli-hello [data-step="0"] .dh-fields{flex:none;padding-bottom:4px}
 #deli-hello .dh-fields input,#deli-hello .dh-fields select{box-sizing:border-box;min-width:0;width:100%;margin:0;border:1.5px solid #40223938;border-radius:15px;min-height:44px;background:#fffcf6;color:#24152f;font:680 16px/1.2 ui-rounded,system-ui,sans-serif;letter-spacing:-.02em;padding:8px 11px;box-shadow:none}
@@ -696,9 +830,6 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-sum b,#deli-hello .dh-line b{flex:none;max-width:62%;text-align:right}
 #deli-hello .dh-line{font-size:15px;font-weight:600;line-height:1.32;text-align:left;width:100%;padding:0 1px}
 #deli-hello .dh-fields button.dh-line{justify-content:space-between;min-height:44px;border-bottom:1px solid #50243e2b}
-#deli-hello .dh-birthday{display:grid;gap:8px}
-#deli-hello .dh-birthday select:first-child{width:31%;flex:none}
-#deli-hello .dh-birthday button{font-weight:700;font-size:15px}
 #deli-hello .dh-small{font-size:13px;font-weight:550;color:#523d54;line-height:1.25;display:block;margin-top:4px}
 #deli-hello .dh-suggest{display:flex;gap:8px;align-items:center;justify-content:center}
 #deli-hello .dh-suggest button{background:#fffcf68a;font-size:14px;font-weight:700;border-radius:25px;padding:0 13px;flex:1}
@@ -708,6 +839,16 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-fields .dh-more{font-size:14px;min-height:44px;text-decoration:underline;text-underline-offset:3px}
 #deli-hello .dh-forecast{display:grid;gap:9px;min-width:0}
 #deli-hello .dh-forecast .dh-line{font-size:14px}
+#deli-hello .dh-debt .dh-line span{text-wrap:balance}
+#deli-hello [data-step="6"] .dh-fields{align-content:start;gap:12px}
+#deli-hello [data-step="6"] .dh-copy h2{font-size:clamp(23px,7.3cqw,31px)}
+#deli-hello .dh-month-result{display:grid;gap:6px;padding:12px 14px 15px;border-radius:22px;background:#fff9ed99;text-align:center}
+#deli-hello .dh-month-result .dh-caption{margin-top:0;font-weight:650}
+#deli-hello .dh-month-result .dh-tally{font-size:clamp(23px,7.6cqw,32px);font-variant-numeric:tabular-nums}
+#deli-hello .dh-month-result .dh-hint{max-width:28ch;margin:auto}
+#deli-hello .dh-annual{padding-top:12px;border-top:1.5px dashed #49234266;display:grid;gap:7px}
+#deli-hello .dh-annual .dh-line{font-weight:690}
+#deli-hello .dh-annual .dh-hint{text-align:left;font-size:13px;font-weight:500}
 #deli-hello .dh-forecast .dh-line b{font-size:15px}
 #deli-hello .dh-hint{margin:0;font-size:14px;font-weight:540;line-height:1.35;text-align:center;text-wrap:balance}
 #deli-hello .dh-tip{background:#392942;border-radius:20px;padding:16px;margin:6px 0 12px;font-size:15px;line-height:1.4;color:#ebd9ed}
@@ -716,7 +857,6 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-nums{flex-wrap:wrap}
 #deli-hello .dh-total strong,#deli-hello .dh-tip,#deli-hello .dh-sheet p{overflow-wrap:anywhere}
 #deli-hello .dh-sheet p{white-space:pre-line}
-#deli-hello .dh-fields .dh-cancel{min-width:44px;font-size:20px}
 #deli-hello .dh-empty{font-size:14px;font-weight:550;text-align:center;padding:13px 10px;color:#edcdec}
 #deli-hello .dh-fields .dh-pair{display:grid;grid-template-columns:1fr 33%;gap:8px;align-items:center;font-size:16px;font-weight:750}
 #deli-hello .dh-pair input{text-align:right}
@@ -727,13 +867,13 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-story[data-step="2"] .dh-hero{position:absolute;top:76px;left:4cqw;width:21cqw}
 #deli-hello .dh-story[data-step="2"] .dh-art{width:100%}
 #deli-hello .dh-story[data-step="2"] .dh-copy p{font-size:clamp(14px,4cqw,15px);text-wrap:pretty;line-height:1.28}
-#deli-hello .dh-explain{display:block;margin-top:7px}
 #deli-hello .dh-story[data-step="2"] .dh-demand{margin:4px 0 6px;font-size:clamp(14px,4.35cqw,17px)}
 #deli-hello .dh-miniart{width:74px;margin:0 auto 6px}
 @container(max-width:350px){#deli-hello .dh-cost{font-size:14px;grid-template-columns:25px 1fr 32%}#deli-hello .dh-fields{padding:0 16px}#deli-hello .dh-foot{padding:0 16px;gap:8px}#deli-hello .dh-next,#deli-hello .dh-back{min-height:49px}#deli-hello .dh-back{width:49px}#deli-hello .dh-fields .dh-suggest button{padding:0 7px}}
 </style>
 <div class="dh-fields"></div><div role="alert" class="dh-error" hidden></div>
 <div class="dh-foot"><button class="dh-back" data-go="back" aria-label="Назад" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+<div class="dh-self-choice" hidden><button data-go="leaveEmpty">Пока без суммы</button><button data-go="chooseAmount">Выбрать сумму</button></div>
 <button class="dh-next" data-go="next"><span>Собрать мой план</span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button></div>
 </section>
 </div></div>
@@ -750,16 +890,29 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-info{margin:auto;width:min(100%,390px)}
 #deli-hello .dh-info label{display:block;margin-top:18px}
 #deli-hello .dh-story[data-step="2"] .dh-hero{top:calc(76px + env(safe-area-inset-top))}
-#deli-hello .dh-spot{position:fixed;box-shadow:0 0 0 200vmax #110915a1;outline:2px solid #ffc8e7;border-radius:20px}
-#deli-hello .dh-tour{position:fixed;left:0;right:0;margin-inline:auto;width:min(92%,380px);padding:17px 19px 13px;border-radius:26px;background:#392942;color:#ffeffc;box-shadow:0 10px 24px #150b1940;font:500 16px/1.35 ui-rounded,-apple-system,system-ui,sans-serif;letter-spacing:-.02em;overflow:auto;overscroll-behavior:contain}
+#deli-hello .dh-spot{position:fixed;box-shadow:0 0 0 6px #ffb7df29;outline:2px solid #ffc8e7;border-radius:20px}
+#deli-hello .dh-tour{position:fixed;left:0;right:0;margin-inline:auto;width:min(92%,380px);padding:17px 19px 13px;border-radius:26px;background:linear-gradient(155deg,#ffe184,#fff1c8);color:#28162f;border:2px solid #28162f;box-shadow:0 5px 0 #28162f,0 12px 30px #110c2540;font:500 16px/1.35 ui-rounded,-apple-system,system-ui,sans-serif;letter-spacing:-.02em;overflow:auto;overscroll-behavior:contain}
 #deli-hello .dh-tour .dh-art{width:88px;margin:0}
 #deli-hello .dh-tour header{display:flex;align-items:center;gap:12px}
 #deli-hello .dh-tour h2{margin:0;font-size:23px;line-height:1.04;letter-spacing:-.035em;font-weight:840}
-#deli-hello .dh-tour p{margin:9px 0 12px;color:#edddf1}
+#deli-hello .dh-tour p{margin:9px 0 12px;color:#39213d}
+#deli-hello .dh-tour>p>span{display:grid;grid-template-columns:6em 1fr;gap:7px;align-items:baseline;margin-top:10px;font-size:15px}
+#deli-hello .dh-tour>p>span b{color:#28162f;font-weight:850}
+#deli-hello .dh-tour.dh-rollover{inset:0;height:fit-content;max-height:calc(100dvh - 60px);margin:auto;padding:21px 22px 18px}
+#deli-hello .dh-rollover h2{color:#28162f;font-size:21px}
+#deli-hello .dh-rollover p{margin:8px 0 17px}
+#deli-hello .dh-rollover .dh-on{width:100%;margin-top:3px}
+#deli-hello .dh-rollover svg{display:block;width:100%;max-width:302px;max-height:20dvh;margin:0 auto 15px}
+#deli-hello .dh-crossing{animation:dh-transfer 1.65s .22s ease-in-out both}
+#deli-hello .dh-gain{animation:dh-gain .38s 1.75s ease-out both}
+@keyframes dh-transfer{0%{transform:translate(59px,86px) scale(.5)}50%{transform:translate(153px,23px) scale(.64)}86%{opacity:1;transform:translate(241px,36px) scale(.5)}100%{opacity:0;transform:translate(241px,61px) scale(.1)}}
+@keyframes dh-gain{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){#deli-hello .dh-crossing{display:none}}
 #deli-hello .dh-tour footer{display:flex;justify-content:space-between;align-items:center;gap:8px}
 #deli-hello .dh-tour footer button{font-weight:680;font-size:15px}
-#deli-hello .dh-tour .dh-on{background:#ffbedf;color:#301633;padding:0 18px;border-radius:24px}
-#deli-hello .dh-tour summary{font-size:15px;color:#ffbfdf;padding:8px 0 14px;cursor:pointer}
+#deli-hello .dh-tour .dh-on{background:#ff84bb;color:#28162f;border:2px solid #28162f;box-shadow:0 3px 0 #28162f;padding:0 18px;border-radius:24px}
+#deli-hello .dh-tour .dh-date-link{font:inherit;font-weight:750;margin:0 0 10px;color:#67244a}
+#deli-hello .dh-tour summary{font-size:15px;color:#592050;padding:8px 0 14px;cursor:pointer}
 #deli-hello .dh-tour details p{font-size:14px;overflow-wrap:anywhere;display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
 @media(prefers-reduced-motion:reduce){#deli-hello *{animation:none!important;transition:none!important}}
 </style>`;
@@ -791,7 +944,7 @@ function dispose(){
  quiet();
  track.removeAttribute('src');
  track.load();
- URL.revokeObjectURL(soundtrack);
+ soundtracks.forEach(url=>URL.revokeObjectURL(url));
  URL.revokeObjectURL(titleTrack);
  if(planTrack){planTrack.removeAttribute('src');planTrack.load();URL.revokeObjectURL(planTrackUrl);}
  ac?.close().catch(()=>{});
@@ -799,12 +952,16 @@ function dispose(){
  host.remove();
 }
 const root=shadow.getElementById('deli-hello'),q=s=>root.querySelector(s),all=s=>[...root.querySelectorAll(s)],story=q('.dh-story'),fields=q('.dh-fields'),next=q('.dh-next'),back=q('.dh-back'),err=q('.dh-error');
-function showTour(categories){
+function showTour(categories,startAt='home'){
+ sound=false;quiet();pausePlanMusic();ac?.close().catch(()=>{});ac=null;
  const slides=[
-  ['#gardenHome .db-heading',0,'Всё под рукой','На главной видно, сколько свободно в этом месяце. Кнопка «Настроить» меняет вид и порядок виджетов.'],
-  ['#gardenHome [data-garden-open="wishlist"]',3,'Мои желания','Здесь живёт вишлист. Можно сохранить цену и ссылку. Даже если это трон для кота, деньги пока останутся у тебя.'],
-  ['#primaryNav [data-garden-open="finance"]',1,'Что в «Финансах»?','Здесь удобно смотреть расходы и менять план месяца. Через «+» у категорий можно добавить конверты на хобби и спорт.']
- ];
+  ['#gardenHome .db-pay','notebook','На главной','Сверху видно, сколько денег свободно на этот месяц. Жильё, еда и другие обязательные расходы уже учтены. Остаток можно потратить или оставить в Копилочке.'],
+  ['#gardenHome .db-heading',3,'Под рукой','Кнопка «Настроить» позволяет выбрать виджеты и поменять их местами.'],
+  ['#gardenHome [data-garden-open="wishlist"]',3,'Мои желания','Это список того, что хочется купить. Если указать цену, «Делишки» покажут, хватает ли накоплений или сколько ещё нужно отложить. Расход появится, когда отметишь покупку.'],
+  ['#settingsBtn',4,'Дни рождения','В настройках можно добавить день рождения и сумму на подарок. Каждый год «Делишки» сами включат её в план на месяц праздника.'],
+  ['#primaryNav [data-garden-open="finance"]',1,'Вкладка «Финансы»','Здесь видны траты по категориям и план месяца. Через «+» рядом с категориями можно добавить конверты на хобби и спорт.']
+ ].filter(([selector])=>document.querySelector(selector));
+ if(!slides.length){dispose();return;}
  story.hidden=true;
  clearBackdrop();
  host.style.background='transparent';
@@ -816,12 +973,28 @@ function showTour(categories){
  card.setAttribute('aria-modal','true');
  card.setAttribute('aria-labelledby','tourTitle');
  card.innerHTML='<header><h2 id="tourTitle"></h2></header><p></p><details><summary>Какие есть категории?</summary><p></p></details><footer><button>Закрыть</button><button class="dh-on"></button></footer>';
+ // The art is reused after both the film and the form have been hidden.
+ const symbols=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ symbols.setAttribute('width','0');symbols.setAttribute('height','0');symbols.setAttribute('aria-hidden','true');
+ symbols.style.position='absolute';
+ symbols.append(q('.dh-film-art defs'),q('.dh-art defs'));
+ root.append(symbols);
  card.querySelector('header').prepend(q('.dh-art'));
  root.append(spot,card);
  card.querySelector('details p').innerHTML=categories.map(label=>'<span>'+clean(label)+'</span>').join('');
- let step=0;
+ const birthdaySlide=slides.findIndex(([selector])=>selector==='#settingsBtn');
+ let step=startAt==='birthdays'?Math.max(0,birthdaySlide):0;
+ const addDate=document.createElement('button');
+ addDate.textContent='＋ Добавить дату';
+ addDate.className='dh-date-link';
+ card.querySelector('footer').before(addDate);
+ addDate.onclick=async()=>{
+   host.hidden=true;
+   try{await onBirthday()}finally{host.hidden=false;position();button.focus({preventScroll:true})}
+ };
  const last=slides.length-1,button=card.querySelector('.dh-on');
  function position(){
+  if(spot.hidden)return;
   const target=document.querySelector(slides[step][0])||document.querySelector('#gardenHome .db-heading');
   const box=target.getBoundingClientRect();
   const top=box.top-4,bottom=box.bottom+4;
@@ -833,20 +1006,54 @@ function showTour(categories){
  function show(){
   const [selector,shot,title,copy]=slides[step];
   const target=document.querySelector(selector);
-  if(target&&step!==last&&target.getBoundingClientRect().bottom>innerHeight-100)target.scrollIntoView({block:'center',behavior:'instant'});
-  all('.dh-shot').forEach((el,i)=>el.style.display=i===shot?'':'none');
+  if(target&&!selector.startsWith('#primaryNav')&&(target.getBoundingClientRect().top<60||target.getBoundingClientRect().bottom>innerHeight-100))target.scrollIntoView({block:'center',behavior:'instant'});
+  all('.dh-shot').forEach((el,i)=>{el.classList.remove('dh-rise');el.style.display=(shot==='notebook'?el.hasAttribute('data-notebook'):i===shot)?'':'none'});
   card.querySelector('h2').textContent=title;
-  card.querySelector('p').textContent=copy;
-  card.querySelector('details').hidden=step!==last;
-  button.textContent=step===last?'Понятно':'Дальше →';
+  const description=card.querySelector('p');
+  description.textContent=copy;
+  if(selector==='#gardenHome .db-pay'){
+    for(const [label,action] of [['− Расход','записать покупку'],['+ Доход','добавить деньги сверх зарплаты']]){
+      const row=document.createElement('span'),name=document.createElement('b');
+      name.textContent=label;row.append(name,action);description.append(row);
+    }
+  }
+  addDate.hidden=step!==birthdaySlide||readOnly||!onBirthday;
+  const details=card.querySelector('details');
+  details.hidden=!selector.startsWith('#primaryNav')||step===birthdaySlide;
+  button.textContent='Дальше →';
   card.classList.remove('dh-read');void card.offsetWidth;card.classList.add('dh-read');
-  position();button.focus({preventScroll:true});chirp('pop');
+  card.scrollTop=0;position();button.focus({preventScroll:true});
  }
  card.querySelector('footer button').onclick=dispose;
- button.onclick=()=>{if(step===last)dispose();else{step++;show()}};
+ function rollover(){
+  spot.hidden=true;
+  host.style.background='#19131f';
+  card.removeAttribute('style');
+  card.className='dh-tour dh-rollover dh-read';
+  const startCopy=d.day?'Новый месяц начнётся автоматически в день зарплаты.':'Если зарплата приходит в разные дни, новый месяц можно начать кнопкой «Получил ЗП» на главной.';
+  card.innerHTML=`<svg viewBox="0 0 300 145" fill="none" stroke="#29152e" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+   <path d="M7 79L48 49Q57 42 65 49L107 79V130H7Z" fill="#ec9942"/>
+   <path d="M104 40Q152 3 202 29" stroke="#843863" stroke-width="2.5" stroke-dasharray="3 7"/>
+   <g class="dh-crossing"><use href="#dh-co"/></g>
+   <path d="M7 79Q7 72 15 75L57 93 98 75Q107 72 107 79V127Q107 136 98 136H16Q7 136 7 127Z" fill="#ffce60"/>
+   <use href="#dh-meal" transform="translate(57 111) scale(.83)"/>
+   <use href="#dh-bank" transform="translate(236 97) scale(.56)"/>
+   <text class="dh-gain" x="241" y="46" text-anchor="middle" fill="#39213d" stroke="none" style="font:850 24px system-ui">+5</text>
+  </svg>
+  <h2 id="tourTitle">В конце месяца</h2>
+  <p>В конверте на еду было 39 монеток. Потратили 34. Оставшиеся 5 перейдут в Копилочку, как и остатки из других конвертов.</p>
+  <h2>В начале нового месяца</h2>
+  <p>${startCopy}</p>
+  <p>В «Финансах» можно подтвердить остаток. Эти 5 монеток уже в сумме переноса.</p>
+  <footer><button class="dh-on">Понятно</button></footer>`;
+  card.scrollTop=0;
+  const done=card.querySelector('button');
+  done.onclick=dispose;done.focus({preventScroll:true});
+ }
+ button.onclick=()=>{if(step===last)rollover();else{step++;show()}};
  window.addEventListener('resize',position,{signal:events.signal});
  card.onkeydown=e=>{if(e.key==='Escape')dispose()};
- show();
+ if(startAt==='rollover')rollover();else show();
 }
 const fixed=['Жильё','Продукты','Всё для дома','Телефон','Интернет','Подписки'];
 const icons=[
@@ -862,7 +1069,9 @@ const gen=['января','февраля','марта','апреля','мая',
 let start,year;
 const cap=s=>s[0].toUpperCase()+s.slice(1);
 const blank=()=>({name:'',salary:'',foreign:'',currency:'BYN',unit:'BYN',day:'',items:fixed.map(label=>({label,v:''})),birth:[],self:'',oops:'',debtKind:'',debtTotal:'',instalment:''});
-let d=blank(),page=0,draft=null,editing=-1,expanded=false;
+// Step numbers are also shared preview links. Step 3 now opens the home tour.
+const planSteps=[0,1,2,4,5,6];
+let d=blank(),page=0,expanded=false,selfEmptyConfirmed=false;
 if(demoSample){
  Object.assign(d,{name:'Тестовый профиль',salary:'3800',day:'5',self:'220',oops:'150',debtKind:'Рассрочка',debtTotal:'840',instalment:'140'});
  const costs=['1100','750','90','30','35','50'];d.items.forEach((it,i)=>it.v=costs[i]);
@@ -892,9 +1101,9 @@ if(!sound)return;
 try{
  ac=ac||new(window.AudioContext||window.webkitAudioContext)();
  if(ac.state==='suspended')ac.resume().catch(()=>{});
- const seq=mode==='win'?[523,659,784,1047]:mode==='cake'?[659,659,880,740]:mode==='pay'?[1175,1568]:mode==='back'?[660,440]:[480,720];
+ const seq=mode==='pay'?[1175,1568]:mode==='back'?[660,440]:[480,720];
  seq.forEach((f,i)=>{
- const osc=ac.createOscillator(),gain=ac.createGain(),t=ac.currentTime+i*(mode==='cake'?.12:.082);
+ const osc=ac.createOscillator(),gain=ac.createGain(),t=ac.currentTime+i*.082;
  osc.frequency.setValueAtTime(mode==='pop'?f*.51:f,t);osc.frequency.exponentialRampToValueAtTime(f,t+.055);
  gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.044,t+.013);gain.gain.exponentialRampToValueAtTime(.0001,t+.22);
  osc.connect(gain);gain.connect(ac.destination);osc.start(t);osc.stop(t+.23);
@@ -918,15 +1127,18 @@ function go(n){
 const previous=page;
 if(n===7){exit({...d,debt:calc().debt});return}
 page=n;expanded=false;msg();story.hidden=false;host.scrollTop=0;syncPlanMusic();
-[year,start]=periodKeyForDate(new Date(),Number(d.day)||5).split('-').map(Number);
+[year,start]=(d.day?periodKeyForDate(new Date(),Number(d.day)):toISODate(new Date()).slice(0,7)).split('-').map(Number);
 start--;
-const idx=[0,5,1,4,2,5,3][n],size=[78,62,32,draft?37:65,47,39,41][n];
-story.dataset.part=idx;story.dataset.step=n;story.style.setProperty('--art',size+'%');showBackdrop(story,64,'--base');
-q('.dh-bars').setAttribute('aria-valuenow',n+1);
-all('.dh-bars i').forEach((el,i)=>el.classList.toggle('on',i<=n));
-all('.dh-shot').forEach((el,i)=>el.style.display=i===idx?'':'none');
+const palette=[0,5,1,4,2,5,3][n],size=[87,72,32,null,39,39,34][n];
+const shot=n<2?q('[data-notebook]'):all('.dh-shot')[palette];
+story.dataset.part=palette;story.dataset.step=n;story.style.setProperty('--art',size+'%');showBackdrop(story,64,'--base');
+const progress=planSteps.indexOf(n);
+q('.dh-bars').setAttribute('aria-valuenow',progress+1);
+all('.dh-bars i').forEach((el,i)=>el.classList.toggle('on',i<=progress));
+all('.dh-shot').forEach(el=>el.style.display=el===shot?'':'none');
 q('.dh-check').style.display='none';
-back.hidden=n===0;q('.dh-replay').hidden=n!==0;
+back.hidden=n===0;q('.dh-replay').hidden=n!==0&&n!==2;
+q('.dh-replay').setAttribute('aria-label',n===2?'Ещё раз про конверты':'Ещё раз посмотреть мультик');
 q('.dh-skip').hidden=n===6;
 q('.dh-skip').textContent=readOnly&&n===0?'К главной':n>=2?'Выйти':'Позже';
 const a=calc();
@@ -936,46 +1148,51 @@ if(!n){
  fields.innerHTML=input('name',d.name,'Имя или ник, если хочется','Как к тебе обращаться',false);
 }else if(n===1){
  const who=d.name.trim().split(/\s+/)[0];
- header((who?clean(who)+', к':'К')+'огда<br>зарплата?','Примерной суммы хватит. Всё можно поменять позже.','К расходам');
+ header(who?clean(who)+', что по&nbsp;зарплате?':'Что по&nbsp;зарплате?','Примерной суммы хватит. Всё можно поменять позже.','К расходам');
  fields.innerHTML='<label class="dh-demand" for="dh-salary">Сколько приходит на руки за месяц?</label><div class="dh-flexrow">'+input(d.currency==='BYN'?'salary':'foreign',d.currency==='BYN'?d.salary:d.foreign,'Сумма','Доход за месяц',true,'dh-big').replace('<input','<input id="dh-salary"')+'<select aria-label="Валюта зарплаты" class="dh-cur" data-key="currency">'+['BYN','USD','EUR'].map(x=>opt(x,x,d.currency)).join('')+'</select></div>'+(d.currency==='BYN'?'':'<label class="dh-pair">Примерно в BYN'+input('salary',d.salary,'Сумма','Зарплата в BYN')+'</label>')+'<label class="dh-flexrow dh-demand">Обычно какого числа?<select class="dh-payday" data-key="day">'+opt('','По-разному',d.day)+days(d.day,31,'-го')+'</select></label><p class="dh-caption" id="dh-currency"></p>';
 }else if(n===2){
- header('Как это работает?', 'Допустим, на продукты есть <b>'+cash(100)+'.</b> Купили яблок на <b>5</b> — осталось <b>95.</b><br><span class="dh-explain">Каждая строчка ниже — <b>конверт.</b> Он показывает, сколько ещё можно потратить. Деньги остаются на карте.</span>','Дальше');
+ header('Твои конверты','','Дальше');
  fields.innerHTML='<div class="dh-demand">Сколько обычно уходит в месяц?</div>'+d.items.map((it,i)=>'<div class="dh-cost">'+(i<fixed.length?btn('explain',iconFor(i)+'<span>'+it.label+'</span><small aria-hidden="true">?</small>','dh-why','aria-haspopup="dialog" data-index="'+i+'"'):btn('remove','×','','data-index="'+i+'" aria-label="Убрать категорию"')+input('label'+i,it.label,'Название','Своя категория',false,'dh-extra'))+input('cost'+i,it.v,'0',it.label||'Сумма').replace('<input','<input id="dh-item-'+i+'"')+'</div>').join('')+btn('add','＋ Своя категория')+'<div class="dh-sum" aria-live="polite"></div>';
-}else if(n===3){
- header('А у кого торт?','Дни рождения важных людей можно добавить позже. Каждый год подарок сам попадёт в план на месяц праздника.',draft?'Сохранить дату':d.birth.length?'Дальше':'Позже');
- if(draft){
- q('.dh-title').textContent='Когда празднуем?';q('.dh-copy p').textContent='Можно оставить только дату и имя. Сумма на подарок — по желанию.';
- fields.innerHTML='<div class="dh-birthday">'+input('who',draft.who,'У кого день рождения?','Имя или подпись',false)+'<div class="dh-flexrow"><select data-key="bday" aria-label="День">'+days(draft.day,new Date(2028,draft.m+1,0).getDate())+'</select><select data-key="month" aria-label="Месяц">'+gen.map((m,i)=>opt(i,m,draft.m)).join('')+'</select></div><label class="dh-pair">На подарок, '+d.unit+input('gift',draft.sum,'0','Сумма подарка')+'</label>'+btn('cancel','Отмена','dh-ghost')+'</div>';
- }else{
- fields.innerHTML=d.birth.map((b,i)=>'<div class="dh-flexrow">'+btn('bedit','<span>'+clean(b.who)+'<small class="dh-small">'+b.day+' '+gen[b.m]+'</small></span><b>'+(num(b.sum)?cash(num(b.sum)):'Без суммы')+'</b>','dh-line','data-index="'+i+'"')+btn('delete','×','dh-cancel','aria-label="Убрать дату" data-index="'+i+'"')+'</div>').join('')+btn('birth','＋ Добавить день рождения')+(d.birth.length?hint('На подарки за год — '+cash(a.allGifts)):'');
- }
 }else if(n===4){
- header('А себе на радости?','Кофе, кино или та самая штука из корзины. Тоже план!','Дальше');
+ header('Деньги на себя','','Дальше');
  const pool=a.free+a.extra,base=200,ideas=[base,base*1.5].filter(x=>x<=pool);
- fields.innerHTML='<div class="dh-sum">'+line('Обязательные траты',cash(a.base))+(a.gifts?line('Подарки · '+labels[start],cash(a.gifts)):'')+'</div><div class="dh-pair"><button class="dh-why" data-go="explain" data-index="6" aria-haspopup="dialog"><span>На себя</span><small aria-hidden="true">?</small></button>'+input('self',d.self,'0','На себя в месяц')+'</div>'+(ideas.length?'<div class="dh-suggest">'+ideas.map(x=>btn('suggest',cash(x),'','data-n="'+x+'" aria-pressed="false"')).join('')+'</div>':'')+'<div class="dh-pair"><button class="dh-why" data-go="explain" data-index="7" aria-haspopup="dialog"><span>На всякий случай</span><small aria-hidden="true">?</small></button>'+input('oops',d.oops,'0','Непредвиденные расходы в месяц')+'</div><div class="dh-sum dh-live" aria-live="polite"></div>'+hint('Оба конверта по желанию. Можно оставить нули.');
+ fields.innerHTML=hint('Сколько реально выделить на месяц, чтобы хватило на кофе, встречи с друзьями и что-нибудь для себя просто так?')+
+   '<div class="dh-pair"><button class="dh-why" data-go="explain" data-index="6" aria-haspopup="dialog"><span>На себя</span><small aria-hidden="true">?</small></button>'+input('self',d.self,'0','На себя в месяц')+'</div>'+
+   (ideas.length?'<div class="dh-suggest">'+ideas.map(x=>btn('suggest',cash(x),'','data-n="'+x+'" aria-pressed="false"')).join('')+'</div>':'')+
+   '<div class="dh-pair"><button class="dh-why" data-go="explain" data-index="7" aria-haspopup="dialog"><span>На всякий случай</span><small aria-hidden="true">?</small></button>'+input('oops',d.oops,'0','Непредвиденные расходы в месяц')+'</div>'+
+   '<div class="dh-sum dh-live" aria-live="polite"></div><p class="dh-hint dh-self-note" role="status" hidden></p>';
 }else if(n===5){
- header('Есть долг, кредит или рассрочка?',d.debtKind==='Долг'?'Можно прикинуть, сколько возвращать каждый месяц.':d.debtKind?'Суммы из графика банка, с процентами. Первый платёж в этом месяце.':'Можно пропустить и вернуться к этому в «Платежах».','Пропустить');
+ header('Есть долг, кредит или рассрочка?',d.debtKind==='Долг'?'Можно прикинуть, сколько возвращать каждый месяц.':d.debtKind?'Суммы из графика банка, с процентами. Первый платёж в этом месяце.':'Добавить долг можно и позже в разделе «Платежи».','Нет');
  const kinds=['Долг','Кредит','Рассрочка'];
  fields.innerHTML='<div class="dh-suggest">'+kinds.map((kind,i)=>btn('kind',kind,'','data-index="'+i+'" aria-pressed="'+(kind===d.debtKind)+'"')).join('')+'</div>';
  if(d.debtKind){
    fields.innerHTML+='<label class="dh-pair">Осталось вернуть, BYN'+input('debtTotal',d.debtTotal,'0','Осталось вернуть')+'</label>'+
      '<label class="dh-pair">'+(d.debtKind==='Долг'?'В месяц, BYN':'По графику в месяц, BYN')+input('instalment',d.instalment,'0','Платёж за месяц')+'</label>'+
-     '<div class="dh-sum dh-debt" aria-live="polite"></div>'+btn('laterDebt','Пропустить','dh-more');
+     '<div class="dh-sum dh-debt" aria-live="polite"></div>'+btn('laterDebt','Нет','dh-more');
    q('.dh-next span').textContent='Посмотреть итог';
  }
 }else if(n===6){
- header('Вот и план!',a.pay?'Всё, что осталось после планов, видно в Копилочке. Это твои свободные деньги.':'Доход можно добавить позже. Пока видны расходы.',readOnly?'К главной':'Сохранить план');
- if(a.pay&&a.free<0)q('.dh-copy p').textContent='В этом месяце планы больше дохода. Суммы можно спокойно поменять.';
+ header('План на '+labels[start],a.pay?'':'Доход можно добавить позже. Пока видны расходы.',readOnly?'К главной':'Сохранить план');
  summary();
 }
 refresh();
-const shot=all('.dh-shot')[idx],copy=q('.dh-copy');
-if(previous!==n||n===0){shot.classList.remove('dh-rise');copy.classList.remove('dh-read');void story.offsetWidth;shot.classList.add('dh-rise');copy.classList.add('dh-read')}
+const copy=q('.dh-copy');
+if(previous!==n||n===0){
+ const sameDesk=previous>=0&&previous<2&&n<2;
+ if(!sameDesk)shot.classList.remove('dh-rise');
+ copy.classList.remove('dh-read');void story.offsetWidth;
+ if(!sameDesk)shot.classList.add('dh-rise');
+ copy.classList.add('dh-read');
+}
 fields.classList.remove('dh-read');void fields.offsetWidth;fields.classList.add('dh-read');
 }
 function refresh(){
  const a=calc();
- if(page===1)q('#dh-currency').textContent=d.day?'Все суммы в плане будут в BYN.':'Если дата меняется, для расчёта берём 5-е число. Его можно изменить в настройках.';
+ if(page===1){
+   const note=q('#dh-currency');
+   note.hidden=!d.day;
+   note.textContent=d.day?'Все суммы в плане будут в BYN.':'';
+ }
  if(page===5&&d.debtKind){
    const {suggested,payments,left,total}=a.debt;
    const simple=d.debtKind==='Долг';
@@ -983,34 +1200,57 @@ function refresh(){
    field.placeholder=suggested?String(suggested):'0';
    let text=hint(simple?'По желанию можно указать свою сумму.':'Для разных платежей есть отдельный график в «Финансах».');
    if(total&&payments[0]){
-     text=line(simple&&!d.instalment?'Предлагаю на долг':'Первый платёж',cash(payments[0]));
-     if(a.pay)text+=line(a.free<0?'Не хватает в этом месяце':'В Копилочку за месяц',cash(Math.abs(a.free)));
-     if(left)text+=line('Вне графика через год',cash(left));
-     if(simple)text+=hint('Можно вернуть быстрее. Сумма меняется здесь или в «Финансах» → «Платежи».');
+     text=line(simple&&!d.instalment?'Предлагаю в месяц':'Первый платёж',cash(payments[0]));
+     if(left)text+=line('Останется вернуть через год',cash(left));
+     else{
+       const end=a.months[payments.findLastIndex(value=>value>0)];
+       text+=line('Последний платёж',cap(labels[end.m])+' '+end.y);
+     }
+     if(simple)text+=hint('Платёж можно изменить здесь или позже в «Финансах» → «Платежи».');
    }else if(total)text=hint('Пока без графика. Платёж можно указать здесь или позже в «Финансах».');
    q('.dh-debt').innerHTML=text;
  }
+ const zero=page===4&&d.self!==''&&!num(d.self);
+ const ask=zero&&!selfEmptyConfirmed;
+ next.hidden=ask;
+ q('.dh-self-choice').hidden=!ask;
+ if(page===4){
+   const note=q('.dh-self-note');
+   note.hidden=!zero;
+   note.textContent=!zero?'':ask?'Лучше не оставлять этот конверт пустым. Жёсткие ограничения могут привести к срывам и импульсивным покупкам.':'Если пока нет возможности выделить деньги на себя, ничего страшного. Вместе постараемся это изменить 💛';
+ }
  if(page===2||page===4){
  const box=q(page===2?'.dh-sum':'.dh-live'),left=page===2?a.pay-a.base:a.free;
- box.innerHTML=(page===2?line('Обязательные траты',cash(a.base)):'')+(d.salary!==''?line(left<0?'Сверх дохода':page===2?'После этих трат':'Свободно · '+labels[start],cash(Math.abs(left))):hint(emptyNotice()));
+ const costs=page===2?line('Обязательные траты',cash(a.base)):a.gifts?line('Подарки · '+labels[start],cash(a.gifts)):'';
+ box.innerHTML=costs+(d.salary!==''?line(left<0?'Сверх дохода':page===2?'После этих трат':'Свободно · '+labels[start],cash(Math.abs(left))):hint(emptyNotice()));
  all('[data-go=suggest]').forEach(el=>el.setAttribute('aria-pressed',String(d.self===el.dataset.n)));
  }
 }
 function summary(){
  const a=calc(),neg=a.months.find(x=>x.total<0);
- let body='<div class="dh-forecast">'+line('Доход за месяц',d.salary?cash(a.pay):'Пока без суммы')+line('Обязательные траты',cash(a.base))+(a.months[0].payment?line(d.debtKind+' · '+labels[start],cash(a.months[0].payment)):'')+(a.extra?line('Себе и на всякий случай',cash(a.extra)):'')+(a.gifts?line('Подарки · '+labels[start],cash(a.gifts)):'')+'</div>';
- if(a.pay&&a.yearFree<0){
- body+='<div class="dh-sum">'+line((a.free<0?'Не хватает':'Свободно')+' · '+labels[start],cash(Math.abs(a.free)))+line('Не хватает за год',cash(-a.yearFree))+'</div>'+btn('revise','Вернуться к расходам','dh-more');
- }else if(a.pay){
- body+='<div class="dh-sum">'+line((a.free<0?'Не хватает':'Свободно')+' · '+labels[start],cash(Math.abs(a.free)))+'</div><p class="dh-caption">'+'В Копилочке через 12 месяцев'+'</p><div class="dh-tally">'+cash(Math.abs(a.yearFree))+'</div>'+hint('Если доход и траты повторятся и остаток не трогать.'+(a.allGifts?' Подарки учтены.':''));
- if(neg&&a.yearFree>=0)body+=hint('Впервые не хватит '+cash(-neg.total)+' за '+labels[neg.m]+'. Это видно в разбивке.');
- }else body+='<div class="dh-sum">'+line('Расходы за 12 месяцев',cash(a.regular*12+a.allGifts+a.debt.total-a.debt.left))+'</div>';
- if(a.debt.total)body+=hint(d.debtKind+' · в плане на год '+cash(a.debt.total-a.debt.left)+(a.debt.left?', вне графика '+cash(a.debt.left):'')+'.');
+ const payment=a.months[0].payment;
+ let body='';
+ if(a.pay){
+   const label=a.free<0?'Не хватает в этом месяце':payment?'Останется после всех трат и платежа':'Останется после всех трат';
+   const note=a.free<0?'Запланированные траты больше дохода.':a.free===0?'Весь доход распределён по плану.':'Эти деньги можно потратить или оставить в Копилочке.';
+   body+='<div class="dh-month-result"><p class="dh-caption">'+label+'</p><div class="dh-tally">'+cash(Math.abs(a.free))+'</div>'+hint(note)+'</div>';
+ }
+ body+='<div class="dh-forecast">'+line('Доход за месяц',d.salary?cash(a.pay):'Пока без суммы')+line('Обязательные траты',cash(a.base))+
+   (a.extra?line('На себя и на всякий случай',cash(a.extra)):'')+(a.gifts?line('Подарки',cash(a.gifts)):'')+
+   (payment?line('Платёж · '+d.debtKind.toLowerCase(),cash(payment)):'')+'</div>';
+ body+='<div class="dh-annual">';
+ if(a.pay){
+   body+=line(a.yearFree<0?'Не хватает за год':'В Копилочке через год',cash(Math.abs(a.yearFree)));
+   if(a.yearFree>=0)body+=hint('Если каждый месяц оставлять свободные деньги в Копилочке.');
+   if(neg&&neg!==a.months[0])body+=hint('Впервые не хватит '+cash(-neg.total)+' за '+labels[neg.m]+'.');
+   if(neg)body+=btn('revise','Вернуться к расходам','dh-more');
+ }else body+=line('Расходы за год',cash(a.regular*12+a.allGifts+a.debt.total-a.debt.left));
+ body+='</div>';
  body+=btn('expand',expanded?'Свернуть месяцы ⌃':'По месяцам ⌄','dh-more','aria-expanded="'+expanded+'"');
  if(expanded){
  body+='<div class="dh-forecast dh-read">'+hint(a.pay?'Остаток к концу каждого месяца, начиная с нуля':'Планы по месяцам')+a.months.map(x=>line(cap(labels[x.m])+' '+x.y+x.events.map(b=>'<small class="dh-small">'+b.day+' '+gen[x.m]+' · '+clean(b.who)+(num(b.sum)?' · '+cash(num(b.sum)):'')+'</small>').join(''),cash(a.pay?x.total:a.regular+x.gifts+x.payment))).join('')+'</div>';
  }
- body+=hint(readOnly?'Это просмотр без сохранения.':'План на 12 месяцев. '+(a.pay?'Зарплата уже учтена. ':'')+'Суммы можно менять в каждом месяце.');
+ body+=hint(readOnly?'Это просмотр без сохранения.':'План можно менять в каждом месяце.');
  fields.innerHTML=body;
 }
 function change(e){
@@ -1025,14 +1265,9 @@ function change(e){
  }
  msg();
  if(k==='currency'){d.currency=v;d.salary='';d.foreign='';go(1);return}
+ if(k==='self')selfEmptyConfirmed=false;
  if(k.startsWith('cost'))d.items[+k.slice(4)].v=v;
  else if(k.startsWith('label'))d.items[+k.slice(5)].label=v;
- else if(k==='who')draft.who=v;
- else if(k==='gift')draft.sum=v;
- else if(k==='month'){
- draft.m=+v;const count=new Date(2028,draft.m+1,0).getDate();
- draft.day=Math.min(count,draft.day);q('[data-key=bday]').innerHTML=days(draft.day,count);
- }else if(k==='bday')draft.day=+v;
  else d[k]=v;
  el.dataset.last=v;refresh();
 }
@@ -1070,20 +1305,20 @@ function explain(trigger){
  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();q('[data-go=accept]').click()}};
 }
 function dismiss(){layer.hidden=true;story.inert=false;info.replaceChildren();if(origin)origin.focus({preventScroll:true});origin=null}
+let shownEnvelopes=false;
 function advance(){
- if(page===1&&num(d.foreign)&&!num(d.salary)){msg('Для расчёта нужна примерная сумма в BYN.');return}
- if(page===3&&draft){
- if(!draft.who.trim()){msg('Для даты хватит имени или короткой подписи.');q('[data-key=who]').focus();return}
- draft.who=draft.who.trim();
- if(editing<0)d.birth.push({...draft});else d.birth[editing]={...draft};
- draft=null;go(3);chirp('cake');return
+ if(page===4&&!num(d.self)&&!selfEmptyConfirmed){
+   d.self='0';q('[data-key=self]').value='0';refresh();
+   q('[data-go=chooseAmount]').focus();return;
  }
+ if(page===1&&num(d.foreign)&&!num(d.salary)){msg('Для расчёта нужна примерная сумма в BYN.');return}
+ if(page===1&&!shownEnvelopes){playChapter(true);return}
  if(page===5&&d.debtKind){
    if(!num(d.debtTotal)){msg('Нужна сумма долга или можно пропустить этот шаг.');return}
    if(num(d.instalment)>num(d.debtTotal)){msg('Платёж больше остатка долга.');return}
  }
  if(page===2)d.items.forEach((it,i)=>{if(i>=fixed.length&&num(it.v)&&!it.label.trim())it.label='Другое'});
- go(page+1);chirp(page===6?'win':page===2?'pay':page===3?'cake':'pop');
+ go(planSteps[planSteps.indexOf(page)+1]??7);if(page!==6)chirp(page===2?'pay':'pop');
 }
 root.addEventListener('click',ev=>{
  if(ev.target===layer){dismiss();return}
@@ -1091,9 +1326,7 @@ root.addEventListener('click',ev=>{
  const i=+b.dataset.index;
  switch(b.dataset.go){
  case 'sound':sound=!sound;syncPlanMusic();chirp('pay');b.setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');break;
- case 'replay':
- story.hidden=true;pausePlanMusic();film.hidden=false;elapsed=0;drawFilm(0);
- bars.forEach(v=>v.style.setProperty('--part',0));startFilm();break;
+ case 'replay':playChapter(page===2);break;
  case 'explain':explain(b);break;
  case 'dismiss':dismiss();break;
  case 'accept':break;
@@ -1105,13 +1338,14 @@ root.addEventListener('click',ev=>{
  case 'laterDebt':d.debtKind='';d.debtTotal='';d.instalment='';go(6);break;
  case 'next':advance();break;
  case 'skip':exit(readOnly&&page===0?{}:null);break;
- case 'back':if(page===3&&draft){draft=null;go(3)}else go(Math.max(0,page-1));chirp('back');break;
+ case 'back':go(planSteps[planSteps.indexOf(page)-1]??0);chirp('back');break;
  case 'add':d.items.push({label:'',v:''});go(2);q('[data-key=label'+(d.items.length-1)+']').focus();chirp();break;
  case 'remove':d.items.splice(i,1);go(2);break;
- case 'birth':case 'bedit':editing=b.dataset.go==='birth'?-1:i;draft=editing<0?{who:'',day:1,m:start,sum:''}:{...d.birth[i]};go(3);chirp();break;
- case 'cancel':draft=null;go(3);break;
- case 'delete':d.birth.splice(i,1);go(3);break;
- case 'suggest':d.self=d.self===b.dataset.n?'':b.dataset.n;q('[data-key=self]').value=d.self;refresh();chirp();break;
+ case 'leaveEmpty':
+   selfEmptyConfirmed=true;refresh();next.focus();break;
+ case 'chooseAmount':
+   selfEmptyConfirmed=false;d.self='';q('[data-key=self]').value='';refresh();q('[data-key=self]').focus();break;
+ case 'suggest':selfEmptyConfirmed=false;d.self=d.self===b.dataset.n?'':b.dataset.n;q('[data-key=self]').value=d.self;refresh();chirp();break;
  case 'revise':go(2);break;
  case 'expand':expanded=!expanded;summary();break;
  }
@@ -1124,22 +1358,27 @@ root.addEventListener('keydown',e=>{
 const film=q('.dh-film'),play=q('.dh-play'),notes=q('.dh-notes');
 const lines=WELCOME_SCENES;
 const takes=all('[data-take]');
-const sceneMs=WELCOME_SCENE_MS;
-const filmMs=lines.length*sceneMs+WELCOME_LAST_SCENE_EXTRA_MS;
-let scene=-1,elapsed=0,playing=false,mark=0,frame=0;
+let firstScene=0,lastScene=4;
+const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+let scene=-1,frame=0;
 function drawFilm(ix){
- if(scene===ix)return;scene=ix;film.dataset.scene=ix;showBackdrop(film,80,'--film2');
+ if(scene===ix)return;scene=ix;film.dataset.scene=ix;
+ if(ix>=5)film.dataset.envelopes=ix<8?'desk':ix<12?'snack':'phone';
+ else delete film.dataset.envelopes;
+ film.toggleAttribute('data-intro',onTitle);
+ showBackdrop(film,80,'--film2');
  takes.forEach(take=>take.classList.toggle('dh-current',Number(take.dataset.take)===ix));
  const box=q('.dh-captioning');box.classList.remove('dh-read');void box.offsetWidth;box.classList.add('dh-read');
- const intro=film.hasAttribute('data-intro');
- box.querySelector('h2').textContent=intro?'День зарплаты':lines[ix][0];box.querySelector('p').textContent=intro?'Один месяц в «Делишках»':lines[ix][1];
+ const intro=onTitle,second=firstScene===5;
+ box.querySelector('h2').textContent=intro?(second?'День зарплаты с «Делишками»':'День зарплаты\n(до «Делишек»)'):lines[ix][0];
+ box.querySelector('p').textContent=intro?(second?'Покажу, как работает метод конвертов.':''):lines[ix][1];
  const reply=q('.dh-current .dh-reply text');
- box.querySelector('span').textContent=reply?'Барон отвечает. '+Array.from(reply.childNodes,n=>n.textContent).join(' '):'';
+ box.querySelector('span').textContent=reply?'Пёс отвечает. '+Array.from(reply.childNodes,n=>n.textContent).join(' '):'';
 }
 // The button reflects the user's choice. Autoplay may wait for a gesture.
 const track=new Audio();
 track.preload='auto';
-const soundtrack=URL.createObjectURL(new Blob([welcomeSong()],{type:'audio/wav'}));
+const soundtracks=lines.map((_,ix)=>URL.createObjectURL(new Blob([welcomeSong(ix)],{type:'audio/wav'})));
 const titleAudio=welcomeTitleSong();
 const titleTrack=URL.createObjectURL(new Blob([titleAudio],{type:'audio/wav'}));
 let playRequest=0,onTitle=true,waitingForGesture=false,titleLoop=null;
@@ -1178,21 +1417,19 @@ function quiet(){
  stopLoop();
  track.pause();
 }
-function startMusic(){
- if(!sound||film.hidden||document.hidden||(!onTitle&&!playing))return;
+function startMusic(restart=false){
+ if(!sound||film.hidden||document.hidden)return;
  stopLoop();
  waitingForGesture=false;
  const request=++playRequest;
- const source=onTitle?titleTrack:soundtrack;
+ const source=onTitle?titleTrack:soundtracks[scene];
  if(track.src!==source){
    track.pause();
    track.loop=onTitle;
    track.src=source;
- }else if(!onTitle&&(track.currentTime||elapsed))track.currentTime=elapsed/1000;
- track.play().then(()=>{
-   if(request!==playRequest)return;
-   if(playing)mark=performance.now()-track.currentTime*1000;
- }).catch(()=>{
+ }else if(restart)track.currentTime=0;
+ else if(track.ended)return;
+ track.play().catch(()=>{
    if(request!==playRequest)return;
    waitingForGesture=true;
    if(onTitle)void tryTitleLoop(request);
@@ -1205,33 +1442,50 @@ function updateSpeaker(){
  notes.setAttribute('d',enabled?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');
 }
 function filmUI(){
- film.classList.toggle('dh-paused',!playing&&elapsed>0);
- play.setAttribute('aria-label',playing?'Пауза':elapsed?'Продолжить мультик':'Дальше · мультик, '+filmMs/1000+' секунд');
- play.setAttribute('aria-pressed',String(playing));
- play.innerHTML=playing?'<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="3" width="5" height="18" rx="2"/><rect x="14" y="3" width="5" height="18" rx="2"/></svg>':'<svg aria-hidden="true" width="42" height="42" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20h27m-12-12 12 12-12 12"/></svg>';
+ const label=onTitle?(firstScene===5?'Что такое метод конвертов?':'Начать мультик'):lines[scene][3];
+ play.hidden=!onTitle&&WELCOME_AUTO_SCENES.has(scene);
+ play.setAttribute('aria-label',label);
+ play.innerHTML='<svg aria-hidden="true" width="'+(onTitle?42:28)+'" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20h27m-12-12 12 12-12 12"/></svg>';
+ q('.dh-prev').hidden=onTitle||scene===firstScene;
+ q('.dh-skipfilm').hidden=scene===lastScene;
+ bars.forEach((v,i)=>v.style.setProperty('--part',!onTitle&&i<=scene?1:0));
  updateSpeaker();
 }
-function pauseFilm(){playing=false;cancelAnimationFrame(frame);quiet();filmUI()}
 function stopFilm(){
- onTitle=false;pauseFilm();film.hidden=true;go(0);
+ cancelAnimationFrame(frame);quiet();
+ onTitle=false;film.removeAttribute('data-intro');film.hidden=true;go(firstScene===5?2:0);
  q('.dh-sound').setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');
 }
 const bars=lines.map(()=>q('.dh-stripe').appendChild(document.createElement('i')));
-function tick(t){
- if(!playing)return;
- elapsed=Math.max(0,t-mark);
- if(elapsed>=filmMs){stopFilm();return}
- drawFilm(Math.min(lines.length-1,Math.floor(elapsed/sceneMs)));
- bars.forEach((v,i)=>v.style.setProperty('--part',Math.min(1,Math.max(0,(elapsed-i*sceneMs)/(i===lines.length-1?sceneMs+WELCOME_LAST_SCENE_EXTRA_MS:sceneMs)))));
- frame=requestAnimationFrame(tick);
+function showChapter(second){
+ firstScene=second?5:0;
+ lastScene=second?lines.length-1:4;
+ film.setAttribute('aria-label',second?'Метод конвертов':'Мультик о зарплате');
+ q('.dh-skipfilm').textContent=second?'К расходам ›':'Сразу к вопросам ›';
+ bars.forEach((v,i)=>{v.hidden=i<firstScene||i>lastScene});
 }
-function startFilm(){
- if(film.hasAttribute('data-intro')){film.removeAttribute('data-intro');scene=-1;drawFilm(0);}
- onTitle=false;playing=true;
- mark=performance.now()-elapsed;
- startMusic();
- filmUI();
- tick(mark);
+function playChapter(second){
+ if(second)shownEnvelopes=true;
+ story.hidden=true;pausePlanMusic();film.hidden=false;host.scrollTop=0;
+ showChapter(second);
+ if(!second){showFrame(firstScene);return}
+ onTitle=true;scene=-1;drawFilm(firstScene);filmUI();startMusic(true);
+}
+function showFrame(ix){
+ cancelAnimationFrame(frame);
+ if(ix>lastScene){stopFilm();return}
+ if(ix<firstScene)return;
+ if(onTitle){onTitle=false;scene=-1;}
+ drawFilm(ix);filmUI();startMusic(true);
+ if(ix<5)return;
+ const start=performance.now(),duration=lines[ix][2],auto=WELCOME_AUTO_SCENES.has(ix);
+ function animate(t){
+   const elapsed=Math.min(duration,Math.max(0,t-start));
+   paintEnvelopeBeat(takes[ix],ix,reduced.matches?duration:elapsed);
+   if(elapsed<duration&&(auto||!reduced.matches))frame=requestAnimationFrame(animate);
+   else if(auto&&!film.hidden&&scene===ix)showFrame(ix+1);
+ }
+ animate(start);
 }
 function retryAudio(e){
  if(!waitingForGesture||e.target.closest('button'))return;
@@ -1248,24 +1502,26 @@ film.addEventListener('click',e=>{
  if(action==='skipfilm'){stopFilm();return}
  if(action==='music'){
    sound=!sound;
-   if(sound)startMusic();else quiet();
+   if(sound)startMusic(track.ended);else quiet();
    updateSpeaker();return;
  }
- if(playing){pauseFilm();return}
- startFilm();
+ if(action==='prevfilm')showFrame(scene-1);
+ else if(action==='playfilm'&&!play.hidden)showFrame(onTitle?firstScene:scene+1);
 });
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){
    pausePlanMusic();
-   if(playing)pauseFilm();else if(onTitle)quiet();
- }else if(onTitle)startMusic();
+   if(!film.hidden)quiet();
+ }else if(!film.hidden)startMusic();
  else syncPlanMusic();
 },{signal:events.signal});
 document.body.append(host);
 app.inert=true;
-story.hidden=true;drawFilm(0);filmUI();
-if(Number.isInteger(demoStep)&&demoStep>=0&&demoStep<=6){
- onTitle=false;film.hidden=true;go(demoStep);
+showChapter(false);story.hidden=true;drawFilm(0);filmUI();
+if(demoStep==='rollover'||demoStep===3){
+ onTitle=false;film.hidden=true;showTour(onTour(),demoStep===3?'birthdays':'rollover');
+}else if(Number.isInteger(demoStep)&&demoStep>=0&&demoStep<=6){
+ onTitle=false;film.removeAttribute('data-intro');film.hidden=true;go(demoStep);
 }else startMusic();
 }
 
@@ -1302,8 +1558,28 @@ function welcomePlanSong(){
 }
 
 // An in-memory PCM track also works offline and needs no external requests.
-export function welcomeSong(){
- return welcomeAudio(WELCOME_SCENES.length*WELCOME_BEATS,welcomeBeat,WELCOME_SCENE_MS/1000/WELCOME_BEATS,WELCOME_LAST_SCENE_EXTRA_MS/1000);
+export function welcomeSong(ix=0){
+ const duration=WELCOME_SCENES[ix][2]/1000;
+ if(ix<5)return welcomeAudio(WELCOME_BEATS,(k,tone)=>welcomeBeat(ix*WELCOME_BEATS+k,tone),3/WELCOME_BEATS,duration-3);
+ const offset=(WELCOME_STARTS[ix]-WELCOME_STARTS[5])/250;
+ return welcomeAudio(duration*4,(k,tone)=>envelopeBeat(offset+k,tone),.25);
+}
+function envelopeBeat(k,tone){
+ const roots=[48,45,41,43,48,45,41,43,48,45,41,43,43,48,48];
+ const tune=[76,79,0,81,79,0,76,72, 76,0,72,76,69,72,0,0,
+             77,81,0,79,76,0,72,69, 71,74,0,76,79,74,0,0];
+ const n=tune[k%32];
+ if(k%4===0)tone(roots[k>>3],.65,.115,'triangle');
+ if(k%4===2)tone(roots[k>>3]+7,.43,.075);
+ if(n&&k<116)tone(n,.39,.084);
+ if([10,13,16,19].includes(k))tone(68,.08,.096,'triangle',-9);
+ if([22,25,28,31,102].includes(k)){
+   tone(88,.27,.12);tone(95,.25,.07,'sine',0,.055);
+ }
+ if(k>=43&&k<=47)tone(85-(k-43)*2,.1,.065,'triangle',-3);
+ if(k===54){tone(54,.13,.16,'triangle',-7);tone(62,.12,.12,'triangle',-9,.11)}
+ if([82,85,89].includes(k))tone(74,.25,.068,'sine',10);
+ if(k===104||k===116)[72,76,79,84].forEach((note,i)=>tone(note,.59,.074,'sine',0,i*.09));
 }
 function welcomeAudio(beats,score,step,tailSeconds=0){
  const rate=24000;
@@ -1322,6 +1598,8 @@ function welcomeAudio(beats,score,step,tailSeconds=0){
      }
    });
  }
+ // Avoid a click if the last note extends past the end of a scene.
+ for(let i=0;i<rate*.025;i++)samples[samples.length-1-i]*=i/(rate*.025);
  const data=new ArrayBuffer(44+samples.length*2),view=new DataView(data);
  function tag(offset,text){for(let i=0;i<text.length;i++)view.setUint8(offset+i,text.charCodeAt(i))}
  tag(0,'RIFF');view.setUint32(4,data.byteLength-8,true);tag(8,'WAVEfmt ');

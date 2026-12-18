@@ -27,7 +27,21 @@ export const parseISODate = value => {
 export const formatByn = value => `${Number(value || 0).toLocaleString('ru-RU',{maximumFractionDigits:Number.isInteger(Number(value))?0:2})} BYN`;
 export const formatUsd = value => `$${Number(value || 0).toLocaleString('ru-RU',{maximumFractionDigits:Number.isInteger(Number(value))?0:2})}`;
 
+// A numeric argument is the original fixed-payday API. With a variable
+// payday only confirmed starts determine which month owns a dated entry.
+function manualPaydays(schedule){
+  return schedule?.salaryMode==='manual'?schedule.paydays:null;
+}
 export function periodKeyForDate(date = new Date(), salaryDay = 5) {
+  const starts=manualPaydays(salaryDay);
+  if(starts?.length){
+    const iso=toISODate(date);
+    const opened=starts.findLast(row=>row.date<=iso);
+    if(opened)return opened.key;
+    // Before manual setup, retain the previous fixed calendar.
+    const prior=periodKeyForDate(date,salaryDay.salaryDay);
+    return prior<starts[0].key?prior:shiftPeriodKey(starts[0].key,-1);
+  }
   const today=new Date(date.getFullYear(),date.getMonth(),date.getDate());
   const key=toISODate(today).slice(0,7),next=shiftPeriodKey(key,1);
   if(today>=periodStart(next,salaryDay))return next;
@@ -40,6 +54,20 @@ export function shiftPeriodKey(key, delta) {
 }
 export function periodStart(key, salaryDay=5) {
   const [y,m] = key.split('-').map(Number);
+  const starts=manualPaydays(salaryDay);
+  if(starts?.length){
+    const actual=starts.find(row=>row.key===key);
+    if(actual)return parseISODate(actual.date);
+    const last=starts.at(-1);
+    // Future week layouts are estimates only. They never advance the active month.
+    if(key>last.key){
+      const anchor=parseISODate(last.date);
+      const [ay,am]=last.key.split('-').map(Number);
+      const month=anchor.getMonth()+(y-ay)*12+m-am;
+      return new Date(anchor.getFullYear(),month,Math.min(anchor.getDate(),new Date(anchor.getFullYear(),month+1,0).getDate()));
+    }
+  }
+  if(typeof salaryDay==='object')salaryDay=salaryDay?.salaryDay||5;
   const payday=new Date(y,m-1,Math.min(salaryDay,new Date(y,m,0).getDate()));
   const weekday=payday.getDay();
   if(weekday===6)payday.setDate(payday.getDate()-1);
@@ -262,7 +290,7 @@ export function ensurePeriod(state,key) {
   if(!mandatory.categoryIds.includes('food'))mandatory.categoryIds.unshift('food');
   mandatory.sections=mandatory.sections.filter((id,index,arr)=>['payment','reserve'].includes(id)&&arr.indexOf(id)===index);
   mandatory.categoryIds=mandatory.categoryIds.filter((id,index,arr)=>state.categories.some(c=>c.id===id)&&arr.indexOf(id)===index);
-  alignFoodWeeks(state.periods[key],state.settings?.salaryDay||5);
+  alignFoodWeeks(state.periods[key],state.settings);
   for(const c of state.categories) if(c.kind!=='food'&&!state.periods[key].categoryBudgets[c.id]) state.periods[key].categoryBudgets[c.id]={plan:0,spent:0};
   if(state.periods[key].balanceNow!=null&&!state.periods[key].balanceSnapshot) captureBalanceSnapshot(state,state.periods[key]);
   return state.periods[key];
@@ -340,7 +368,7 @@ export function mandatoryBudget(state,period,kind){
   return closeEnvelope(period,'mandatory:'+kind,allocated,planned,spent,left);
 }
 export function giftPeriod(state,t){
-  return t.budgetPeriodKey||t.periodKey||(t.date?accountTransactionPeriodKey(state,t):state.settings.undatedGiftPeriod||periodKeyForDate(new Date(),state.settings.salaryDay));
+  return t.budgetPeriodKey||t.periodKey||(t.date?accountTransactionPeriodKey(state,t):state.settings.undatedGiftPeriod||periodKeyForDate(new Date(),state.settings));
 }
 // A recurring gift belongs to the named calendar month, even before payday.
 // Occurrences are derived, never appended to the plan on render or import.
@@ -359,7 +387,7 @@ export function birthdayItems(state,period){
   });
 }
 export function giftItems(state,period){
-  const fallback=state.settings.undatedGiftPeriod||periodKeyForDate(new Date(),state.settings.salaryDay);
+  const fallback=state.settings.undatedGiftPeriod||periodKeyForDate(new Date(),state.settings);
   return (state.gifts?.plans||[]).filter(g=>{
     if(period.excludedGiftPlanIds?.includes(g.id))return false;
     if(g.periodKey)return g.periodKey===period.key;
@@ -416,7 +444,7 @@ function giftBudget(state,period,b,currentKey){
   e.budgetRemaining=roundMoney(Math.max(0,e.remaining-Math.max(0,credit-purchases)));
   return e;
 }
-export function categoryEnvelope(state,period,category,currentKey=periodKeyForDate(new Date(),state.settings.salaryDay)){
+export function categoryEnvelope(state,period,category,currentKey=periodKeyForDate(new Date(),state.settings)){
   const b=categoryBudget(period,category);
   if(category.kind==='gift')return giftBudget(state,period,b,currentKey);
   const spent=Number(b.spent||0);
@@ -497,12 +525,12 @@ export function confirmPeriodCarryover(state,period,amount){
   if(period.carryoverConfirmed)return false;
   // Older backups may contain an unflagged carryover: add only the difference.
   const booked=roundMoney((state.account?.transactions||[]).filter(t=>t.type==='carryover'&&accountTransactionPeriodKey(state,t)===period.key).reduce((sum,t)=>sum+Number(t.deltaByn||0),0));
-  addAccountTransaction(state,{deltaByn:roundMoney(value-booked),type:'carryover',date:toISODate(periodStart(period.key,state.settings.salaryDay)),periodKey:period.key,note:'Подтверждённый перенос остатка',affectsBalance:false});
+  addAccountTransaction(state,{deltaByn:roundMoney(value-booked),type:'carryover',date:toISODate(periodStart(period.key,state.settings)),periodKey:period.key,note:'Подтверждённый перенос остатка',affectsBalance:false});
   period.carryoverConfirmed=true;period.carryoverAmountByn=value;
   return true;
 }
 export function financialForecast(state,throughKey,fromKey=throughKey,now=new Date()){
-  const currentKey=periodKeyForDate(now,state.settings.salaryDay),today=toISODate(now);
+  const currentKey=periodKeyForDate(now,state.settings),today=toISODate(now);
   const keys=Object.keys(state.periods).filter(key=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&key<=throughKey).sort();
   const rows=[];let previous=null;
   const start=keys[0]&&keys[0]<fromKey?keys[0]:fromKey;
@@ -548,7 +576,7 @@ export function financialMonthForecast(state,key){return financialForecast(state
 export function financialYearOverview(state,year,{now=new Date()}={}){
   const rows=financialForecast(state,`${year}-12`,`${year}-01`,now);
   const initial=state.settings.paymentPageTotalByn!=null?Number(state.settings.paymentPageTotalByn):Number(state.settings.debtInitial)||state.payments.reduce((sum,p)=>sum+Number(p.planned||0),0);
-  const firstKey=rows[0].key,currentKey=periodKeyForDate(now,state.settings.salaryDay);
+  const firstKey=rows[0].key,currentKey=periodKeyForDate(now,state.settings);
   let debt=Math.max(0,roundMoney(initial-state.payments.filter(p=>p.periodKey<firstKey).reduce((sum,p)=>sum+Number(p.paid||0),0)));
   let usd=0,byn=0;
   for(const t of state.savings.filter(t=>savingsTransactionPeriodKey(state,t)<firstKey)){
@@ -617,7 +645,7 @@ function legacyPreviousFreeBalance(state,period,seen=new Set()){
 
 export function accountBalanceByn(state){return roundMoney(Number(state.account?.balanceByn||0))}
 export function accountTransactionPeriodKey(state,transaction){
-  return transaction.periodKey||periodKeyForDate(parseISODate(transaction.date),state.settings.salaryDay);
+  return transaction.periodKey||periodKeyForDate(parseISODate(transaction.date),state.settings);
 }
 export function migrateMonthlyBalances(state){
   if(state.account.monthlyBalancesVersion===1)return false;
@@ -698,6 +726,12 @@ export function validateState(v){
   if(v.categories.filter(c=>c.kind==='food').length!==1)return false;
   if(!Object.entries(v.periods).every(([key,p])=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&(p.housingHidden==null||typeof p.housingHidden==='boolean')&&(p.spentEnvelopeIds==null||Array.isArray(p.spentEnvelopeIds)&&p.spentEnvelopeIds.every(id=>typeof id==='string'))&&moneyFields(p,['salary','extraIncome','cashNow','accountOpeningAdjustmentByn','foodAllocated'])&&moneyFields(p.mandatory,['housingPlan','housingSpent','reservePlan','reserveAllocated','savingsPlanUsd','savingsPlanByn'])&&(p.envelopeAllocations==null||object(p.envelopeAllocations)&&moneyFields(p.envelopeAllocations,['housing','payment','reserve']))&&object(p.categoryBudgets)&&Object.values(p.categoryBudgets).every(b=>moneyFields(b,['plan','spent','envelopeAllocated','archivedExtra','archivedDebitExtra'])&&(b.checkpoints==null||Array.isArray(b.checkpoints)&&new Set(b.checkpoints.map(r=>r?.id)).size===b.checkpoints.length&&b.checkpoints.every(r=>object(r)&&typeof r.id==='string'&&typeof r.title==='string'&&moneyFields(r,['amount','bookedPlan','bookedSpent'])&&Number(r.amount)>0&&typeof r.paid==='boolean')))&&Array.isArray(p.foodWeeks)&&p.foodWeeks.every(w=>moneyFields(w,['plan','spent']))))return false;
   const month=value=>typeof value==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+  if(v.settings.salaryMode==='manual'){
+    const starts=v.settings.paydays;
+    if(!Array.isArray(starts)||!starts.length||!starts.every((row,i)=>
+      object(row)&&month(row.key)&&date(row.date)&&
+      (!i||(row.date>starts[i-1].date&&row.key===shiftPeriodKey(starts[i-1].key,1)))))return false;
+  }
   const nonnegative=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
   const birthdays=v.gifts?.birthdays;
   if(birthdays!=null&&(!Array.isArray(birthdays)||!birthdays.every(b=>

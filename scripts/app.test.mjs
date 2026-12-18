@@ -11,7 +11,7 @@ function app(now=[2026, 9, 15, 12]) {
   class TestDate extends Date {
     constructor(...args) { super(...(args.length ? args : now)); }
   }
-  const context = vm.createContext({ Date: TestDate, crypto: webcrypto, structuredClone, console, setTimeout, clearTimeout, URL, AbortSignal, AbortController, TextEncoder });
+  const context = vm.createContext({ Date: TestDate, crypto: webcrypto, structuredClone, console, setTimeout, clearTimeout, URL, URLSearchParams, location:{search:""}, AbortSignal, AbortController, TextEncoder });
   vm.runInContext(bundle.replace(/\ninit\(\)[\s\S]*$/, ''), context);
   vm.runInContext(`
     state=seedState(new Date()); selectedPeriodKey=currentPeriod().key; foodPeriodKey=selectedPeriodKey;
@@ -1961,26 +1961,31 @@ test('last-day paydays stay within February and still move to Friday',()=>{
  assert.equal(a.value('validateState(state)'),true);
 });
 
-test('the offline intro melody is a complete audible PCM track for all five scenes',()=>{
- const a=app();
- const bytes=Buffer.from(a.run('welcomeSong()'));
- assert.equal(bytes.toString('ascii',0,4),'RIFF');
- assert.equal(bytes.toString('ascii',8,16),'WAVEfmt ');
- assert.equal(bytes.readUInt32LE(4),bytes.length-8);
- assert.equal(bytes.readUInt16LE(20),1);
- assert.equal(bytes.readUInt16LE(22),1);
- assert.equal(bytes.readUInt16LE(34),16);
- const rate=bytes.readUInt32LE(24);
- assert.equal(bytes.readUInt32LE(40),rate*15*2);
- assert.equal(bytes.length,44+rate*15*2);
- for(let scene=0;scene<5;scene++){
+test('each interactive scene has an action and its own audible offline track with a quiet ending',()=>{
+ const a=app(),scenes=a.value('WELCOME_SCENES');
+ assert.deepEqual(scenes.slice(0,3).map(row=>row[3]),['Купить суши','Купить новый айфон','Купить шубу для пса']);
+ const durations=[3,3,3,3,4,2,3,3,2,3,1,4,2,3,4,3];
+ assert.equal(scenes.length,durations.length);
+ for(const [ix,seconds] of durations.entries()){
+   assert.ok(scenes[ix][3].trim());
+   const bytes=Buffer.from(a.run('welcomeSong('+ix+')'));
+   assert.equal(bytes.toString('ascii',0,4),'RIFF');
+   assert.equal(bytes.toString('ascii',8,16),'WAVEfmt ');
+   assert.equal(bytes.readUInt32LE(4),bytes.length-8);
+   assert.equal(bytes.readUInt16LE(20),1);
+   assert.equal(bytes.readUInt16LE(22),1);
+   assert.equal(bytes.readUInt16LE(34),16);
+   const rate=bytes.readUInt32LE(24);
+   assert.equal(bytes.readUInt32LE(40),rate*seconds*2);
+   assert.equal(bytes.length,44+rate*seconds*2);
+   assert.equal(bytes.readInt16LE(bytes.length-2),0);
    let peak=0,power=0;
-   for(let i=0;i<rate*3;i++){
-     const v=bytes.readInt16LE(44+2*(scene*rate*3+i))/32768;
+   for(let i=0;i<rate*seconds;i++){
+     const v=bytes.readInt16LE(44+2*i)/32768;
      peak=Math.max(peak,Math.abs(v));
      power+=v*v;
    }
-   assert.ok(peak<1&&Math.sqrt(power/(rate*3))>0.02);
+   assert.ok(peak<1&&Math.sqrt(power/(rate*seconds))>0.02);
  }
 });
 
@@ -1997,4 +2002,138 @@ test('opening loop is softer than the movie, with a silent seam and the same aud
  assert.equal(title.readInt16LE(44),0);
  assert.equal(title.readInt16LE(title.length-2),0);
  assert.ok(rms(title)>0.02&&rms(title)<rms(movie));
+});
+
+test('variable payday stays open until confirmed and uses the next saved plan once, including across years',async()=>{
+ const a=app([2031,11,2,12]);
+ a.run(`normalizeState();activeScreen='dashboard';
+ applyWelcomePlan({name:'',salary:'831',day:'',items:[{v:100},{v:80}],birth:[]});
+ state.periods['2032-01'].salary=924;
+ state.periods['2032-01'].extraIncome=13;`);
+ assert.equal(a.value('currentPeriod().key'),'2031-12');
+ assert.match(a.value('paydayButton()'),/Получил ЗП/);
+ a.setNow([2032,0,9,12]);
+ assert.equal(a.value('currentPeriod().key'),'2031-12');
+ assert.equal(a.value('accountPeriodKey()'),'2031-12');
+ a.run('confirmSalaryMonth()');
+ assert.equal(a.value('modal.title'),'Начать новый финансовый месяц?');
+ assert.equal(a.value('currentPeriod().key'),'2031-12');
+ assert.equal(a.value('saved.length'),0);
+ await a.run('modal.submit()');
+ await a.run('modal.submit()');
+ assert.equal(a.value('saved.length'),1);
+ assert.equal(a.value('paydayButton()'),'');
+ assert.equal(a.value('selectedPeriodKey'),'2032-01');
+ assert.equal(a.value('foodPeriodKey'),'2032-01');
+ assert.equal(a.value('validateState(saved[0])'),true);
+ a.run('state=migrateBackupState(JSON.parse(JSON.stringify(saved[0])));normalizeState()');
+ assert.equal(a.value('accountPeriodKey("2032-01-08")'),'2031-12');
+ assert.equal(a.value('accountPeriodKey("2032-01-09")'),'2032-01');
+ assert.equal(a.value('currentPeriod().key'),'2032-01');
+ assert.equal(a.value('periodIncome(currentPeriod())'),937);
+ assert.equal(a.value('state.account.transactions.length'),0);
+ assert.equal(a.value('toISODate(periodEnd("2031-12",state.settings))'),'2032-01-08');
+ assert.equal(a.value('currentPeriod().foodWeeks[0].start'),'2032-01-09');
+ assert.equal(a.value('saveCarryover(currentPeriod(),32)'),true);
+ assert.equal(a.value('saveCarryover(currentPeriod(),32)'),false);
+ assert.equal(a.value('state.account.transactions[0].date'),'2032-01-09');
+ assert.equal(a.value('financialMonthForecast(state,"2032-01").carry'),32);
+ a.setNow([2032,1,1,12]);
+ a.run('confirmSalaryMonth()');
+ await a.run('modal.submit()');
+ assert.equal(a.value('currentPeriod().key'),'2032-02');
+ assert.equal(a.value('accountPeriodKey("2032-01-09")'),'2032-01');
+});
+
+test('fixed profiles keep the automatic calendar, manual rollover rolls back if saving fails',async()=>{
+ const a=app();
+ a.run('normalizeState();activeScreen="dashboard";confirmSalaryMonth()');
+ assert.equal(a.value('paydayButton()'),'');
+ assert.equal(a.value('typeof modal'),'undefined');
+ a.run('generalModal()');
+ await a.run('modal.submit({name:"",salaryDay:"manual"})');
+ assert.match(a.value('paydayButton()'),/data-payday/);
+ a.run('confirmSalaryMonth();saveState=async()=>{throw Error("write failed")}');
+ await assert.rejects(a.run('modal.submit()'),/write failed/);
+ assert.equal(a.value('currentPeriod().key'),'2026-10');
+ assert.equal(a.value('selectedPeriodKey'),'2026-10');
+ assert.match(a.value('paydayButton()'),/data-payday/);
+ a.run('saveState=async()=>{};generalModal()');
+ await a.run('modal.submit({name:"",salaryDay:"5"})');
+ a.setNow([2026,11,4,12]);
+ assert.equal(a.value('currentPeriod().key'),'2026-12');
+ assert.equal(a.value('paydayButton()'),'');
+});
+
+test('the introductory film spends only from the paw envelope and keeps one free coin',()=>{
+ const a=app();
+ assert.deepEqual(a.value('WELCOME_PLAN'),[60,39,50]);
+ assert.deepEqual(a.value('WELCOME_LEFT'),[60,39,45]);
+ assert.equal(a.value('150-WELCOME_SNACK-WELCOME_LEFT.reduce((x,y)=>x+y)'),1);
+ assert.equal(a.value('WELCOME_TOTAL-WELCOME_STARTS[5]'),30000);
+ const frames=a.value('envelopeFilmArt()').split(/data-take="\d+"/).slice(1);
+ assert.equal(frames.length,a.value('WELCOME_SCENES.length')-5);
+ assert.match(a.value('WELCOME_SCENES[11][1]'),/прививку.+корм/);
+ assert.match(frames[11-5],/data-move="request"/);
+ assert.match(frames.at(-2),/data-move="free"/);
+ const forecast=[...frames.at(-1).matchAll(/>(\d+)<\/text><use href="#dh-co"/g)].map(m=>Number(m[1]));
+ assert.deepEqual(forecast,[6,8,4]);
+ for(const frame of frames.slice(10-5,12-5)){
+   assert.match(frame,/>45<\/text>/);
+ }
+});
+
+test('the tutorial preview never accesses persistent stores',async()=>{
+ const context=vm.createContext({URLSearchParams,location:{search:'?demo=intro'},console});
+ vm.runInContext(bundle.replace(/\ninit\(\)[\s\S]*$/, ''),context);
+ assert.equal(await vm.runInContext('loadState()',context),null);
+ await vm.runInContext('saveState({});clearState()',context);
+});
+
+test('unspent envelope money joins the next month once in both salary modes',async()=>{
+ for(const day of ['', '12']){
+   const a=app([2034,2,18,12]);
+   a.run(`normalizeState();activeScreen='dashboard';
+     applyWelcomePlan({name:'',salary:'150',day:'${day}',items:[{v:0},{v:39}],birth:[]});
+     addFoodExpense(34,todayISO());`);
+   assert.equal(a.value("financialMonthForecast(state,'2034-03').closing"),111);
+   a.setNow([2034,3,17,12]);
+   if(!day){
+     assert.equal(a.value('currentPeriod().key'),'2034-03');
+     a.run('confirmSalaryMonth()');
+     await a.run('modal.submit()');
+   }
+   assert.equal(a.value('currentPeriod().key'),'2034-04');
+   assert.equal(a.value('financialMonthForecast(state,currentPeriod().key).carry'),116);
+   a.run('saveCarryover(currentPeriod(),116);state=migrateBackupState(cloneState(state));normalizeState()');
+   assert.equal(a.value('financialMonthForecast(state,currentPeriod().key).carry'),116);
+   assert.equal(a.value('financialMonthForecast(state,currentPeriod().key).closing'),227);
+   assert.equal(a.value('state.account.transactions.filter(t=>t.type==="carryover").length'),1);
+ }
+});
+
+test('the calculator stays blank and the envelope labels appear before the coins land',()=>{
+ const a=app();
+ const movie=a.value('envelopeFilmArt()');
+ const frame=ix=>movie.split('data-take="'+ix+'"')[1].split('data-take=')[0];
+ for(const ix of [5,6,7])assert.match(frame(ix),/#dh-ledger-face/);
+ assert.match(frame(6),/#dh-calc/);
+ assert.doesNotMatch(frame(6),/<text/);
+ assert.equal(a.value('WELCOME_SCENES[6][2]'),3000);
+ const amounts=[...frame(7).matchAll(/>(\d+)<\/text><use href="#dh-co"/g)].map(m=>Number(m[1]));
+ assert.deepEqual(amounts,[60,50,39]);
+ const at=ms=>a.value(`(()=>{
+   const attrs={};
+   const take={querySelector(q){return {setAttribute(k,v){(attrs[q.split('"')[1]]??={})[k]=v}}}};
+   paintEnvelopeBeat(take,7,${ms});return attrs;
+ })()`);
+ const before=at(550),during=at(950),end=at(3000);
+ for(const j of [0,1,2]){
+   assert.match(before['tag'+j].transform,/scale\(1\)/);
+   assert.equal(before['drop'+j+'0'].opacity,0);
+   assert.equal(end['drop'+j+'2'].opacity,0);
+ }
+ assert.equal(during.drop00.opacity,1);
+ assert.equal(end.last.opacity,1);
+ assert.equal(end.smile.opacity,1);
 });

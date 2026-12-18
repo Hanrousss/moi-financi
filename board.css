@@ -255,3 +255,10 @@ body.garden-interface .modal-backdrop{background:#100817aa}
 .db-preferences button[role=switch][aria-checked=true] span{background:#ffb6dc}
 .db-preferences button[role=switch][aria-checked=true] span:before{transform:translateX(21px);background:#331b33}
 #calendarSetup[hidden]{display:none}
+
+body.garden-interface .payday-button{
+  display:block;width:100%;min-height:44px;border:0;border-radius:16px;
+  background:var(--diary-soft);color:var(--diary-accent);
+  font:650 15px var(--db-font);cursor:pointer
+}
+body.garden-interface .payday-button:active{background:var(--diary-pink)}

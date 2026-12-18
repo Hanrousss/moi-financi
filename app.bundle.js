@@ -2266,17 +2266,30 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <path d="M216 297l37 9-9 33-37-9Z" fill="#f3c58a"/>
 <path d="M219 292l-3 11m17-8-3 11m-2 23-3 11m16-9-3 11m-34-20 11 3m-7-16 11 3" stroke-width="2.5"/>
 </g>
+<g id="dh-throne-foot">
+<path d="M80 281H119L106 320Q100 334 80 329Q71 327 74 315Z" fill="#ffbf3e"/>
+<path d="M85 302L82 317" stroke="#fff4ac" stroke-width="4"/>
+</g>
+<g id="dh-throne-arm">
+<path d="M74 202H98V273H74Z" fill="#ffcb48"/>
+<path d="M81 226V264" stroke="#fff0a5" stroke-width="4"/>
+<circle cx="86" cy="201" r="22" fill="#ffce47"/>
+<path d="M75 199q2-9 11-9" stroke="#fff9cd" stroke-width="5.5"/>
+</g>
 <g id="dh-throne">
-<path d="M88 261V120Q48 62 126 41Q186-24 246 41Q318 62 282 120V261Z" fill="#ffca4b" stroke-width="5"/>
-<path d="M103 265V114Q74 66 137 53Q185-2 237 55Q294 69 266 114V265Z" fill="#c64778"/>
-<path d="M112 84l147 133M106 144l86 82M251 84L110 219M272 139l-91 95" stroke="#862959" stroke-width="4"/>
-<path d="M89 257L72 324Q91 339 105 317L119 278H253L269 324Q286 338 300 325L282 252Z" fill="#ffca4b"/>
-<rect x="70" y="229" width="233" height="51" rx="21" fill="#fc7497"/>
-<path d="M90 277Q183 293 281 276v19Q188 310 90 295Z" fill="#ffc047"/>
+<path d="M78 246V118Q47 55 124 39Q186-19 248 39Q325 55 294 118V246Z" fill="#ffce47" stroke-width="4.5"/>
+<path d="M96 242V114Q70 64 133 54Q186 1 239 54Q302 64 276 114V242Z" fill="#c64778"/>
+<path d="M96 127L197 228M276 127L175 228M96 191L133 228M276 191L239 228" stroke="#902953" stroke-width="3"/>
+<path d="M86 81Q90 62 114 55M155 37Q171 25 185 25" stroke="#fff6b8" stroke-width="5"/>
+<use href="#dh-throne-foot"/>
+<use href="#dh-throne-foot" transform="translate(372 0) scale(-1 1)"/>
+<path d="M86 272V237Q86 220 107 220H265Q286 220 286 237V272Z" fill="#fc7497"/>
+<ellipse cx="186" cy="248" rx="80" ry="14" stroke="none" fill="#ac2c5e" opacity=".4"/>
 <use href="#dh-cat"/>
-<g fill="#ffce47"><path d="M75 199H98V273Q87 281 76 274ZM275 200h22v72q-10 9-22 3Z"/>
-<circle cx="86" cy="202" r="23"/><circle cx="286" cy="202" r="23"/></g>
-<path d="M77 201q1-8 9-9m190 9q1-8 10-9M101 78q10-14 26-18" stroke="#fff9cd" stroke-width="6"/>
+<use href="#dh-throne-arm"/>
+<use href="#dh-throne-arm" transform="translate(372 0) scale(-1 1)"/>
+<rect x="69" y="272" width="234" height="23" rx="9" fill="#ffca4b"/>
+<path d="M81 280H128" stroke="#fff6b8" stroke-width="4"/>
 </g>
 </defs>
 <use href="#dh-spark" x="48" y="106" class="dh-shine"/>
@@ -3217,7 +3230,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.10.5';
+const APP_BUILD='1.10.6';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -3800,8 +3813,8 @@ function applyAppearance(){
   Object.entries(tokens).forEach(([key,value])=>root.style.setProperty(`--${key}`,value));
   root.dataset.theme='receipt';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#19131f');
-  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.10.5');
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.10.5');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.10.6');
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.10.6');
 }
 function navItemIconHtml(item,size=21){
   const custom=navIconSettings()[item.id]||{};
@@ -5082,7 +5095,7 @@ function renderPayments(){
 
 function renderSettings(){
   $('#editAppearanceBtn').hidden=true;
-  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.10.5')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
+  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.10.6')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
   $('#editProfileAvatarBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(profileAvatarSource())}" alt=""><span><b>Моя аватарка</b><small>Выбрать фото и настроить кадр</small></span></span>${icon('chevronRight',18)}`;
   $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryDay} числа</small></span>${icon('chevronRight',18)}`;
   $('#editAppearanceBtn').innerHTML=`<span><span class="theme-preview-dot" aria-hidden="true"></span><span><b>Цветовая тема</b><small>${esc(selectedTheme().label)} · ${Object.keys(THEME_PRESETS).length} готовых палитр</small></span></span>${icon('chevronRight',18)}`;
@@ -5595,7 +5608,7 @@ function profileAvatarModal(){
 function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(31,Math.max(1,Math.trunc(num(v.salaryDay))||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
 function appIconModal(){
   const a=appearanceSettings();
-  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.10.5',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
+  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.10.6',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
     if(v.appIcon)a.appIcon=await imageToDataUrl(v.appIcon,512,cropOptions(v,'appIcon'));
     await commit();closeModal();
   },{extraAction:a.appIcon?{label:'Вернуть свинку',handler:async()=>{delete a.appIcon;await commit();closeModal();}}:null});

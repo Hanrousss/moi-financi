@@ -145,7 +145,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-flap{transform-origin:78px 308px;animation:flapnotes 1.8s ease-in-out infinite}
 #deli-hello .dh-laugh{transform-origin:195px 215px;animation:dhlaugh 2s ease-in-out infinite}
 #deli-hello .dh-fall{animation:dhfall 3s linear infinite}
-#deli-hello .dh-poker{transform-origin:186px 201px;animation:dhpoker 2.8s ease-in-out infinite}
+#deli-hello .dh-poker{transform-origin:186px 175px;animation:dhpoker 2.8s ease-in-out infinite}
 #deli-hello .dh-tail{transform-origin:233px 249px;animation:dhclaw 1.5s ease-in-out infinite}
 #deli-hello .dh-fly{transform-origin:55px 126px;animation:dhfly 1.65s ease-in-out infinite}
 #deli-hello .dh-replay{width:44px;margin-right:1px}
@@ -163,6 +163,8 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 @keyframes dhfly{0%,100%{transform:translate(4px,1px) rotate(5deg)}40%{transform:translate(22px,-21px) rotate(22deg)}75%{transform:translate(8px,-29px) rotate(-17deg)}}
 #deli-hello .dh-film.dh-paused .dh-cut *{animation-play-state:paused!important}
 @keyframes dhfilm-in{from{transform:translateY(45px) scale(.8) rotate(-5deg)}to{transform:none}}
+#deli-hello .dh-reply{transform-origin:281px 123px;animation:dh-answer .22s .8s cubic-bezier(.14,.8,.42,1.3) both}
+@keyframes dh-answer{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
 @keyframes dhclaw{0%,100%{transform:none}45%{transform:rotate(-25deg)}}
 @keyframes flapnotes{0%,50%,100%{transform:rotate(0)}20%,62%{transform:rotate(-5deg)}36%,76%{transform:rotate(4deg)}}
 @keyframes dhlaugh{0%,100%{transform:rotate(-2deg)}26%{transform:translateY(-5px) rotate(3deg)}37%{transform:rotate(1deg)}50%{transform:translateY(-6px) rotate(4deg)}}
@@ -239,25 +241,34 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <use href="#dh-watch" transform="translate(95 295) rotate(34)"/>
 </g>
 <g id="dh-cat">
-<g class="dh-tail"><path d="M227 247C307 281 289 194 268 202C248 211 301 246 230 227" stroke-width="21"/>
-<path d="M227 247C307 281 289 194 268 202C248 211 301 246 230 227" stroke-width="14" stroke="#f49748"/></g>
-<path d="M145 168Q91 255 148 259H227Q276 256 227 169Z" fill="#ffab51"/>
-<path d="M175 178Q144 218 159 242H213Q228 218 197 178Z" fill="#fff0c8" stroke="none"/>
-<path d="M158 200L153 237C123 241 140 268 170 255Q180 251 177 212M210 197L216 237C243 232 248 260 219 260Q200 261 200 245L195 218" fill="#ffab51"/>
-<path d="M151 250v6m8-5v7m67-7v7m-8-7v7" stroke-width="2.5"/>
-<g class="dh-poker">
-<path d="M115 122L113 69L155 96Q184 86 215 96L258 73L255 129C286 212 87 209 115 122Z" fill="#ffb458"/>
-<path d="M123 86L124 114L142 102ZM246 89L247 115L231 102Z" fill="#ff8998" stroke-width="2"/>
-<path d="M166 99l5 13m14-15 1 15m15-14-4 13M116 135l14 3m-14 9 10 2m127-14-14 3m14 7-10 4" stroke="#d56a32" stroke-width="6"/>
-<path d="M140 123H173Q164 151 140 123ZM199 123H232Q209 151 199 123Z" fill="#fff8d8"/>
-<path d="M153 124v6m56-6v6" stroke-width="6"/>
-<path d="M178 142h15l-7 6Z" fill="#ff8daf"/>
-<path d="M186 148q-7 10-17 4m17-4q7 10 17 4M142 151l-43-5m44 12-37 8m120-16 46-5m-45 12 41 8" stroke-width="2.6"/>
+<g class="dh-tail">
+<path d="M225 245C312 280 300 170 276 200C260 221 301 247 232 225" stroke-width="24"/><path d="M225 245C312 280 300 170 276 200C260 221 301 247 232 225" stroke-width="17" stroke="#53415f"/></g>
+<path d="M142 158Q103 199 125 219Q102 251 139 258H232Q275 253 249 216Q264 197 229 158" fill="#53415f"/>
+<path d="M158 170L155 197L167 195L183 236L203 197L212 201L214 170" fill="#fffae8"/>
+<path d="M154 205L149 232C125 233 129 258 155 258H170L173 211M218 207L222 232C248 233 242 258 218 258H201L198 209" fill="#53415f"/>
+<path fill="#fff9ed" d="M149 232q15 0 21 9v17H155C129 258 125 233 149 232ZM222 232q-15 0-21 9v17h17C242 258 248 233 222 232Z"/>
+<path d="M145 249v7m10-7v8m62-8v8m10-9v7" stroke-width="2.5"/>
+<path d="M161 175l-20-10-2 33 23-8q20 13 43 1l24 7-2-36-24 13Z" fill="#ef5374"/>
+<circle cx="185" cy="183" r="11" fill="#ffce47"/>
+<g class="dh-poker"><g transform="rotate(-5 186 127)">
+<path d="M111 111L109 55Q110 47 118 53L161 84Q194 74 217 84L252 53Q263 45 262 58L260 115Q282 128 257 153Q242 180 186 179Q117 178 107 148Q97 126 111 111Z" fill="#493956"/>
+<path d="M119 69l3 32 19-14ZM252 69l-4 32-17-14Z" fill="#fa9eac" stroke-width="2"/>
+<path d="M141 151Q166 139 185 107Q203 140 231 148Q224 177 185 177Q147 176 141 151Z" fill="#fff9e6" stroke="none"/>
+<path d="M126 112l45 2q-15 35-45-2ZM201 111l44 1q-26 35-44-1Z" fill="#ffe479"/>
+<path d="M149 115v8m70-9v9" stroke-width="7"/>
+<path d="M140 98l18 3m55-4 18-3" stroke="#ae96ba" stroke-width="4"/>
+<circle cx="222" cy="115" r="26" fill="#ffef9120" stroke="#ffda59" stroke-width="4"/>
+<path d="M247 116Q269 156 238 192" stroke="#ffda59" stroke-width="3" stroke-dasharray="2 5"/>
+<path d="M178 138h16l-8 7Z" fill="#f58999"/>
+<path d="M186 146q-9 13-27 4l-10-6q1 23 37 12 32 10 37-13l-11 7q-20 8-26-4Z" fill="#47304e"/>
+<path d="M136 136l-41-6m41 15-34 7m132-15 41-6m-39 14 35 6" stroke-width="2.6"/>
+</g>
+<g transform="translate(7 -14) rotate(-6 186 80)">
 <path d="M152 95l-10-37 26 12 17-28 16 28 28-15-11 40Z" fill="#ffda38"/>
 <path d="M155 86h64M187 66l8 10-8 8-8-8Z" fill="#ff5c96"/>
 <g fill="#ffda38"><circle cx="142" cy="57" r="6"/><circle cx="185" cy="41" r="6"/><circle cx="228" cy="54" r="6"/></g>
 </g>
-<use href="#dh-bow" transform="translate(185 188) scale(.76)"/>
+</g>
 </g>
 <g id="dh-maki">
 <path d="M-33-8v23c0 26 66 26 66 0V-8" fill="#284247"/>
@@ -417,10 +428,13 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <path stroke-dasharray="4 7" d="M83 218Q29 209 58 173Q84 152 77 179Q61 192 53 130" stroke-width="2.5"/>
 <g class="dh-fly"><ellipse cx="54" cy="126" rx="5" ry="7" fill="#29152e"/><path d="M54 122q-31-13-6-16l7 14q19-25 16-6Z" fill="white" stroke-width="2"/></g>
 </g>
-<g class="dh-float" transform="translate(0 0)"><path d="M240 43Q267 24 312 39C356 50 346 103 306 105L289 124L286 106Q219 113 222 72Q222 54 240 43Z" fill="#fffbed"/><g fill="#29152e"><circle cx="260" cy="72" r="4"/><circle cx="281" cy="72" r="4"/><circle cx="302" cy="72" r="4"/></g></g>
+<g class="dh-reply"><g class="dh-float">
+<path d="M223 18H324Q367 18 367 58Q367 100 324 100H302L281 123L280 100H223Q180 100 180 58Q180 18 223 18Z" fill="#fffbed"/>
+<text x="274" y="46" text-anchor="middle" fill="#29152e" stroke="none" style="font:800 17px/1 system-ui,sans-serif">А что у вас<tspan x="274" dy="20">в залог?</tspan><tspan x="274" dy="20">Рыба есть?</tspan></text>
+</g></g>
 </g>
 </svg></div>
-<div class="dh-captioning" aria-live="polite"><h2></h2><p></p></div>
+<div class="dh-captioning" aria-live="polite"><h2></h2><p></p><span style="position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden"></span></div>
 <div class="dh-transport"><button class="dh-play" data-go="playfilm"></button><button class="dh-audio" data-go="music" aria-label="Музыка и звуки" aria-pressed="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="dh-notes" d="M16 9q3 3 0 6m3-9q6 6 0 12"/></svg></button></div>
 </section>
 <section class="dh-story" data-part="0" aria-label="Как устроен бюджет">
@@ -1070,6 +1084,8 @@ function drawFilm(ix){
  takes.forEach(take=>take.classList.toggle('dh-current',Number(take.dataset.take)===ix));
  const box=q('.dh-captioning');box.classList.remove('dh-read');void box.offsetWidth;box.classList.add('dh-read');
  box.querySelector('h2').textContent=lines[ix][0];box.querySelector('p').textContent=lines[ix][1];
+ const reply=q('.dh-current .dh-reply text');
+ box.querySelector('span').textContent=reply?'Барон отвечает. '+Array.from(reply.childNodes,n=>n.textContent).join(' '):'';
 }
 // The button reflects the user's choice. Autoplay may wait for a gesture.
 const track=new Audio();

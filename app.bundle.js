@@ -1992,6 +1992,7 @@ const WELCOME_SCENES=[
  ['Через два дня…','«Ваше Мурчество, одолжишь до зарплаты?»']
 ];
 const WELCOME_SCENE_MS=3000;
+const WELCOME_LAST_SCENE_EXTRA_MS=1000;
 const WELCOME_BEATS=16;
 
 // Keep the film, its artwork and the temporary form isolated from the app's input handlers.
@@ -3046,6 +3047,7 @@ const film=q('.dh-film'),play=q('.dh-play'),notes=q('.dh-notes');
 const lines=WELCOME_SCENES;
 const takes=all('[data-take]');
 const sceneMs=WELCOME_SCENE_MS;
+const filmMs=lines.length*sceneMs+WELCOME_LAST_SCENE_EXTRA_MS;
 let scene=-1,elapsed=0,playing=false,mark=0,frame=0;
 function drawFilm(ix){
  if(scene===ix)return;scene=ix;film.dataset.scene=ix;
@@ -3114,7 +3116,7 @@ function updateSpeaker(){
 }
 function filmUI(){
  film.classList.toggle('dh-paused',!playing&&elapsed>0);
- play.setAttribute('aria-label',playing?'Пауза':elapsed?'Продолжить мультик':'Дальше · мультик, '+lines.length*sceneMs/1000+' секунд');
+ play.setAttribute('aria-label',playing?'Пауза':elapsed?'Продолжить мультик':'Дальше · мультик, '+filmMs/1000+' секунд');
  play.setAttribute('aria-pressed',String(playing));
  play.innerHTML=playing?'<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="3" width="5" height="18" rx="2"/><rect x="14" y="3" width="5" height="18" rx="2"/></svg>':'<svg aria-hidden="true" width="42" height="42" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20h27m-12-12 12 12-12 12"/></svg>';
  updateSpeaker();
@@ -3128,9 +3130,9 @@ const bars=lines.map(()=>q('.dh-stripe').appendChild(document.createElement('i')
 function tick(t){
  if(!playing)return;
  elapsed=Math.max(0,t-mark);
- if(elapsed>=lines.length*sceneMs){stopFilm();return}
- drawFilm(Math.floor(elapsed/sceneMs));
- bars.forEach((v,i)=>v.style.setProperty('--part',Math.min(1,Math.max(0,elapsed/sceneMs-i))));
+ if(elapsed>=filmMs){stopFilm();return}
+ drawFilm(Math.min(lines.length-1,Math.floor(elapsed/sceneMs)));
+ bars.forEach((v,i)=>v.style.setProperty('--part',Math.min(1,Math.max(0,(elapsed-i*sceneMs)/(i===lines.length-1?sceneMs+WELCOME_LAST_SCENE_EXTRA_MS:sceneMs)))));
  frame=requestAnimationFrame(tick);
 }
 function startFilm(){
@@ -3191,11 +3193,11 @@ function welcomeTitleSong(){
 
 // An in-memory PCM track also works offline and needs no external requests.
 function welcomeSong(){
- return welcomeAudio(WELCOME_SCENES.length*WELCOME_BEATS,welcomeBeat,WELCOME_SCENE_MS/1000/WELCOME_BEATS);
+ return welcomeAudio(WELCOME_SCENES.length*WELCOME_BEATS,welcomeBeat,WELCOME_SCENE_MS/1000/WELCOME_BEATS,WELCOME_LAST_SCENE_EXTRA_MS/1000);
 }
-function welcomeAudio(beats,score,step){
+function welcomeAudio(beats,score,step,tailSeconds=0){
  const rate=24000;
- const samples=new Float32Array(rate*beats*step);
+ const samples=new Float32Array(Math.round(rate*(beats*step+tailSeconds)));
  for(let k=0;k<beats;k++){
    score(k,(note,length,volume,kind='sine',slide=0,delay=0)=>{
      const start=Math.round((k*step+delay)*rate);
@@ -3246,7 +3248,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.10.7';
+const APP_BUILD='1.10.8';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){

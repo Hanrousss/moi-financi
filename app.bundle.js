@@ -2432,7 +2432,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 </g>
 <g class="dh-reply"><g class="dh-float">
 <path d="M223 18H324Q367 18 367 58Q367 100 324 100H302L281 123L280 100H223Q180 100 180 58Q180 18 223 18Z" fill="#fffbed"/>
-<text x="274" y="64" text-anchor="middle" fill="#29152e" stroke="none" style="font:800 19px/1 system-ui,sans-serif">Суши остались?</text>
+<text x="274" y="46" text-anchor="middle" fill="#29152e" stroke="none" style="font:800 17px/1 system-ui,sans-serif">А что у вас<tspan x="274" dy="20">в залог?</tspan><tspan x="274" dy="20">Суши остались?</tspan></text>
 </g></g>
 </g>
 </svg></div>
@@ -2656,6 +2656,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-fields .dh-payday{flex:none;width:46%;font-size:16px}
 #deli-hello .dh-cost{display:grid;grid-template-columns:29px 1fr 32%;align-items:center;gap:8px;font-size:15px;font-weight:680;min-width:0;line-height:1.14}
 #deli-hello .dh-cost input[data-money]{text-align:right;padding:8px;font-size:16px}
+@media(max-width:640px){#deli-hello .dh-fields input[data-money]:not(.dh-big){font-size:17px}}
 #deli-hello .dh-cost svg{width:28px;height:28px}
 #deli-hello .dh-cost .dh-extra{padding-left:0;background:transparent;border-radius:0;border-width:0 0 1px}
 #deli-hello .dh-fields .dh-cost button{min-width:30px}
@@ -3328,7 +3329,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.10.11';
+const APP_BUILD='1.10.12';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;

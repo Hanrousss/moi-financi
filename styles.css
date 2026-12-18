@@ -960,3 +960,9 @@ body.garden-interface .app-shell{width:min(100%,520px);margin:0 auto;border:0;bo
 .garden-root[data-room] .fg-room > :not(.fg-pig-position):not(.fg-pig-status){visibility:hidden}
 .garden-root[data-room] .fg-pig-position{bottom:26px}
 .garden-root[data-room] .fg-pig-motion{filter:drop-shadow(0 6px 4px #47322e45)}
+
+/* Keep the input readable before focus, without limiting pinch zoom. */
+@media(max-width:640px){
+ :is(#app,#categoryLayer,#modalBackdrop) input[data-money]{font-size:max(16px,1em)}
+ #home .receipt-row .receipt-number input[data-money]{font-size:16px}
+}

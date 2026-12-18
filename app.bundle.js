@@ -2075,9 +2075,19 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-captioning{padding:5px 17px 12px;text-align:center;min-height:42cqw;display:flex;flex-direction:column;justify-content:center}
 #deli-hello .dh-captioning h2{color:#28162f;font:950 10.1cqw/.98 ui-rounded,system-ui,sans-serif;letter-spacing:-.05em;text-wrap:balance;margin:0}
 #deli-hello .dh-captioning p{font-size:clamp(15px,4.6cqw,18px);color:#39213d;font-weight:600;line-height:1.26;margin:11px 1px 0;text-wrap:balance}
-#deli-hello .dh-film .dh-transport{display:flex;align-items:center;gap:12px;padding:8px 20px 0}
-#deli-hello .dh-film .dh-play{min-height:55px;flex:1;font-size:17px;font-weight:780;background:#27162e;color:#fff9ed;border-radius:33px;padding:0 13px}
-#deli-hello .dh-film .dh-audio{width:54px;height:54px;background:#fff9eb96;border-radius:50%}
+#deli-hello .dh-film .dh-transport{display:flex;align-items:center;justify-content:space-between;flex-direction:row-reverse;padding:8px 26px 6px 21px}
+#deli-hello .dh-film .dh-play{position:relative;width:72px;height:72px;border:3px solid var(--ink);border-radius:50%;background:#ff84bb;color:var(--ink);box-shadow:0 5px 0 var(--ink);isolation:isolate}
+#deli-hello .dh-play[aria-pressed=false]{animation:dh-pulse 1.65s ease-in-out infinite}
+#deli-hello .dh-play[aria-pressed=false]::before{content:'';position:absolute;inset:-3px;border-radius:inherit;border:3px solid #ca336e;pointer-events:none;animation:dh-ripple 1.65s ease-out infinite}
+#deli-hello .dh-play[aria-pressed=false] svg{animation:dh-nudge 1.65s ease-in-out infinite}
+#deli-hello .dh-film .dh-play:active{animation:none;transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}
+#deli-hello .dh-film .dh-play[aria-pressed=true]{background:var(--ink);color:#fff7e4;box-shadow:none}
+#deli-hello .dh-film .dh-audio{width:50px;height:50px;background:#fff9eb96;border-radius:50%}
+@keyframes dh-pulse{0%,55%,100%{transform:scale(1)}22%{transform:scale(1.09)}}
+@keyframes dh-nudge{0%,52%,100%{transform:translateX(-1px)}24%{transform:translateX(4px)}}
+@keyframes dh-ripple{0%{opacity:0;transform:scale(1)}15%{opacity:.6}65%,100%{opacity:0;transform:scale(1.44)}}
+@media(prefers-reduced-motion:reduce){#deli-hello .dh-play[aria-pressed=false]::before{display:none}}
+@media(max-height:740px){#deli-hello .dh-film svg.dh-film-art{max-height:46svh}#deli-hello .dh-captioning{min-height:32cqw}}
 #deli-hello .dh-film .dh-skipfilm{font-size:14px;font-weight:680}
 #deli-hello .dh-film .dh-top .dh-logo{font-size:24px}
 #deli-hello .dh-film .dh-stripe{margin:0 20px 5px;display:flex;gap:5px}
@@ -2094,7 +2104,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-replay{width:44px;margin-right:1px}
 #deli-hello .dh-film[data-scene="2"] h2,#deli-hello .dh-film[data-scene="3"] h2{font-size:8.7cqw}
 @keyframes dhfly{0%,100%{transform:translate(4px,1px) rotate(5deg)}40%{transform:translate(22px,-21px) rotate(22deg)}75%{transform:translate(8px,-29px) rotate(-17deg)}}
-#deli-hello .dh-film.dh-paused *{animation-play-state:paused!important}
+#deli-hello .dh-film.dh-paused .dh-cut *{animation-play-state:paused!important}
 @keyframes dhfilm-in{from{transform:translateY(45px) scale(.8) rotate(-5deg)}to{transform:none}}
 @keyframes dhclaw{0%,100%{transform:none}45%{transform:rotate(-25deg)}}
 @keyframes flapnotes{0%,50%,100%{transform:rotate(0)}20%,62%{transform:rotate(-10deg)}36%,76%{transform:rotate(6deg)}}
@@ -2558,6 +2568,10 @@ async function exit(plan){
 function dispose(){
  events.abort();
  cancelAnimationFrame(frame);
+ quiet();
+ track.removeAttribute('src');
+ track.load();
+ URL.revokeObjectURL(soundtrack);
  ac?.close().catch(()=>{});
  app.inert=false;
  host.remove();
@@ -2850,8 +2864,8 @@ root.addEventListener('click',ev=>{
  switch(b.dataset.go){
  case 'sound':sound=!sound;chirp('pay');b.setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');break;
  case 'replay':
- story.hidden=true;film.hidden=false;elapsed=0;beat=-1;music=sound;drawFilm(0);
- bars.forEach(v=>v.style.setProperty('--part',0));play.click();break;
+ story.hidden=true;film.hidden=false;elapsed=0;drawFilm(0);
+ bars.forEach(v=>v.style.setProperty('--part',0));startFilm();break;
  case 'explain':explain(b);break;
  case 'dismiss':dismiss();break;
  case 'accept':break;
@@ -2886,29 +2900,108 @@ const lines=[
  ['«Кис, одолжишь до пятницы?»','К вечеру зарплаты уже нет. А трон есть.'],
  ['Делишки спешат на помощь!','Чтобы и коту на трон, и тебе на ужин.']
 ];
-let scene=-1,elapsed=0,playing=false,mark=0,frame=0,beat=-1,music=true,bus;
+let scene=-1,elapsed=0,playing=false,mark=0,frame=0,music=true;
 function drawFilm(ix){
  if(scene===ix)return;scene=ix;film.dataset.scene=ix;
  const box=q('.dh-captioning');box.classList.remove('dh-read');void box.offsetWidth;box.classList.add('dh-read');
  box.querySelector('h2').textContent=lines[ix][0];box.querySelector('p').textContent=lines[ix][1];
 }
-function audioSetup(){
- if(!music)return;
- try{
- ac=ac||new(window.AudioContext||window.webkitAudioContext)();
- if(ac.state==='suspended')ac.resume().catch(()=>{});
- if(!bus){bus=ac.createGain();bus.gain.value=.62;bus.connect(ac.destination)}
- }catch{music=false}
+// The media element starts synchronously in the gesture, including on replay.
+// The music preference is independent of the questionnaire's sound effects.
+const track=new Audio();
+track.preload='auto';
+const soundtrack=URL.createObjectURL(new Blob([welcomeSong()],{type:'audio/wav'}));
+track.src=soundtrack;
+let playRequest=0;
+function quiet(){
+ playRequest++;
+ track.pause();
 }
-function quiet(){if(bus){bus.disconnect();bus=null}}
-function tone(note,len,vol,kind='sine',slide=0,delay=0){
- if(!music||!ac||!bus)return;
- const t=ac.currentTime+delay,f=440*2**((note-69)/12),o=ac.createOscillator(),g=ac.createGain();
- o.type=kind;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(f*2**(slide/12),t+len*.85);
- g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.009);g.gain.exponentialRampToValueAtTime(.0001,t+len);
- o.connect(g);g.connect(bus);o.start(t);o.stop(t+len+.02)
+function startMusic(){
+ if(!music||!playing)return;
+ const request=++playRequest;
+ if(track.currentTime||elapsed)track.currentTime=elapsed/1000;
+ track.play().then(()=>{
+   // Allow for the audio device's startup latency on the first frame.
+   if(request===playRequest&&playing)mark=performance.now()-track.currentTime*1000;
+ }).catch(()=>{
+   if(request!==playRequest||!playing)return;
+   music=false;
+   filmUI();
+ });
 }
-function score(k){
+function filmUI(){
+ film.classList.toggle('dh-paused',!playing&&elapsed>0);
+ play.setAttribute('aria-label',playing?'Пауза':elapsed?'Продолжить мультик':'Дальше · мультик, 12 секунд');
+ play.setAttribute('aria-pressed',String(playing));
+ play.innerHTML=playing?'<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="3" width="5" height="18" rx="2"/><rect x="14" y="3" width="5" height="18" rx="2"/></svg>':'<svg aria-hidden="true" width="42" height="42" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20h27m-12-12 12 12-12 12"/></svg>';
+ q('.dh-audio').setAttribute('aria-pressed',String(music));
+ notes.setAttribute('d',music?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');
+}
+function pauseFilm(){playing=false;cancelAnimationFrame(frame);quiet();filmUI()}
+function stopFilm(){
+ pauseFilm();film.hidden=true;go(0);
+ q('.dh-sound').setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');
+}
+const bars=all('.dh-stripe i');
+function tick(t){
+ if(!playing)return;
+ elapsed=Math.max(0,t-mark);
+ if(elapsed>=12000){stopFilm();return}
+ drawFilm(Math.floor(elapsed/3000));
+ bars.forEach((v,i)=>v.style.setProperty('--part',Math.min(1,Math.max(0,elapsed/3000-i))));
+ frame=requestAnimationFrame(tick);
+}
+function startFilm(){
+ playing=true;
+ mark=performance.now()-elapsed;
+ startMusic();
+ filmUI();
+ tick(mark);
+}
+film.addEventListener('click',e=>{
+ const action=e.target.closest('button')?.dataset.go;if(!action)return;e.stopPropagation();
+ if(action==='skipfilm'){stopFilm();return}
+ if(action==='music'){music=!music;sound=music;if(!music)quiet();else startMusic();filmUI();return}
+ if(playing){pauseFilm();return}
+ sound=music;startFilm();
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)pauseFilm()},{signal:events.signal});
+document.body.append(host);
+app.inert=true;
+story.hidden=true;drawFilm(0);filmUI();
+}
+
+// Render the original 64-beat melody once, independently of screen refresh.
+// An in-memory PCM track also works offline and needs no external requests.
+function welcomeSong(){
+ const rate=24000;
+ const samples=new Float32Array(rate*12);
+ for(let k=0;k<64;k++){
+   welcomeBeat(k,(note,length,volume,kind='sine',slide=0,delay=0)=>{
+     const start=Math.round((k*.1875+delay)*rate);
+     const hz=440*2**((note-69)/12);
+     let phase=0;
+     for(let i=0;i<length*rate&&start+i<samples.length;i++){
+       const t=i/rate;
+       phase+=hz/rate*(slide?2**(slide*Math.min(1,t/(.85*length))/12):1);
+       const wave=kind==='triangle'?1-4*Math.abs(phase-Math.floor(phase+.5)):Math.sin(2*Math.PI*phase);
+       const envelope=Math.min(1,t/.009)*(1-t/length)**2;
+       samples[start+i]+=wave*volume*envelope;
+     }
+   });
+ }
+ const data=new ArrayBuffer(44+samples.length*2),view=new DataView(data);
+ function tag(offset,text){for(let i=0;i<text.length;i++)view.setUint8(offset+i,text.charCodeAt(i))}
+ tag(0,'RIFF');view.setUint32(4,data.byteLength-8,true);tag(8,'WAVEfmt ');
+ view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
+ view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);
+ view.setUint16(32,2,true);view.setUint16(34,16,true);
+ tag(36,'data');view.setUint32(40,samples.length*2,true);
+ for(let i=0;i<samples.length;i++)view.setInt16(44+2*i,Math.round(27500*Math.tanh(4*samples[i])),true);
+ return data;
+}
+function welcomeBeat(k,tone){
  const part=Math.floor(k/16),j=k%16;
  const song=[
  [76,0,79,81,0,79,76,0,72,76,0,79,83,0,84,0],
@@ -2926,46 +3019,13 @@ function score(k){
  if(k===48)tone(63,.31,.08,'sine',17);
  if(k===62){tone(76,.36,.08);tone(72,.36,.08)}
 }
-function filmUI(){
- film.classList.toggle('dh-paused',!playing&&elapsed>0);
- play.innerHTML=playing?'<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="3" y="1" width="4" height="14" rx="1"/><rect x="10" y="1" width="4" height="14" rx="1"/></svg> Пауза':'<svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2Q3 0 5 1L15 7Q16 8 15 9L5 15Q3 16 3 14Z"/></svg> '+(elapsed?'Продолжить':'Смотреть · 12 сек');
- q('.dh-audio').setAttribute('aria-pressed',String(music));
- notes.setAttribute('d',music?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');
-}
-function pauseFilm(){playing=false;cancelAnimationFrame(frame);quiet();filmUI()}
-function stopFilm(){
- pauseFilm();film.hidden=true;go(0);
- q('.dh-sound').setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');
-}
-const bars=all('.dh-stripe i');
-function tick(t){
- if(!playing)return;
- elapsed=Math.max(0,t-mark);
- if(elapsed>=12000){stopFilm();return}
- drawFilm(Math.floor(elapsed/3000));const k=Math.floor(elapsed/187.5);
- if(k!==beat){score(k);beat=k}
- bars.forEach((v,i)=>v.style.setProperty('--part',Math.min(1,Math.max(0,elapsed/3000-i))));
- frame=requestAnimationFrame(tick);
-}
-film.addEventListener('click',e=>{
- const action=e.target.closest('button')?.dataset.go;if(!action)return;e.stopPropagation();
- if(action==='skipfilm'){stopFilm();return}
- if(action==='music'){music=!music;sound=music;if(!music)quiet();else{audioSetup();tone(79,.18,.08)}filmUI();return}
- if(playing){pauseFilm();return}
- sound=music;audioSetup();playing=true;mark=performance.now()-elapsed;filmUI();tick(performance.now());
-});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)pauseFilm()},{signal:events.signal});
-document.body.append(host);
-app.inert=true;
-story.hidden=true;drawFilm(0);filmUI();
-}
 
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.10.0';
+const APP_BUILD='1.10.1';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -3548,8 +3608,8 @@ function applyAppearance(){
   Object.entries(tokens).forEach(([key,value])=>root.style.setProperty(`--${key}`,value));
   root.dataset.theme='receipt';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#19131f');
-  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.10.0');
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.10.0');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.10.1');
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.10.1');
 }
 function navItemIconHtml(item,size=21){
   const custom=navIconSettings()[item.id]||{};
@@ -4817,7 +4877,7 @@ function renderPayments(){
 
 function renderSettings(){
   $('#editAppearanceBtn').hidden=true;
-  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.10.0')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
+  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.10.1')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
   $('#editProfileAvatarBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(profileAvatarSource())}" alt=""><span><b>Моя аватарка</b><small>Выбрать фото и настроить кадр</small></span></span>${icon('chevronRight',18)}`;
   $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryDay} числа</small></span>${icon('chevronRight',18)}`;
   $('#editAppearanceBtn').innerHTML=`<span><span class="theme-preview-dot" aria-hidden="true"></span><span><b>Цветовая тема</b><small>${esc(selectedTheme().label)} · ${Object.keys(THEME_PRESETS).length} готовых палитр</small></span></span>${icon('chevronRight',18)}`;
@@ -5330,7 +5390,7 @@ function profileAvatarModal(){
 function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(31,Math.max(1,Math.trunc(num(v.salaryDay))||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
 function appIconModal(){
   const a=appearanceSettings();
-  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.10.0',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
+  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.10.1',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
     if(v.appIcon)a.appIcon=await imageToDataUrl(v.appIcon,512,cropOptions(v,'appIcon'));
     await commit();closeModal();
   },{extraAction:a.appIcon?{label:'Вернуть свинку',handler:async()=>{delete a.appIcon;await commit();closeModal();}}:null});

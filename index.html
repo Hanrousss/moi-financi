@@ -2,7 +2,24 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <style>
+    @media (pointer: coarse) {
+      html, body { touch-action: pan-x pan-y; }
+    }
+  </style>
+  <script>
+    // Mobile Safari may ignore viewport scale limits. Cancel only zoom gestures.
+    if (matchMedia('(pointer: coarse)').matches) {
+      const cancelZoom = event => { if (event.cancelable) event.preventDefault(); };
+      const cancelPinch = event => { if (event.touches.length > 1) cancelZoom(event); };
+      const activeCapture = { capture: true, passive: false };
+      document.addEventListener('touchstart', cancelPinch, activeCapture);
+      document.addEventListener('touchmove', cancelPinch, activeCapture);
+      document.addEventListener('gesturestart', cancelZoom, activeCapture);
+      document.addEventListener('gesturechange', cancelZoom, activeCapture);
+    }
+  </script>
   <meta name="theme-color" content="#19131f">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -12,10 +29,10 @@
   <link rel="manifest" href="./manifest-kopilochka.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/lifie-pig-180.png">
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/lifie-pig-32.png">
-  <link rel="stylesheet" href="./styles.css?v=1.10.12">
-  <link rel="stylesheet" href="./diary.css?v=1.10.12">
-  <link rel="stylesheet" href="./months.css?v=1.10.12">
-  <link rel="stylesheet" href="./board.css?v=1.10.12">
+  <link rel="stylesheet" href="./styles.css?v=1.10.13">
+  <link rel="stylesheet" href="./diary.css?v=1.10.13">
+  <link rel="stylesheet" href="./months.css?v=1.10.13">
+  <link rel="stylesheet" href="./board.css?v=1.10.13">
   <title>Делишки</title>
 </head>
 <body>
@@ -140,6 +157,6 @@
       setTimeout(()=>unavailable('Приложение загружается дольше обычного. Можно попробовать открыть снова, не удаляя данные.'),12000);
     })();
   </script>
-  <script id="finansiBundle" src="./app.bundle.js?v=1.10.12"></script>
+  <script id="finansiBundle" src="./app.bundle.js?v=1.10.13"></script>
 </body>
 </html>

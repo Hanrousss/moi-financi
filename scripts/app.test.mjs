@@ -1967,3 +1967,18 @@ test('the offline intro melody is a complete audible PCM track for all four scen
    assert.ok(peak<1&&Math.sqrt(power/(rate*3))>0.02);
  }
 });
+
+test('opening loop is softer than the movie, with a silent seam and the same audio format',()=>{
+ const a=app();
+ const title=Buffer.from(a.run('welcomeTitleSong()')),movie=Buffer.from(a.run('welcomeSong()'));
+ const rms=bytes=>{
+   let sum=0;
+   for(let i=44;i<bytes.length;i+=2)sum+=(bytes.readInt16LE(i)/32768)**2;
+   return Math.sqrt(sum/((bytes.length-44)/2));
+ };
+ assert.equal(title.length,44+10*24000*2);
+ assert.deepEqual(title.subarray(8,40),movie.subarray(8,40));
+ assert.equal(title.readInt16LE(44),0);
+ assert.equal(title.readInt16LE(title.length-2),0);
+ assert.ok(rms(title)>0.02&&rms(title)<rms(movie));
+});

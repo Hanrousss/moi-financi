@@ -28,7 +28,7 @@ const WELCOME_LAST_SCENE_EXTRA_MS=1000;
 const WELCOME_BEATS=16;
 
 // Keep the film, its artwork and the temporary form isolated from the app's input handlers.
-export function mountWelcome({finish,readOnly=false,onTour}){
+export function mountWelcome({finish,readOnly=false,onTour,demoStep=null,demoSample=false}){
 const host=document.createElement('div'),app=document.getElementById('app');
 host.id='welcome';
 host.style.cssText='position:fixed;inset:0;z-index:99999;overflow:auto;overscroll-behavior:contain;background:#19131f;color-scheme:light';
@@ -137,6 +137,10 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 @media(prefers-reduced-motion:reduce){#deli-hello .dh-play[aria-pressed=false]::before{display:none}}
 @media(max-height:740px){#deli-hello .dh-film svg.dh-film-art{max-height:46svh}#deli-hello .dh-captioning{min-height:32cqw}}
 #deli-hello .dh-film .dh-skipfilm{font-size:14px;font-weight:680}
+#deli-hello .dh-film[data-intro] [data-take="0"],#deli-hello .dh-film[data-intro] [data-take="0"] *{animation:none}
+#deli-hello .dh-film[data-intro] [data-take="0"] :is(.dh-toss,.dh-fall,.dh-payday-alert){visibility:hidden}
+#deli-hello .dh-payday-alert{transform-origin:98px 40px;animation:dh-payday-arrives .38s cubic-bezier(.15,.83,.3,1.25) both}
+@keyframes dh-payday-arrives{from{transform:translateY(-13px) scale(.93)}to{transform:none}}
 #deli-hello .dh-film .dh-top .dh-logo{font-size:24px}
 #deli-hello .dh-film .dh-stripe{margin:0 20px 5px;display:flex;gap:5px}
 #deli-hello .dh-stripe i{flex:1;border-radius:8px;height:4px;background:#2c133226;overflow:hidden}
@@ -172,7 +176,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 @keyframes dhfall{0%{transform:translateY(-65px);opacity:0}14%,70%{opacity:1}92%,100%{transform:translateY(255px);opacity:0}}
 @keyframes dhpoker{0%,100%{transform:none}54%{transform:translateY(6px) rotate(-5deg)}}
 </style>
-<section class="dh-film" data-scene="0" aria-label="Мультик о зарплате">
+<section class="dh-film" data-scene="0" data-intro aria-label="Мультик о зарплате">
 <div class="dh-stripe" aria-hidden="true"></div>
 <div class="dh-top"><span class="dh-logo">делишки</span><button class="dh-skipfilm" data-go="skipfilm">Сразу к вопросам ›</button></div>
 <div class="dh-cut">
@@ -368,7 +372,14 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <path d="M250 282Q256 288 264 289" stroke="#db734b" stroke-width="2.8"/>
 <path d="M277 320Q298 328 310 304Q304 331 282 323Z" fill="#ea885e" stroke="none"/>
 <path d="M278 129l10-17m1 27 19-9" stroke-width="5"/>
-</g></g>
+</g>
+<g class="dh-payday-alert">
+ <rect x="16" y="12" width="172" height="48" rx="14" fill="#fffbed" stroke-width="3"/>
+ <circle cx="41" cy="36" r="13" fill="#ffcf48" stroke-width="2.5"/>
+ <path d="M35 36l4 4 7-8" stroke-width="2.7"/>
+ <text x="60" y="41" fill="#29152e" stroke="none" style="font:800 13px/1 system-ui,sans-serif">Зарплата пришла!</text>
+</g>
+</g>
 <g data-take="1">
 <g transform="translate(63 159) rotate(-17) scale(.73)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
 <use href="#dh-platter" transform="translate(190 245)"/>
@@ -431,7 +442,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 </g>
 <g class="dh-reply"><g class="dh-float">
 <path d="M223 18H324Q367 18 367 58Q367 100 324 100H302L281 123L280 100H223Q180 100 180 58Q180 18 223 18Z" fill="#fffbed"/>
-<text x="274" y="46" text-anchor="middle" fill="#29152e" stroke="none" style="font:800 17px/1 system-ui,sans-serif">А что у вас<tspan x="274" dy="20">в залог?</tspan><tspan x="274" dy="20">Рыба есть?</tspan></text>
+<text x="274" y="64" text-anchor="middle" fill="#29152e" stroke="none" style="font:800 19px/1 system-ui,sans-serif">Суши остались?</text>
 </g></g>
 </g>
 </svg></div>
@@ -824,6 +835,10 @@ let start,year;
 const cap=s=>s[0].toUpperCase()+s.slice(1);
 const blank=()=>({name:'',salary:'',foreign:'',currency:'BYN',unit:'BYN',day:'',items:fixed.map(label=>({label,v:''})),birth:[],self:'',oops:'',debtKind:'',debtTotal:'',instalment:''});
 let d=blank(),page=0,draft=null,editing=-1,expanded=false;
+if(demoSample){
+ Object.assign(d,{name:'Тестовый профиль',salary:'3800',day:'5',self:'220',oops:'150',debtKind:'Рассрочка',debtTotal:'840',instalment:'140'});
+ const costs=['1100','750','90','30','35','50'];d.items.forEach((it,i)=>it.v=costs[i]);
+}
 const num=v=>Number(v)||0,fmt=v=>String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g,' '),cash=v=>(v<0?'−':'')+fmt(v)+' '+d.unit;
 const clean=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 function calc(){
@@ -1088,7 +1103,8 @@ function drawFilm(ix){
  if(scene===ix)return;scene=ix;film.dataset.scene=ix;
  takes.forEach(take=>take.classList.toggle('dh-current',Number(take.dataset.take)===ix));
  const box=q('.dh-captioning');box.classList.remove('dh-read');void box.offsetWidth;box.classList.add('dh-read');
- box.querySelector('h2').textContent=lines[ix][0];box.querySelector('p').textContent=lines[ix][1];
+ const intro=film.hasAttribute('data-intro');
+ box.querySelector('h2').textContent=intro?'День зарплаты':lines[ix][0];box.querySelector('p').textContent=intro?'Один месяц в «Делишках»':lines[ix][1];
  const reply=q('.dh-current .dh-reply text');
  box.querySelector('span').textContent=reply?'Барон отвечает. '+Array.from(reply.childNodes,n=>n.textContent).join(' '):'';
 }
@@ -1182,6 +1198,7 @@ function tick(t){
  frame=requestAnimationFrame(tick);
 }
 function startFilm(){
+ if(film.hasAttribute('data-intro')){film.removeAttribute('data-intro');scene=-1;drawFilm(0);}
  onTitle=false;playing=true;
  mark=performance.now()-elapsed;
  startMusic();
@@ -1218,7 +1235,10 @@ document.addEventListener('visibilitychange',()=>{
 },{signal:events.signal});
 document.body.append(host);
 app.inert=true;
-story.hidden=true;drawFilm(0);filmUI();startMusic();
+story.hidden=true;drawFilm(0);filmUI();
+if(Number.isInteger(demoStep)&&demoStep>=0&&demoStep<=6){
+ onTitle=false;film.hidden=true;go(demoStep);
+}else startMusic();
 }
 
 // Soft music-box loop for the opening screen. Mix at a lower

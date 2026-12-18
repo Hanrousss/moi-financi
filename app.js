@@ -11,7 +11,7 @@ import {
   periodSavingsDepositedByn, periodSpentTotal, purchaseAvailable, monthlySavingsRows, validateState, toISODate
 } from './model.js';
 import { validateNutrition } from './nutrition.js';
-import { loadState, saveState, clearState } from './storage.js';
+import { loadState as loadPersistentState, saveState as savePersistentState, clearState as clearPersistentState } from './storage.js';
 import { validPersonal, createPersonalController } from './personal.js';
 import { mascotSavedReaction, mascotDayScene, mascotRoomForDay } from './mascot.js';
 
@@ -19,7 +19,13 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.10.9';
+const APP_BUILD='1.10.10';
+const DEMO_QUERY=new URLSearchParams(location.search);
+const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
+const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
+const loadState=()=>DEMO_STAGE===null?loadPersistentState():Promise.resolve(null);
+const saveState=value=>DEMO_STAGE===null?savePersistentState(value):Promise.resolve();
+const clearState=()=>DEMO_STAGE===null?clearPersistentState():Promise.resolve();
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -2495,6 +2501,7 @@ async function exportBackup(){
   toast('Полная резервная копия сохранена');
 }
 async function importBackup(file){
+  if(DEMO_STAGE!==null){toast('Импорт отключён в тестовом режиме.');return;}
   try{
     const text=await file.text(), parsed=JSON.parse(text);
     const isFullBackup=parsed?.kind===BACKUP_KIND;
@@ -3516,9 +3523,9 @@ function applyWelcomePlan(d){
   }
   selectedPeriodKey=foodPeriodKey=observedCurrentPeriodKey=first;
 }
-function startWelcome(fresh=state.settings.welcomeDeferred===true){
+function startWelcome(fresh=state.settings.welcomeDeferred===true,demoStep=null){
   if($('#welcome'))return;
-  mountWelcome({readOnly:!fresh,onTour:()=>{
+  mountWelcome({readOnly:!fresh,demoStep,demoSample:DEMO_STAGE!==null&&DEMO_QUERY.get('sample')==='1',onTour:()=>{
     setScreen('dashboard');
     return [mandatoryLabel('housing'),...state.categories.map(categoryCaption),sectionLabel('payments')];
   },finish:async plan=>{
@@ -3536,7 +3543,7 @@ function startWelcome(fresh=state.settings.welcomeDeferred===true){
   }});
 }
 async function init(){
-  clearRetiredCloudSession();
+  if(DEMO_STAGE===null)clearRetiredCloudSession();
   const saved=await loadState();
   const migrated=!!saved&&Number(saved.version)!==VERSION;
   state=saved?migrateBackupState(saved):seedState(new Date());
@@ -3546,11 +3553,17 @@ async function init(){
   selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;observedCurrentPeriodKey=selectedPeriodKey;ensurePeriod(state,selectedPeriodKey);
   committedState=cloneState(state);
   bindStaticEvents();bindDelegatedEvents();bindOrderEditing();bindCategoryDragging();bindLife();bindMonthPlanner();personalUI().bind();bindDiary();bindSectionManager();renderAll();$('#loading').hidden=true;$('#app').hidden=false;setScreen('dashboard');
-  registerServiceWorker();
+  if(DEMO_STAGE===null)registerServiceWorker();
   const route=new URLSearchParams(location.search).get('section');
   if(['activity','finance','monthPlanner','personal'].includes(route))openGardenSection(route);
   bindPhonePetPreview();
-  if(!saved)startWelcome(true);
+  if(DEMO_STAGE!==null){
+    const link=document.createElement('a');link.href='./test.html';link.textContent='Тест · к выбору шага';
+    link.setAttribute('aria-label','Тестовый режим: вернуться к выбору шага');
+    link.style.cssText='position:fixed;z-index:100001;right:10px;bottom:max(7px,env(safe-area-inset-bottom));padding:5px 9px;border-radius:20px;background:#fff2fb;color:#562442;font:600 11px system-ui;box-shadow:0 1px 5px #27162f38';
+    document.body.append(link);
+    if(DEMO_STAGE!=='home')startWelcome(true,DEMO_STAGE==='intro'?null:Number(DEMO_STAGE));
+  }else if(!saved)startWelcome(true);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
   window.addEventListener('focus',()=>refreshCurrentPeriod());
   setInterval(()=>{if(!document.hidden&&(periodKeyForDate(new Date(),state.settings.salaryDay)!==observedCurrentPeriodKey||gardenPetLastDay!==todayISO()))refreshCurrentPeriod();},60000);

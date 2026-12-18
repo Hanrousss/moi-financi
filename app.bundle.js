@@ -2004,6 +2004,25 @@ const host=document.createElement('div'),app=document.getElementById('app');
 host.id='welcome';
 host.style.cssText='position:fixed;inset:0;z-index:99999;overflow:auto;overscroll-behavior:contain;background:#19131f;color-scheme:light';
 const shadow=host.attachShadow({mode:'open'});
+const browserTheme=document.querySelector('meta[name="theme-color"]');
+const originalTheme=browserTheme?.getAttribute('content');
+const fullBleed=matchMedia('(max-width:640px)');
+let currentPalette=null;
+function refreshBackdrop(){
+ if(!currentPalette||!fullBleed.matches){
+   host.removeAttribute('data-welcome-backdrop');
+   if(browserTheme&&originalTheme!=null)browserTheme.setAttribute('content',originalTheme);
+   return;
+ }
+ const [view,stop,endVar]=currentPalette, colors=getComputedStyle(view);
+ const top=colors.getPropertyValue('--paper').trim(),bottom=colors.getPropertyValue(endVar).trim();
+ if(!top||!bottom)return;
+ host.style.setProperty('--welcome-bg','linear-gradient(180deg,'+top+','+bottom+' '+stop+'%)');
+ host.setAttribute('data-welcome-backdrop','');
+ browserTheme?.setAttribute('content',top);
+}
+function showBackdrop(view,stop,endVar){currentPalette=[view,stop,endVar];refreshBackdrop();}
+function clearBackdrop(){currentPalette=null;refreshBackdrop();}
 shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <style>
 #deli-hello{padding:10px 0;--ink:#27162e;--cream:#fffbee}
@@ -2013,7 +2032,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello button{appearance:none;display:flex;align-items:center;justify-content:center;gap:7px;letter-spacing:inherit;font:inherit;color:inherit;border:0;background:none;padding:0;min-height:44px;touch-action:manipulation;transition:transform .18s,background .25s}
 #deli-hello button:active{transform:scale(.965)}
 #deli-hello svg{display:block;flex:none}
-#deli-hello .dh-story{--paper:light-dark(#ffb8d5,#ffb1d2);--base:light-dark(#ffdfec,#ffd7e8);position:relative;display:flex;flex-direction:column;min-height:182cqw;background:linear-gradient(180deg,var(--paper),var(--base) 64%);padding:19px 0 23px}
+#deli-hello .dh-story{--paper:#ffb8d5;--base:#ffdfec;position:relative;display:flex;flex-direction:column;min-height:182cqw;background:linear-gradient(180deg,var(--paper),var(--base) 64%);padding:19px 0 23px}
 #deli-hello .dh-story[data-part="1"]{--paper:#a2e3cd;--base:#d5f8e6}
 #deli-hello .dh-story[data-part="2"]{--paper:#ffbd8f;--base:#ffe5c1}
 #deli-hello .dh-story[data-part="3"]{--paper:#bdabff;--base:#e6deff}
@@ -2690,6 +2709,11 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 </div></div>
 <style>
 #deli-hello{padding:0}
+@media(max-width:640px){
+ :host([data-welcome-backdrop]){background:var(--welcome-bg)!important}
+ #deli-hello .dh-phone{box-shadow:none}
+ #deli-hello .dh-film,#deli-hello .dh-film:before,#deli-hello .dh-story{background:none}
+}
 #deli-hello .dh-phone{border-radius:0;width:min(100%,430px);container-type:normal;overflow:clip;overflow-wrap:anywhere}
 #deli-hello .dh-story,#deli-hello .dh-film{container-type:inline-size;min-height:100vh;min-height:100dvh;padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 #deli-hello .dh-info-layer{position:fixed;overflow:auto;justify-content:flex-start;padding:24px 12px}
@@ -2711,6 +2735,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 </style>`;
 for(const type of ['click','input','change','keydown'])host.addEventListener(type,e=>e.stopPropagation());
 const events=new AbortController();
+fullBleed.addEventListener('change',refreshBackdrop,{signal:events.signal});
 let saving=false;
 async function exit(plan){
  if(saving)return;
@@ -2730,6 +2755,7 @@ async function exit(plan){
  dispose();
 }
 function dispose(){
+ clearBackdrop();
  events.abort();
  cancelAnimationFrame(frame);
  quiet();
@@ -2750,6 +2776,7 @@ function showTour(categories){
   ['#primaryNav [data-garden-open="finance"]',1,'Что в «Финансах»?','Здесь удобно смотреть расходы и менять план месяца. Через «+» у категорий можно добавить конверты на хобби и спорт.']
  ];
  story.hidden=true;
+ clearBackdrop();
  host.style.background='transparent';
  host.scrollTop=0;
  const spot=document.createElement('div'),card=document.createElement('section');
@@ -2864,7 +2891,7 @@ page=n;expanded=false;msg();story.hidden=false;host.scrollTop=0;syncPlanMusic();
 [year,start]=periodKeyForDate(new Date(),Number(d.day)||5).split('-').map(Number);
 start--;
 const idx=[0,5,1,4,2,5,3][n],size=[78,62,32,draft?37:65,47,39,41][n];
-story.dataset.part=idx;story.dataset.step=n;story.style.setProperty('--art',size+'%');
+story.dataset.part=idx;story.dataset.step=n;story.style.setProperty('--art',size+'%');showBackdrop(story,64,'--base');
 q('.dh-bars').setAttribute('aria-valuenow',n+1);
 all('.dh-bars i').forEach((el,i)=>el.classList.toggle('on',i<=n));
 all('.dh-shot').forEach((el,i)=>el.style.display=i===idx?'':'none');
@@ -3071,7 +3098,7 @@ const sceneMs=WELCOME_SCENE_MS;
 const filmMs=lines.length*sceneMs+WELCOME_LAST_SCENE_EXTRA_MS;
 let scene=-1,elapsed=0,playing=false,mark=0,frame=0;
 function drawFilm(ix){
- if(scene===ix)return;scene=ix;film.dataset.scene=ix;
+ if(scene===ix)return;scene=ix;film.dataset.scene=ix;showBackdrop(film,80,'--film2');
  takes.forEach(take=>take.classList.toggle('dh-current',Number(take.dataset.take)===ix));
  const box=q('.dh-captioning');box.classList.remove('dh-read');void box.offsetWidth;box.classList.add('dh-read');
  const intro=film.hasAttribute('data-intro');
@@ -3301,7 +3328,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.10.10';
+const APP_BUILD='1.10.11';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;

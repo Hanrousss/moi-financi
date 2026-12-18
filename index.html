@@ -10,12 +10,12 @@
   <meta name="format-detection" content="telephone=no">
   <meta name="description" content="Личный трекер: финансы, активность и ежедневник.">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1.10.3">
-  <link rel="icon" type="image/png" href="./icons/favicon.png?v=1.10.3">
-  <link rel="stylesheet" href="./styles.css?v=1.10.3">
-  <link rel="stylesheet" href="./diary.css?v=1.10.3">
-  <link rel="stylesheet" href="./months.css?v=1.10.3">
-  <link rel="stylesheet" href="./board.css?v=1.10.3">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1.10.4">
+  <link rel="icon" type="image/png" href="./icons/favicon.png?v=1.10.4">
+  <link rel="stylesheet" href="./styles.css?v=1.10.4">
+  <link rel="stylesheet" href="./diary.css?v=1.10.4">
+  <link rel="stylesheet" href="./months.css?v=1.10.4">
+  <link rel="stylesheet" href="./board.css?v=1.10.4">
   <title>Делишки</title>
 </head>
 <body>
@@ -105,7 +105,7 @@
       </section>
 
       <section id="settings" class="screen overlay-screen">
-        <div class="db-preferences"><button data-board="layout">Главная и нижнее меню</button><button id="calendarSwitch" type="button" role="switch" aria-checked="false">Календарь активности<span aria-hidden="true"></span></button><button id="calendarSetup" data-board="setup" hidden>Настройки активности</button><button id="openWelcome">Знакомство с Делишками</button><button data-birthdays>Дни рождения</button><button id="settingsDirectory" data-board="sections" hidden>Все разделы</button></div>
+        <div class="db-preferences"><button data-board="layout">Главная и нижнее меню</button><button id="calendarSwitch" type="button" role="switch" aria-checked="false">Календарь активности<span aria-hidden="true"></span></button><button id="calendarSetup" data-board="setup" hidden>Настройки активности</button><button id="petSwitch" type="button" role="switch" aria-checked="false" aria-label="Питомец в нижнем меню">Питомец<span aria-hidden="true"></span></button><button id="personalSwitch" type="button" role="switch" aria-checked="false" aria-label="Моё в нижнем меню">Моё<span aria-hidden="true"></span></button><button id="openWelcome">Знакомство с Делишками</button><button data-birthdays>Дни рождения</button><button id="settingsDirectory" data-board="sections" hidden>Все разделы</button></div>
         <details class="settings-group settings-fold"><summary>Общие</summary><div class="settings-stack"><button id="editGeneralBtn" class="settings-row"></button><button id="editProfileAvatarBtn" class="settings-row"></button></div></details>
         <details class="settings-group settings-fold"><summary>Внешний вид</summary><div class="settings-stack"><button id="editAppearanceBtn" class="settings-row" hidden></button><button id="editAppIconBtn" class="settings-row"></button></div></details>
         <details class="settings-group settings-fold" hidden><summary>Разделы приложения</summary><div id="settingsAppSections" class="settings-stack"></div></details>
@@ -140,6 +140,6 @@
       setTimeout(()=>unavailable('Приложение загружается дольше обычного. Можно попробовать открыть снова, не удаляя данные.'),12000);
     })();
   </script>
-  <script id="finansiBundle" src="./app.bundle.js?v=1.10.3"></script>
+  <script id="finansiBundle" src="./app.bundle.js?v=1.10.4"></script>
 </body>
 </html>

@@ -825,7 +825,7 @@ try{
  gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.044,t+.013);gain.gain.exponentialRampToValueAtTime(.0001,t+.22);
  osc.connect(gain);gain.connect(ac.destination);osc.start(t);osc.stop(t+.23);
  });
-}catch{sound=false}
+}catch{ /* Sound availability does not change the user's preference. */ }
 }
 const btn=(a,t,c='dh-add',attrs='')=>'<button type="button" class="'+c+'" data-go="'+a+'" '+attrs+'>'+t+'</button>';
 const input=(k,v,ph,label,number=true,cl='')=>'<input autocomplete="off" class="'+cl+'" data-key="'+k+'" '+(number?'data-money inputmode="numeric" maxlength="10"':'maxlength="24"')+' value="'+clean(v)+'" placeholder="'+clean(ph)+'" aria-label="'+clean(label)+'">';
@@ -1015,7 +1015,7 @@ root.addEventListener('click',ev=>{
  const b=ev.target.closest('button[data-go]');if(!b)return;
  const i=+b.dataset.index;
  switch(b.dataset.go){
- case 'sound':sound=!sound;music=sound;chirp('pay');b.setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');break;
+ case 'sound':sound=!sound;chirp('pay');b.setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');break;
  case 'replay':
  story.hidden=true;film.hidden=false;elapsed=0;drawFilm(0);
  bars.forEach(v=>v.style.setProperty('--part',0));startFilm();break;
@@ -1050,26 +1050,48 @@ const film=q('.dh-film'),play=q('.dh-play'),notes=q('.dh-notes');
 const lines=WELCOME_SCENES;
 const takes=all('[data-take]');
 const sceneMs=WELCOME_SCENE_MS;
-let scene=-1,elapsed=0,playing=false,mark=0,frame=0,music=sound;
+let scene=-1,elapsed=0,playing=false,mark=0,frame=0;
 function drawFilm(ix){
  if(scene===ix)return;scene=ix;film.dataset.scene=ix;
  takes.forEach(take=>take.classList.toggle('dh-current',Number(take.dataset.take)===ix));
  const box=q('.dh-captioning');box.classList.remove('dh-read');void box.offsetWidth;box.classList.add('dh-read');
  box.querySelector('h2').textContent=lines[ix][0];box.querySelector('p').textContent=lines[ix][1];
 }
-// One player keeps the title loop and the film mutually exclusive. A blocked
-// autoplay attempt must not turn a preference for music into an explicit mute.
+// The button reflects the user's choice. Autoplay may wait for a gesture.
 const track=new Audio();
 track.preload='auto';
 const soundtrack=URL.createObjectURL(new Blob([welcomeSong()],{type:'audio/wav'}));
-const titleTrack=URL.createObjectURL(new Blob([welcomeTitleSong()],{type:'audio/wav'}));
-let playRequest=0,onTitle=true,blocked=false;
+const titleAudio=welcomeTitleSong();
+const titleTrack=URL.createObjectURL(new Blob([titleAudio],{type:'audio/wav'}));
+let playRequest=0,onTitle=true,waitingForGesture=false,titleLoop=null;
+function stopLoop(){
+ if(titleLoop){titleLoop.stop();titleLoop.disconnect();titleLoop=null}
+}
+async function tryTitleLoop(request){
+ // Some hosts allow Web Audio on entry even when media playback is unavailable.
+ try{
+   ac=ac||new(window.AudioContext||window.webkitAudioContext)();
+   if(ac.state!=='running')return;
+   const buffer=await ac.decodeAudioData(titleAudio.slice(0));
+   if(request!==playRequest||ac.state!=='running')return;
+   titleLoop=ac.createBufferSource();
+   titleLoop.buffer=buffer;
+   titleLoop.loop=true;
+   titleLoop.connect(ac.destination);
+   titleLoop.start();
+   waitingForGesture=false;
+ }catch{if(request===playRequest)stopLoop()}
+}
 function quiet(){
  playRequest++;
+ waitingForGesture=false;
+ stopLoop();
  track.pause();
 }
 function startMusic(){
- if(!music||film.hidden||document.hidden||(!onTitle&&!playing))return;
+ if(!sound||film.hidden||document.hidden||(!onTitle&&!playing))return;
+ stopLoop();
+ waitingForGesture=false;
  const request=++playRequest;
  const source=onTitle?titleTrack:soundtrack;
  if(track.src!==source){
@@ -1079,18 +1101,15 @@ function startMusic(){
  }else if(!onTitle&&(track.currentTime||elapsed))track.currentTime=elapsed/1000;
  track.play().then(()=>{
    if(request!==playRequest)return;
-   blocked=false;
-   updateSpeaker();
    if(playing)mark=performance.now()-track.currentTime*1000;
  }).catch(()=>{
    if(request!==playRequest)return;
-   blocked=true;
-   updateSpeaker();
+   waitingForGesture=true;
+   if(onTitle)void tryTitleLoop(request);
  });
 }
 function updateSpeaker(){
- const speaker=q('.dh-audio'),enabled=music&&!blocked;
- speaker.toggleAttribute('data-blocked',blocked);
+ const speaker=q('.dh-audio'),enabled=sound;
  speaker.setAttribute('aria-pressed',String(enabled));
  speaker.setAttribute('aria-label',enabled?'Выключить музыку':'Включить музыку');
  notes.setAttribute('d',enabled?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');
@@ -1104,7 +1123,7 @@ function filmUI(){
 }
 function pauseFilm(){playing=false;cancelAnimationFrame(frame);quiet();filmUI()}
 function stopFilm(){
- onTitle=false;blocked=false;pauseFilm();film.hidden=true;go(0);
+ onTitle=false;pauseFilm();film.hidden=true;go(0);
  q('.dh-sound').setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');
 }
 const bars=lines.map(()=>q('.dh-stripe').appendChild(document.createElement('i')));
@@ -1117,32 +1136,37 @@ function tick(t){
  frame=requestAnimationFrame(tick);
 }
 function startFilm(){
- onTitle=false;blocked=false;playing=true;
+ onTitle=false;playing=true;
  mark=performance.now()-elapsed;
  startMusic();
  filmUI();
  tick(mark);
 }
+function retryAudio(e){
+ if(!waitingForGesture||e.target.closest('button'))return;
+ startMusic();
+}
+for(const event of ['pointerdown','touchend','keydown'])film.addEventListener(event,retryAudio,{passive:true});
 film.addEventListener('click',e=>{
  const action=e.target.closest('button')?.dataset.go;
  if(!action){
-   if(blocked)startMusic();
+   retryAudio(e);
    return;
  }
  e.stopPropagation();
  if(action==='skipfilm'){stopFilm();return}
  if(action==='music'){
-   music=blocked||!music;blocked=false;sound=music;
-   if(music)startMusic();else quiet();
+   sound=!sound;
+   if(sound)startMusic();else quiet();
    updateSpeaker();return;
  }
  if(playing){pauseFilm();return}
- sound=music;startFilm();
+ startFilm();
 });
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){
    if(playing)pauseFilm();else if(onTitle)quiet();
- }else if(onTitle&&!blocked)startMusic();
+ }else if(onTitle)startMusic();
 },{signal:events.signal});
 document.body.append(host);
 app.inert=true;

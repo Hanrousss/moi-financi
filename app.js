@@ -4,7 +4,7 @@ import {
   VERSION, MONTHS_RU, uid, roundMoney, parseMoney, formatByn, formatUsd,
   periodKeyForDate, shiftPeriodKey, periodTitle, formatPeriodRange,
   periodStart, periodEnd, currentWeekIndex, daysToNextSalary,
-  seedState, createPeriod, ensurePeriod, foodBudget, distributeFoodPlan, rebalanceFoodPlan, categoryBudget, periodIncome,
+  seedState, defaultOrganizer, createPeriod, ensurePeriod, foodBudget, distributeFoodPlan, rebalanceFoodPlan, categoryBudget, periodIncome,
   periodPayment, wholePayment, paymentDue, periodPaymentPlan, periodPaymentDue, savingsBalanceUsd, savingsBalanceByn, petBalanceByn, paymentsPaidTotal, periodPaymentsPaid,
   debtRemaining, liveFreeBalance, reconcileFreeBalance, savingsTransactionPeriodKey,
   accountBalanceAfterSpending, accountTransactionPeriodKey, addAccountTransaction, deleteAccountTransaction, migrateLegacyAccount, migrateMonthlyBalances, remainingPlannedOutflows,
@@ -19,7 +19,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.10.3';
+const APP_BUILD='1.10.4';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -602,8 +602,8 @@ function applyAppearance(){
   Object.entries(tokens).forEach(([key,value])=>root.style.setProperty(`--${key}`,value));
   root.dataset.theme='receipt';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#19131f');
-  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.10.3');
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.10.3');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.10.4');
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.10.4');
 }
 function navItemIconHtml(item,size=21){
   const custom=navIconSettings()[item.id]||{};
@@ -816,8 +816,7 @@ const sportIcons={
 };
 const sportDays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 function boardState(){
-  // Profiles created before layouts were saved keep their original tabs.
-  return state.life?.organizer??{cards:['activity','wishlist'],menu:['activity','pet','personal'],types:[]};
+  return state.life?.organizer??defaultOrganizer();
 }
 function validOrganizer(data){
   if(data==null)return true;
@@ -845,6 +844,17 @@ async function saveBoard(change){
 }
 function calendarVisible(board){
   return board.menu.includes('activity')||board.cards.includes('activity');
+}
+function toggleMenuTab(id){
+  const menu=boardState().menu;
+  if(!menu.includes(id)&&menu.length>=3){
+    boardLayoutDialog(id);
+    return;
+  }
+  return saveBoard(b=>{
+    if(b.menu.includes(id))b.menu=b.menu.filter(item=>item!==id);
+    else b.menu.push(id);
+  });
 }
 function toggleCalendar(){
   return saveBoard(b=>{
@@ -1018,11 +1028,14 @@ function renderGardenShell(){
   $('#primaryNav').innerHTML=boardNav();
   const finance=$('#financeSectionNav');finance.hidden=!GARDEN_FINANCE_SCREENS.includes(activeScreen);
   if(!finance.hidden)finance.innerHTML=[['home','Обзор'],['savings','Копилка'],['purchases','Покупки'],['payments','Платежи'],['pet',sectionLabel('pet')],['gifts','Подарки']].map(([id,title])=>`<button type="button" data-finance-screen="${id}" ${activeScreen===id?'aria-current="page"':''}>${esc(title)}</button>`).join('');
-  const showCalendar=calendarVisible(boardState());
+  const board=boardState(),showCalendar=calendarVisible(board);
+  for(const id of ['pet','personal']){
+    $('#'+id+'Switch').setAttribute('aria-checked',String(board.menu.includes(id)));
+  }
   $('#calendarSwitch').setAttribute('aria-checked',String(showCalendar));
   $('#calendarSetup').hidden=!showCalendar;
   const directory=$('#settingsDirectory');
-  if(directory)directory.hidden=boardState().menu.includes('personal');
+  if(directory)directory.hidden=board.menu.includes('personal');
   const date=$('#boardDate');
   if(date){date.hidden=activeScreen!=='dashboard';date.textContent=new Date().toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'long'});}
   const tab=finance.querySelector?.('[aria-current]');
@@ -1871,7 +1884,7 @@ function renderPayments(){
 
 function renderSettings(){
   $('#editAppearanceBtn').hidden=true;
-  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.10.3')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
+  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.10.4')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
   $('#editProfileAvatarBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(profileAvatarSource())}" alt=""><span><b>Моя аватарка</b><small>Выбрать фото и настроить кадр</small></span></span>${icon('chevronRight',18)}`;
   $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryDay} числа</small></span>${icon('chevronRight',18)}`;
   $('#editAppearanceBtn').innerHTML=`<span><span class="theme-preview-dot" aria-hidden="true"></span><span><b>Цветовая тема</b><small>${esc(selectedTheme().label)} · ${Object.keys(THEME_PRESETS).length} готовых палитр</small></span></span>${icon('chevronRight',18)}`;
@@ -2384,7 +2397,7 @@ function profileAvatarModal(){
 function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(31,Math.max(1,Math.trunc(num(v.salaryDay))||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
 function appIconModal(){
   const a=appearanceSettings();
-  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.10.3',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
+  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.10.4',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
     if(v.appIcon)a.appIcon=await imageToDataUrl(v.appIcon,512,cropOptions(v,'appIcon'));
     await commit();closeModal();
   },{extraAction:a.appIcon?{label:'Вернуть свинку',handler:async()=>{delete a.appIcon;await commit();closeModal();}}:null});
@@ -2608,6 +2621,7 @@ function bindStaticEvents(){
   $('#depositSavings').addEventListener('click',()=>savingsModal('deposit'));$('#withdrawSavings').addEventListener('click',()=>savingsModal('withdraw'));
   $('#topupPet').addEventListener('click',()=>petTransactionModal('topup'));$('#spendPet').addEventListener('click',()=>petTransactionModal('spend'));$('#addPetNeed').addEventListener('click',()=>needModal());
   $('#calendarSwitch').addEventListener('click',toggleCalendar);
+  for(const id of ['pet','personal'])$('#'+id+'Switch').addEventListener('click',()=>toggleMenuTab(id));
   $('#openWelcome').addEventListener('click',()=>startWelcome());
   $$('[data-birthdays]').forEach(button=>button.addEventListener('click',birthdayList));
   $('#topupGifts').addEventListener('click',()=>giftTransactionModal('topup'));$('#spendGifts').addEventListener('click',()=>giftTransactionModal('spend'));$('#addGiftPlan').addEventListener('click',()=>giftModal());
@@ -2825,9 +2839,9 @@ function lifePreparation(item=null){
   },{extraAction:item?{label:'Удалить',handler:async()=>{if(!confirm('Удалить пункт?'))return;state.life.preparation=state.life.preparation.filter(x=>x.id!==item.id);await commit();closeModal();}}:null});
 }
 const LIFE_ACTIVITY_COLORS=['#537847','#b6547a','#526cad','#a2652b','#8254a6'];
-function boardLayoutDialog(){
+function boardLayoutDialog(replaceWith=''){
   const {cards,menu,views}=boardState(),draft={cards:[...cards],menu:[...menu],views:{...views}};
-  let group='cards',swap='',editing='';
+  let group=replaceWith?'menu':'cards',swap=replaceWith,editing='';
   openModal('Настроить',[],async()=>{
     if(await saveBoard(b=>Object.assign(b,draft)))closeModal();
   },{submitLabel:'Готово'});

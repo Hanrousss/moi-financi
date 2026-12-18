@@ -1578,7 +1578,8 @@ test('older raw JSON and signed full backup import without a layout, preserving 
     assert.deepEqual(a.value('saved.at(-1).life.activities'),a.value('old.life.activities'));
     assert.equal(a.run('state.purchases[0].costUsd'),17);
     assert.equal(a.run('state.life.organizer'),undefined);
-    assert.deepEqual(a.value('boardState().menu'),['activity','pet','personal']);
+    assert.deepEqual(a.value('boardState().menu'),[]);
+    assert.deepEqual(a.value('boardState().cards'),['wishlist']);
   }
 });
 
@@ -1843,10 +1844,25 @@ test('first launch hides optional tabs, preserving their availability and saved 
  assert.deepEqual(a.value('boardState().cards'),['wishlist']);
  assert.equal(await a.run('toggleCalendar()'),true);
  assert.equal(a.run("['pet','personal'].every(id=>boardOptions.menu.includes(id))"),true);
- assert.equal(await a.run("saveBoard(b=>b.menu.push('personal','pet'))"),true);
+ assert.equal(await a.run("toggleMenuTab('personal')"),true);
+ assert.equal(await a.run("toggleMenuTab('pet')"),true);
  a.run("state=migrateBackupState(JSON.parse(JSON.stringify(saved.at(-1))));normalizeState()");
  assert.deepEqual(a.value('tabs()'),['dashboard','finance','activity','personal','pet']);
  assert.deepEqual(a.value('boardState().cards'),['wishlist','activity']);
+});
+
+test('optional menu switches preserve other tabs, widgets and full menus',async()=>{
+ const a=app();
+ a.run("state.life.organizer={cards:['pet'],menu:['pet','history','personal'],types:[]}");
+ await a.run("toggleMenuTab('pet')");
+ assert.deepEqual(a.value('boardState().menu'),['history','personal']);
+ assert.deepEqual(a.value('boardState().cards'),['pet']);
+ await a.run("toggleMenuTab('personal')");
+ assert.deepEqual(a.value('boardState().menu'),['history']);
+ a.run("boardState().menu.push('savings','wishlist');boardLayoutDialog=id=>globalThis.swapTab=id");
+ await a.run("toggleMenuTab('pet')");
+ assert.equal(a.value('swapTab'),'pet');
+ assert.deepEqual(a.value('boardState().menu'),['history','savings','wishlist']);
 });
 
 test('welcome uses the existing salary field once and the same debt schedule as the preview',()=>{

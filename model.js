@@ -187,6 +187,10 @@ export function createPeriod(key) {
 }
 
 const payment=(periodKey,planned)=>({id:`payment-${periodKey}`,periodKey,title:'',planned,paid:0,note:''});
+export function defaultOrganizer() {
+  return {cards:['wishlist'],menu:[],types:[]};
+}
+
 export function seedState(now=new Date()) {
   const current=periodKeyForDate(now,5), periods={};
   for(let i=-2;i<=24;i++){
@@ -206,7 +210,7 @@ export function seedState(now=new Date()) {
       sectionLabels: {},
       mandatoryLabels: {}
     },
-    life: {organizer:{cards:['wishlist'],menu:[],types:[]}},
+    life: {organizer:defaultOrganizer()},
     categories: structuredClone(DEFAULT_CATEGORIES),
     periods,
     payments: [],

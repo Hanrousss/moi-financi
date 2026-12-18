@@ -193,6 +193,10 @@ function createPeriod(key) {
 }
 
 const payment=(periodKey,planned)=>({id:`payment-${periodKey}`,periodKey,title:'',planned,paid:0,note:''});
+function defaultOrganizer() {
+  return {cards:['wishlist'],menu:[],types:[]};
+}
+
 function seedState(now=new Date()) {
   const current=periodKeyForDate(now,5), periods={};
   for(let i=-2;i<=24;i++){
@@ -212,7 +216,7 @@ function seedState(now=new Date()) {
       sectionLabels: {},
       mandatoryLabels: {}
     },
-    life: {organizer:{cards:['wishlist'],menu:[],types:[]}},
+    life: {organizer:defaultOrganizer()},
     categories: structuredClone(DEFAULT_CATEGORIES),
     periods,
     payments: [],
@@ -2789,7 +2793,7 @@ try{
  gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.044,t+.013);gain.gain.exponentialRampToValueAtTime(.0001,t+.22);
  osc.connect(gain);gain.connect(ac.destination);osc.start(t);osc.stop(t+.23);
  });
-}catch{sound=false}
+}catch{ /* Sound availability does not change the user's preference. */ }
 }
 const btn=(a,t,c='dh-add',attrs='')=>'<button type="button" class="'+c+'" data-go="'+a+'" '+attrs+'>'+t+'</button>';
 const input=(k,v,ph,label,number=true,cl='')=>'<input autocomplete="off" class="'+cl+'" data-key="'+k+'" '+(number?'data-money inputmode="numeric" maxlength="10"':'maxlength="24"')+' value="'+clean(v)+'" placeholder="'+clean(ph)+'" aria-label="'+clean(label)+'">';
@@ -2979,7 +2983,7 @@ root.addEventListener('click',ev=>{
  const b=ev.target.closest('button[data-go]');if(!b)return;
  const i=+b.dataset.index;
  switch(b.dataset.go){
- case 'sound':sound=!sound;music=sound;chirp('pay');b.setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');break;
+ case 'sound':sound=!sound;chirp('pay');b.setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');break;
  case 'replay':
  story.hidden=true;film.hidden=false;elapsed=0;drawFilm(0);
  bars.forEach(v=>v.style.setProperty('--part',0));startFilm();break;
@@ -3014,26 +3018,48 @@ const film=q('.dh-film'),play=q('.dh-play'),notes=q('.dh-notes');
 const lines=WELCOME_SCENES;
 const takes=all('[data-take]');
 const sceneMs=WELCOME_SCENE_MS;
-let scene=-1,elapsed=0,playing=false,mark=0,frame=0,music=sound;
+let scene=-1,elapsed=0,playing=false,mark=0,frame=0;
 function drawFilm(ix){
  if(scene===ix)return;scene=ix;film.dataset.scene=ix;
  takes.forEach(take=>take.classList.toggle('dh-current',Number(take.dataset.take)===ix));
  const box=q('.dh-captioning');box.classList.remove('dh-read');void box.offsetWidth;box.classList.add('dh-read');
  box.querySelector('h2').textContent=lines[ix][0];box.querySelector('p').textContent=lines[ix][1];
 }
-// One player keeps the title loop and the film mutually exclusive. A blocked
-// autoplay attempt must not turn a preference for music into an explicit mute.
+// The button reflects the user's choice. Autoplay may wait for a gesture.
 const track=new Audio();
 track.preload='auto';
 const soundtrack=URL.createObjectURL(new Blob([welcomeSong()],{type:'audio/wav'}));
-const titleTrack=URL.createObjectURL(new Blob([welcomeTitleSong()],{type:'audio/wav'}));
-let playRequest=0,onTitle=true,blocked=false;
+const titleAudio=welcomeTitleSong();
+const titleTrack=URL.createObjectURL(new Blob([titleAudio],{type:'audio/wav'}));
+let playRequest=0,onTitle=true,waitingForGesture=false,titleLoop=null;
+function stopLoop(){
+ if(titleLoop){titleLoop.stop();titleLoop.disconnect();titleLoop=null}
+}
+async function tryTitleLoop(request){
+ // Some hosts allow Web Audio on entry even when media playback is unavailable.
+ try{
+   ac=ac||new(window.AudioContext||window.webkitAudioContext)();
+   if(ac.state!=='running')return;
+   const buffer=await ac.decodeAudioData(titleAudio.slice(0));
+   if(request!==playRequest||ac.state!=='running')return;
+   titleLoop=ac.createBufferSource();
+   titleLoop.buffer=buffer;
+   titleLoop.loop=true;
+   titleLoop.connect(ac.destination);
+   titleLoop.start();
+   waitingForGesture=false;
+ }catch{if(request===playRequest)stopLoop()}
+}
 function quiet(){
  playRequest++;
+ waitingForGesture=false;
+ stopLoop();
  track.pause();
 }
 function startMusic(){
- if(!music||film.hidden||document.hidden||(!onTitle&&!playing))return;
+ if(!sound||film.hidden||document.hidden||(!onTitle&&!playing))return;
+ stopLoop();
+ waitingForGesture=false;
  const request=++playRequest;
  const source=onTitle?titleTrack:soundtrack;
  if(track.src!==source){
@@ -3043,18 +3069,15 @@ function startMusic(){
  }else if(!onTitle&&(track.currentTime||elapsed))track.currentTime=elapsed/1000;
  track.play().then(()=>{
    if(request!==playRequest)return;
-   blocked=false;
-   updateSpeaker();
    if(playing)mark=performance.now()-track.currentTime*1000;
  }).catch(()=>{
    if(request!==playRequest)return;
-   blocked=true;
-   updateSpeaker();
+   waitingForGesture=true;
+   if(onTitle)void tryTitleLoop(request);
  });
 }
 function updateSpeaker(){
- const speaker=q('.dh-audio'),enabled=music&&!blocked;
- speaker.toggleAttribute('data-blocked',blocked);
+ const speaker=q('.dh-audio'),enabled=sound;
  speaker.setAttribute('aria-pressed',String(enabled));
  speaker.setAttribute('aria-label',enabled?'Выключить музыку':'Включить музыку');
  notes.setAttribute('d',enabled?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');
@@ -3068,7 +3091,7 @@ function filmUI(){
 }
 function pauseFilm(){playing=false;cancelAnimationFrame(frame);quiet();filmUI()}
 function stopFilm(){
- onTitle=false;blocked=false;pauseFilm();film.hidden=true;go(0);
+ onTitle=false;pauseFilm();film.hidden=true;go(0);
  q('.dh-sound').setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');
 }
 const bars=lines.map(()=>q('.dh-stripe').appendChild(document.createElement('i')));
@@ -3081,32 +3104,37 @@ function tick(t){
  frame=requestAnimationFrame(tick);
 }
 function startFilm(){
- onTitle=false;blocked=false;playing=true;
+ onTitle=false;playing=true;
  mark=performance.now()-elapsed;
  startMusic();
  filmUI();
  tick(mark);
 }
+function retryAudio(e){
+ if(!waitingForGesture||e.target.closest('button'))return;
+ startMusic();
+}
+for(const event of ['pointerdown','touchend','keydown'])film.addEventListener(event,retryAudio,{passive:true});
 film.addEventListener('click',e=>{
  const action=e.target.closest('button')?.dataset.go;
  if(!action){
-   if(blocked)startMusic();
+   retryAudio(e);
    return;
  }
  e.stopPropagation();
  if(action==='skipfilm'){stopFilm();return}
  if(action==='music'){
-   music=blocked||!music;blocked=false;sound=music;
-   if(music)startMusic();else quiet();
+   sound=!sound;
+   if(sound)startMusic();else quiet();
    updateSpeaker();return;
  }
  if(playing){pauseFilm();return}
- sound=music;startFilm();
+ startFilm();
 });
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){
    if(playing)pauseFilm();else if(onTitle)quiet();
- }else if(onTitle&&!blocked)startMusic();
+ }else if(onTitle)startMusic();
 },{signal:events.signal});
 document.body.append(host);
 app.inert=true;
@@ -3188,7 +3216,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.10.3';
+const APP_BUILD='1.10.4';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -3771,8 +3799,8 @@ function applyAppearance(){
   Object.entries(tokens).forEach(([key,value])=>root.style.setProperty(`--${key}`,value));
   root.dataset.theme='receipt';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#19131f');
-  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.10.3');
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.10.3');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.10.4');
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.10.4');
 }
 function navItemIconHtml(item,size=21){
   const custom=navIconSettings()[item.id]||{};
@@ -3985,8 +4013,7 @@ const sportIcons={
 };
 const sportDays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 function boardState(){
-  // Profiles created before layouts were saved keep their original tabs.
-  return state.life?.organizer??{cards:['activity','wishlist'],menu:['activity','pet','personal'],types:[]};
+  return state.life?.organizer??defaultOrganizer();
 }
 function validOrganizer(data){
   if(data==null)return true;
@@ -4014,6 +4041,17 @@ async function saveBoard(change){
 }
 function calendarVisible(board){
   return board.menu.includes('activity')||board.cards.includes('activity');
+}
+function toggleMenuTab(id){
+  const menu=boardState().menu;
+  if(!menu.includes(id)&&menu.length>=3){
+    boardLayoutDialog(id);
+    return;
+  }
+  return saveBoard(b=>{
+    if(b.menu.includes(id))b.menu=b.menu.filter(item=>item!==id);
+    else b.menu.push(id);
+  });
 }
 function toggleCalendar(){
   return saveBoard(b=>{
@@ -4187,11 +4225,14 @@ function renderGardenShell(){
   $('#primaryNav').innerHTML=boardNav();
   const finance=$('#financeSectionNav');finance.hidden=!GARDEN_FINANCE_SCREENS.includes(activeScreen);
   if(!finance.hidden)finance.innerHTML=[['home','Обзор'],['savings','Копилка'],['purchases','Покупки'],['payments','Платежи'],['pet',sectionLabel('pet')],['gifts','Подарки']].map(([id,title])=>`<button type="button" data-finance-screen="${id}" ${activeScreen===id?'aria-current="page"':''}>${esc(title)}</button>`).join('');
-  const showCalendar=calendarVisible(boardState());
+  const board=boardState(),showCalendar=calendarVisible(board);
+  for(const id of ['pet','personal']){
+    $('#'+id+'Switch').setAttribute('aria-checked',String(board.menu.includes(id)));
+  }
   $('#calendarSwitch').setAttribute('aria-checked',String(showCalendar));
   $('#calendarSetup').hidden=!showCalendar;
   const directory=$('#settingsDirectory');
-  if(directory)directory.hidden=boardState().menu.includes('personal');
+  if(directory)directory.hidden=board.menu.includes('personal');
   const date=$('#boardDate');
   if(date){date.hidden=activeScreen!=='dashboard';date.textContent=new Date().toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'long'});}
   const tab=finance.querySelector?.('[aria-current]');
@@ -5040,7 +5081,7 @@ function renderPayments(){
 
 function renderSettings(){
   $('#editAppearanceBtn').hidden=true;
-  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.10.3')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
+  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.10.4')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
   $('#editProfileAvatarBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(profileAvatarSource())}" alt=""><span><b>Моя аватарка</b><small>Выбрать фото и настроить кадр</small></span></span>${icon('chevronRight',18)}`;
   $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryDay} числа</small></span>${icon('chevronRight',18)}`;
   $('#editAppearanceBtn').innerHTML=`<span><span class="theme-preview-dot" aria-hidden="true"></span><span><b>Цветовая тема</b><small>${esc(selectedTheme().label)} · ${Object.keys(THEME_PRESETS).length} готовых палитр</small></span></span>${icon('chevronRight',18)}`;
@@ -5553,7 +5594,7 @@ function profileAvatarModal(){
 function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(31,Math.max(1,Math.trunc(num(v.salaryDay))||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
 function appIconModal(){
   const a=appearanceSettings();
-  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.10.3',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
+  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.10.4',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
     if(v.appIcon)a.appIcon=await imageToDataUrl(v.appIcon,512,cropOptions(v,'appIcon'));
     await commit();closeModal();
   },{extraAction:a.appIcon?{label:'Вернуть свинку',handler:async()=>{delete a.appIcon;await commit();closeModal();}}:null});
@@ -5777,6 +5818,7 @@ function bindStaticEvents(){
   $('#depositSavings').addEventListener('click',()=>savingsModal('deposit'));$('#withdrawSavings').addEventListener('click',()=>savingsModal('withdraw'));
   $('#topupPet').addEventListener('click',()=>petTransactionModal('topup'));$('#spendPet').addEventListener('click',()=>petTransactionModal('spend'));$('#addPetNeed').addEventListener('click',()=>needModal());
   $('#calendarSwitch').addEventListener('click',toggleCalendar);
+  for(const id of ['pet','personal'])$('#'+id+'Switch').addEventListener('click',()=>toggleMenuTab(id));
   $('#openWelcome').addEventListener('click',()=>startWelcome());
   $$('[data-birthdays]').forEach(button=>button.addEventListener('click',birthdayList));
   $('#topupGifts').addEventListener('click',()=>giftTransactionModal('topup'));$('#spendGifts').addEventListener('click',()=>giftTransactionModal('spend'));$('#addGiftPlan').addEventListener('click',()=>giftModal());
@@ -5994,9 +6036,9 @@ function lifePreparation(item=null){
   },{extraAction:item?{label:'Удалить',handler:async()=>{if(!confirm('Удалить пункт?'))return;state.life.preparation=state.life.preparation.filter(x=>x.id!==item.id);await commit();closeModal();}}:null});
 }
 const LIFE_ACTIVITY_COLORS=['#537847','#b6547a','#526cad','#a2652b','#8254a6'];
-function boardLayoutDialog(){
+function boardLayoutDialog(replaceWith=''){
   const {cards,menu,views}=boardState(),draft={cards:[...cards],menu:[...menu],views:{...views}};
-  let group='cards',swap='',editing='';
+  let group=replaceWith?'menu':'cards',swap=replaceWith,editing='';
   openModal('Настроить',[],async()=>{
     if(await saveBoard(b=>Object.assign(b,draft)))closeModal();
   },{submitLabel:'Готово'});

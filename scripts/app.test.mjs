@@ -1945,7 +1945,7 @@ test('last-day paydays stay within February and still move to Friday',()=>{
  assert.equal(a.value('validateState(state)'),true);
 });
 
-test('the offline intro melody is a complete audible PCM track for all four scenes',()=>{
+test('the offline intro melody is a complete audible PCM track for all five scenes',()=>{
  const a=app();
  const bytes=Buffer.from(a.run('welcomeSong()'));
  assert.equal(bytes.toString('ascii',0,4),'RIFF');
@@ -1955,9 +1955,9 @@ test('the offline intro melody is a complete audible PCM track for all four scen
  assert.equal(bytes.readUInt16LE(22),1);
  assert.equal(bytes.readUInt16LE(34),16);
  const rate=bytes.readUInt32LE(24);
- assert.equal(bytes.readUInt32LE(40),rate*12*2);
- assert.equal(bytes.length,44+rate*12*2);
- for(let scene=0;scene<4;scene++){
+ assert.equal(bytes.readUInt32LE(40),rate*15*2);
+ assert.equal(bytes.length,44+rate*15*2);
+ for(let scene=0;scene<5;scene++){
    let peak=0,power=0;
    for(let i=0;i<rate*3;i++){
      const v=bytes.readInt16LE(44+2*(scene*rate*3+i))/32768;

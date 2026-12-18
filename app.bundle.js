@@ -1980,6 +1980,16 @@ function welcomePayments(d,months){
   return {total,suggested,payments,left};
 }
 
+const WELCOME_SCENES=[
+ ['Ого, зарплата!','«Я весь месяц пахал. Надо себя наградить!»'],
+ ['Суши на завтрак','«А что? Живём один раз!»'],
+ ['Новый айфон','«А как ещё красиво сфоткать суши?»'],
+ ['И трон для кота','«Он тоже весь месяц работал. Мурчал.»'],
+ ['Через два дня…','«Ваше Мурчество, одолжишь до зарплаты?»']
+];
+const WELCOME_SCENE_MS=3000;
+const WELCOME_BEATS=16;
+
 // Keep the film, its artwork and the temporary form isolated from the app's input handlers.
 function mountWelcome({finish,readOnly=false,onTour}){
 const host=document.createElement('div'),app=document.getElementById('app');
@@ -2063,9 +2073,10 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <div class="dh-info-layer" hidden><section class="dh-info" role="dialog" aria-modal="true" aria-labelledby="dh-topic"></section></div>
 <style>
 #deli-hello .dh-film{--paper:#ffd24f;--film2:#ffe99b;display:flex;flex-direction:column;position:relative;min-height:max(630px,183cqw);padding:17px 0 22px;background:var(--film2);isolation:isolate}
-#deli-hello .dh-film[data-scene="1"]{--paper:#f795bd;--film2:#ffdaec}
-#deli-hello .dh-film[data-scene="2"]{--paper:#a594e5;--film2:#e1dbff}
-#deli-hello .dh-film[data-scene="3"]{--paper:#8fe2c9;--film2:#cff9e2}
+#deli-hello .dh-film[data-scene="1"]{--paper:#ffad7d;--film2:#ffe0ae}
+#deli-hello .dh-film[data-scene="2"]{--paper:#81d9ef;--film2:#cdf8f0}
+#deli-hello .dh-film[data-scene="3"]{--paper:#f795bd;--film2:#ffdaec}
+#deli-hello .dh-film[data-scene="4"]{--paper:#a594e5;--film2:#e1dbff}
 #deli-hello .dh-film:before{content:'';position:absolute;inset:0;background:linear-gradient(180deg,var(--paper),transparent 80%);z-index:-3}
 #deli-hello .dh-film .dh-top{padding:0 20px}
 #deli-hello .dh-cut{display:flex;align-items:center;justify-content:center;position:relative;flex:1}
@@ -2083,8 +2094,6 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-film .dh-play:active{animation:none;transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}
 #deli-hello .dh-film .dh-play[aria-pressed=true]{background:var(--ink);color:#fff7e4;box-shadow:none}
 #deli-hello .dh-film .dh-audio{width:50px;height:50px;background:#fff9eb96;border-radius:50%}
-#deli-hello .dh-film .dh-audio[data-blocked]{width:auto;border-radius:26px;padding:0 14px;font-size:14px;font-weight:680}
-#deli-hello .dh-audio[data-blocked]::after{content:"Включить музыку"}
 @keyframes dh-pulse{0%,55%,100%{transform:scale(1)}22%{transform:scale(1.09)}}
 @keyframes dh-nudge{0%,52%,100%{transform:translateX(-1px)}24%{transform:translateX(4px)}}
 @keyframes dh-ripple{0%{opacity:0;transform:scale(1)}15%{opacity:.6}65%,100%{opacity:0;transform:scale(1.44)}}
@@ -2096,7 +2105,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-stripe i{flex:1;border-radius:8px;height:4px;background:#2c133226;overflow:hidden}
 #deli-hello .dh-stripe i:after{display:block;content:'';height:100%;background:#27162e;transform-origin:left;transform:scaleX(var(--part,0))}
 #deli-hello .dh-cut [data-take]{display:none}
-#deli-hello .dh-film[data-scene="0"] [data-take="0"],#deli-hello .dh-film[data-scene="1"] [data-take="1"],#deli-hello .dh-film[data-scene="2"] [data-take="2"],#deli-hello .dh-film[data-scene="3"] [data-take="3"]{display:block;transform-origin:190px 300px;animation:dhfilm-in .5s cubic-bezier(.15,.83,.3,1.28) both}
+#deli-hello .dh-film [data-take].dh-current{display:block;transform-origin:190px 300px;animation:dhfilm-in .5s cubic-bezier(.15,.83,.3,1.28) both}
 #deli-hello .dh-flap{transform-origin:78px 308px;animation:flapnotes 1.8s ease-in-out infinite}
 #deli-hello .dh-laugh{transform-origin:195px 215px;animation:dhlaugh 2s ease-in-out infinite}
 #deli-hello .dh-fall{animation:dhfall 3s linear infinite}
@@ -2104,7 +2113,17 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 #deli-hello .dh-tail{transform-origin:233px 249px;animation:dhclaw 1.5s ease-in-out infinite}
 #deli-hello .dh-fly{transform-origin:55px 126px;animation:dhfly 1.65s ease-in-out infinite}
 #deli-hello .dh-replay{width:44px;margin-right:1px}
-#deli-hello .dh-film[data-scene="2"] h2,#deli-hello .dh-film[data-scene="3"] h2{font-size:8.7cqw}
+#deli-hello .dh-film:not([data-scene="0"]) h2{font-size:8.7cqw}
+#deli-hello .dh-toss{animation:dh-toss 2.2s ease-in-out var(--lag,0s) infinite}
+#deli-hello .dh-spin{animation:dh-spin 2.2s ease-in-out var(--lag,0s) infinite;transform-origin:0 0}
+#deli-hello .dh-lift{transform-origin:320px 55px;animation:dh-lift 2.65s ease-in-out infinite}
+#deli-hello .dh-click{transform-origin:234px 169px;animation:dh-snap 3s ease-in-out both}
+#deli-hello .dh-flash{animation:dh-flash 3s linear both}
+@keyframes dh-toss{0%,100%{transform:translateY(7px) rotate(-8deg)}48%{transform:translateY(-21px) rotate(17deg)}}
+@keyframes dh-spin{0%,20%,76%,100%{transform:scaleX(1)}34%,62%{transform:scaleX(.14)}48%{transform:scaleX(-1)}}
+@keyframes dh-lift{0%,100%{transform:rotate(-14deg)}43%,68%{transform:rotate(5deg)}}
+@keyframes dh-snap{0%{transform:translateY(30px) rotate(-7deg)}54%,100%{transform:none}68%{transform:scale(.97)}74%{transform:scale(1.04)}}
+@keyframes dh-flash{0%,68%,78%,100%{opacity:0}69%{opacity:.94}}
 @keyframes dhfly{0%,100%{transform:translate(4px,1px) rotate(5deg)}40%{transform:translate(22px,-21px) rotate(22deg)}75%{transform:translate(8px,-29px) rotate(-17deg)}}
 #deli-hello .dh-film.dh-paused .dh-cut *{animation-play-state:paused!important}
 @keyframes dhfilm-in{from{transform:translateY(45px) scale(.8) rotate(-5deg)}to{transform:none}}
@@ -2115,7 +2134,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 @keyframes dhpoker{0%,100%{transform:none}54%{transform:translateY(6px) rotate(-5deg)}}
 </style>
 <section class="dh-film" data-scene="0" aria-label="Мультик о зарплате">
-<div class="dh-stripe" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="dh-stripe" aria-hidden="true"></div>
 <div class="dh-top"><span class="dh-logo">делишки</span><button class="dh-skipfilm" data-go="skipfilm">Сразу к вопросам ›</button></div>
 <div class="dh-cut">
 <svg class="dh-film-art" viewBox="0 0 380 354" aria-hidden="true">
@@ -2148,6 +2167,9 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 </g>
 <g id="dh-plead">
 <use href="#dh-man"/>
+<path d="M157 26q-22-21-38-11m50 7Q162 7 172 4" stroke-width="5"/>
+<path d="M162 135q11 6 22 0m31-4q14 6 23-5" stroke="#ad604e" stroke-width="3"/>
+<path d="M149 151l3-6m5 8 3-5m6 11 2-6m13 13 3-5m24 13 2-5m10-1 1-6m9-7 1-6m6-4 2-6" stroke-width="2.4"/>
 <path d="M151 90Q175 90 181 75M214 75q8 11 22 9" stroke-width="7"/>
 <g class="dh-blink"><ellipse cx="174" cy="111" rx="20" ry="23" fill="white"/><ellipse cx="223" cy="108" rx="19" ry="23" fill="white"/>
 <g fill="#281931"><ellipse cx="182" cy="107" rx="11" ry="15"/><ellipse cx="231" cy="103" rx="10" ry="14"/></g>
@@ -2201,6 +2223,45 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 </g>
 <use href="#dh-bow" transform="translate(185 188) scale(.76)"/>
 </g>
+<g id="dh-maki">
+<path d="M-33-8v23c0 26 66 26 66 0V-8" fill="#284247"/>
+<path d="M-25 8v9m6-6v10M24 8v8" stroke="#52a28c" stroke-width="4"/>
+<ellipse cy="-8" rx="33" ry="23" fill="#5ac4a3"/>
+<ellipse cy="-8" rx="28" ry="18.5" fill="#fffae5" stroke-width="2.4"/>
+<path d="M-17-12Q-10-24 7-16L4 2Q-10 5-17-3Z" fill="#ff8257" stroke-width="2.5"/>
+<path d="M7-16Q20-13 16-3L4 2Z" fill="#b9e646" stroke-width="2.5"/>
+<path d="M-11-12l10 6" stroke="#ffd296" stroke-width="3"/>
+<path d="M-22-9l2-4m6 18 2 1m33-13-1 3" stroke="#d4aa80" stroke-width="2.2"/>
+</g>
+<g id="dh-nigiri">
+<path d="M-47 3Q-51 26-30 27Q-22 32-16 29Q-3 34 8 30Q17 33 23 27Q50 29 44 1Z" fill="#fffbed"/>
+<path d="M-35 15l4 4m9-3 1 4m11-4 4 2m12 4 3-4m16-4 3 2" stroke="#dda87f" stroke-width="3"/>
+<path d="M-56 4Q-48-27-15-26Q44-29 54 4Q57 14 43 12Q7 6-37 12Q-60 19-56 4Z" fill="#ff6d49"/>
+<path d="M-47 1Q-34-18-11-20Q22-23 42-7" stroke="#ff9d67" stroke-width="7"/>
+<path d="M-30 9Q-25-10-7-23M-7 7Q-5-8 12-22M15 7Q15-6 28-17M34 9Q35 1 42-6" stroke="#ffdec0" stroke-width="5"/>
+</g>
+<g id="dh-platter">
+<path d="M-155 0Q-140 82 0 82Q140 82 155 0" fill="#8774d6" stroke-width="4"/>
+<ellipse rx="155" ry="72" fill="#fff9ee" stroke-width="4"/>
+<ellipse rx="135" ry="57" fill="#ffeacb" stroke="#7054b2" stroke-width="3"/>
+<path d="M-107 8Q-84 47-8 48Q94 54 118 12L74-28H-85Z" fill="#ce9d80" opacity=".5" stroke="none"/>
+<use href="#dh-maki" transform="translate(-65 -26) rotate(-8)"/>
+<use href="#dh-maki" transform="translate(-1 -37) rotate(7)"/>
+<use href="#dh-nigiri" transform="translate(68 -20) rotate(16) scale(.93)"/>
+<use href="#dh-nigiri" transform="translate(-61 11) rotate(-9)"/>
+<use href="#dh-maki" transform="translate(25 13) rotate(7)"/>
+<path d="M67 24Q57 15 71 8Q61-5 80 3Q93-5 97 6Q111 10 101 19Q104 28 88 30Z" fill="#b3df54"/>
+<path d="M73 15q5-7 13-6" stroke="#f4ff99" stroke-width="4"/>
+</g>
+<g id="dh-rags">
+<path d="M142 189L88 208Q49 226 49 313L61 306L68 319L79 309L95 319L96 345H281L288 305L301 301L306 287L318 296L321 281L334 288Q311 214 270 209L214 191L184 227Z" fill="#7eafa6" stroke-width="4"/>
+<path d="M141 183L115 199L147 239L178 222L202 237L237 200L214 182L182 214Z" fill="#b6d2b8"/>
+<path d="M179 217L163 230L174 250L143 331L154 325L157 343L168 333L176 345L186 250L196 229Z" fill="#d26977"/>
+<path d="M173 249H186M104 256L98 317M277 246l6 59"/>
+<path d="M171 266l10 9m-17 11 15 10m-21 6 16 11" stroke="#e9b978" stroke-width="6"/>
+<path d="M216 297l37 9-9 33-37-9Z" fill="#f3c58a"/>
+<path d="M219 292l-3 11m17-8-3 11m-2 23-3 11m16-9-3 11m-34-20 11 3m-7-16 11 3" stroke-width="2.5"/>
+</g>
 <g id="dh-throne">
 <path d="M88 261V120Q48 62 126 41Q186-24 246 41Q318 62 282 120V261Z" fill="#ffca4b" stroke-width="5"/>
 <path d="M103 265V114Q74 66 137 53Q185-2 237 55Q294 69 266 114V265Z" fill="#c64778"/>
@@ -2219,9 +2280,9 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <use href="#dh-spark" x="67" y="54" class="dh-shine dh-delay"/>
 <ellipse cx="187" cy="331" rx="136" ry="12" stroke="none" fill="#57364e" opacity=".17"/>
 <g data-take="0">
-<g transform="translate(321 53) rotate(17) scale(.8)"><use href="#dh-co" class="dh-money"/></g>
-<g transform="translate(52 154) rotate(-17) scale(.66)"><use href="#dh-co" class="dh-money dh-delay"/></g>
-<g class="dh-fall" style="animation-delay:-.65s"><use href="#dh-note" transform="translate(341 73) rotate(70) scale(.61)"/></g>
+<g transform="translate(321 53) rotate(17) scale(.8)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
+<g transform="translate(52 173) rotate(-17) scale(.66)"><g class="dh-toss" style="--lag:-1.1s"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
+<g class="dh-fall" style="animation-delay:-.65s"><use href="#dh-note" transform="translate(342 143) rotate(70) scale(.61)"/></g>
 <g class="dh-fall" style="animation-delay:-1.9s"><use href="#dh-note" transform="translate(34 65) rotate(-42) scale(.51)"/></g>
 <g transform="translate(14 12) scale(.92)"><g class="dh-laugh"><use href="#dh-cheer" transform="rotate(-6 180 179)"/></g>
 <use href="#dh-shirt"/>
@@ -2248,17 +2309,54 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <path d="M278 129l10-17m1 27 19-9" stroke-width="5"/>
 </g></g>
 <g data-take="1">
+<g transform="translate(63 159) rotate(-17) scale(.73)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
+<use href="#dh-platter" transform="translate(190 245)"/>
+<g class="dh-lift">
+<path d="M92 124L332 19Q339 19 339 30L95 131Z" fill="#ff5179"/>
+<use href="#dh-maki" transform="translate(145 107) rotate(-19) scale(1.33)"/>
+<path d="M109 145L355 55Q362 54 361 68L112 152Z" fill="#ff648b"/>
+<path d="M291 41l2 5m8-10 2 6m14 31 2 6m9-10 2 6" stroke="#ffe073" stroke-width="5"/>
+<path d="M90 73l-13-8m28-5-7-15m26 7-1-11" stroke-width="4.5"/>
+</g>
+<use href="#dh-spark" x="257" y="146" class="dh-shine"/>
+</g>
+<g data-take="2">
+<g transform="translate(72 71) rotate(-15) scale(.76)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
+<use href="#dh-platter" transform="translate(137 239) rotate(-7) scale(.78)"/>
+<g class="dh-click">
+<g transform="translate(234 169) rotate(10)">
+<rect x="-83" y="-141" width="172" height="297" rx="33" fill="#ec643a" stroke-width="4"/>
+<rect x="-88" y="-148" width="171" height="298" rx="33" fill="#ff9454" stroke-width="4"/>
+<rect x="-80" y="-140" width="155" height="282" rx="26" fill="#29152e"/>
+<path d="M87-60v35m-178-56v17m0 12v23" stroke-width="6"/>
+<rect x="-76" y="-136" width="147" height="274" rx="23" fill="#543653" stroke="none"/>
+<rect x="-33" y="-131" width="60" height="14" rx="7" fill="#180f23" stroke="none"/>
+<circle cx="18" cy="-124" r="3" fill="#9172e6" stroke="none"/>
+<path fill="#ffdc99" d="M-76-97H71V85H-76Z"/>
+<path fill="#f3b774" stroke="none" d="M-74 7L69-79V83H-74Z"/>
+<g transform="translate(-2 -2) scale(.45)" stroke-width="5"><use href="#dh-platter"/></g>
+<path d="M-60-61v-18h18m81 0h17v18m0 111v17H39m-81 0h-18V50" stroke="white" stroke-width="4"/>
+<circle cx="-2" cy="111" r="20" stroke="#fff9ee"/><circle cx="-2" cy="111" r="15" stroke="none" fill="#fff9ee"/>
+<rect x="-62" y="99" width="23" height="23" rx="5" fill="#99d9bd"/>
+<path d="M36 110a10 10 0 0 1 19-4l-1-6m1 6-7-1m8 7a10 10 0 0 1-19 4l1 6m-1-6 7 1" stroke="#fff9ee" stroke-width="2.4"/>
+<rect class="dh-flash" opacity="0" x="-76" y="-97" width="147" height="182" fill="white" stroke="none"/>
+</g>
+</g>
+<path d="M138 85l-20-10m23-5-13-18m7 50-26-2" stroke-width="5"/>
+<g transform="translate(336 57)"><use href="#dh-spark" class="dh-shine"/></g>
+</g>
+<g data-take="3">
 <use href="#dh-throne" transform="translate(5 4)"/>
-<g transform="translate(45 151) scale(.73)"><use class="dh-money" href="#dh-co"/></g>
+<g transform="translate(45 151) scale(.73)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
 <g class="dh-fall" style="animation-delay:-1s"><use href="#dh-note" transform="translate(331 41) rotate(52) scale(.59)"/></g>
 <g class="dh-fall" style="animation-delay:-2.1s"><use href="#dh-note" transform="translate(38 42) rotate(-35) scale(.56)"/></g>
 <g transform="translate(304 58)"><use class="dh-shine" href="#dh-spark"/></g>
 <path d="M40 266l10-8m-11 24 11-2M311 104l12-12m-5 25 15-3" stroke-width="5"/>
 </g>
-<g data-take="2">
+<g data-take="4">
 <g transform="translate(167 129) scale(.59)"><use href="#dh-throne"/></g>
 <g transform="translate(-28 68) scale(.76)">
-<g class="dh-laugh"><use href="#dh-plead" transform="rotate(5 190 185)"/></g><use href="#dh-shirt"/>
+<g class="dh-laugh"><use href="#dh-plead" transform="rotate(5 190 185)"/></g><use href="#dh-rags"/>
 <path d="M303 276L323 284Q341 302 323 321Q303 334 279 321L250 298Q231 296 212 282L198 271C191 263 199 255 208 260L227 270L197 247C188 240 197 230 205 235L235 255L211 232C204 224 213 214 221 222L247 244L235 227C229 217 239 211 247 219L272 246Q278 252 279 246L277 231C276 220 288 218 293 230L301 256Q303 263 300 274Z" fill="#ffb483"/>
 <path d="M227 270L238 275M235 255L243 261M247 244L255 252M278 251Q263 257 262 275" stroke-width="3"/>
 <path d="M252 290Q269 299 288 314Q304 326 323 312Q313 331 292 324Q281 322 252 294Z" fill="#e88a60" stroke="none"/>
@@ -2272,21 +2370,15 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 </g>
 <g class="dh-float" transform="translate(0 0)"><path d="M240 43Q267 24 312 39C356 50 346 103 306 105L289 124L286 106Q219 113 222 72Q222 54 240 43Z" fill="#fffbed"/><g fill="#29152e"><circle cx="260" cy="72" r="4"/><circle cx="281" cy="72" r="4"/><circle cx="302" cy="72" r="4"/></g></g>
 </g>
-<g data-take="3">
-<g transform="translate(25 48) scale(.84)"><use class="dh-float" href="#dh-diva"/></g>
-<g transform="translate(42 69) rotate(-19) scale(.8)"><use class="dh-money" href="#dh-co"/></g>
-<g transform="translate(314 65) rotate(26) scale(.68)"><use class="dh-money" href="#dh-note"/></g>
-<path d="M45 262l-8 9m89-227 6 14m137 219 11 8" stroke="#fd4c83" stroke-width="8"/>
-</g>
 </svg></div>
-<div class="dh-captioning" aria-live="polite"><h2>Ого, зарплата!</h2><p>«Ну всё. Теперь я богат!»</p></div>
+<div class="dh-captioning" aria-live="polite"><h2></h2><p></p></div>
 <div class="dh-transport"><button class="dh-play" data-go="playfilm"></button><button class="dh-audio" data-go="music" aria-label="Музыка и звуки" aria-pressed="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="dh-notes" d="M16 9q3 3 0 6m3-9q6 6 0 12"/></svg></button></div>
 </section>
 <section class="dh-story" data-part="0" aria-label="Как устроен бюджет">
 <div class="dh-bars" role="progressbar" aria-label="Сцена" aria-valuemin="1" aria-valuemax="7" aria-valuenow="1"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 <div class="dh-top"><span class="dh-logo">делишки</span>
 <button class="dh-replay" data-go="replay" aria-label="Ещё раз посмотреть мультик"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/><path d="M11 9l5 3-5 3Z" fill="currentColor" stroke-width="1"/></svg></button>
-<button class="dh-sound" aria-label="Звуковые эффекты" aria-pressed="false" data-go="sound"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="dh-waves" d="M16 10l5 5m0-5-5 5"/></svg></button>
+<button class="dh-sound" aria-label="Звуковые эффекты" aria-pressed="true" data-go="sound"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="dh-waves" d="M16 10l5 5m0-5-5 5"/></svg></button>
 <button class="dh-skip" data-go="skip">Позже</button></div>
 <div class="dh-hero">
 <svg class="dh-art" viewBox="0 0 380 342" aria-hidden="true">
@@ -2376,14 +2468,14 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <g transform="translate(107 262) scale(.63)"><use href="#dh-spark" class="dh-shine dh-delay"/></g>
 <path d="M92 57l-4-10m-3 15-11-6M333 186l10-9m-6 18 13-1M59 290l-12 5" stroke-width="3"/>
 <g class="dh-shot">
-<g transform="translate(46 48) rotate(-32) scale(.92)"><use class="dh-money" href="#dh-co"/></g>
-<g transform="translate(335 215) rotate(37) scale(.72)"><use class="dh-money dh-delay" href="#dh-co"/></g>
+<g transform="translate(46 48) rotate(-32) scale(.92)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
+<g transform="translate(335 215) rotate(37) scale(.72)"><g class="dh-toss" style="--lag:-1.1s"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
 <g class="dh-float"><use href="#dh-diva"/></g>
 <path d="M296 72q-8 9-6 20m64-28q5 14-1 24" stroke-width="2.7"/>
 </g>
 <g class="dh-shot" style="display:none">
-<g transform="translate(315 101) rotate(28) scale(.91)"><use class="dh-money" href="#dh-co"/></g>
-<g transform="translate(60 209) rotate(-32) scale(.83)"><use class="dh-money dh-delay" href="#dh-co"/></g>
+<g transform="translate(315 101) rotate(28) scale(.91)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
+<g transform="translate(60 209) rotate(-32) scale(.83)"><g class="dh-toss" style="--lag:-1.1s"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
 <g class="dh-float">
 <g transform="rotate(6 190 185)">
 <path d="M74 144L177 56Q190 45 204 56L306 144V278H74Z" fill="#aa78e7"/>
@@ -2402,8 +2494,8 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <use href="#dh-spark" x="125" y="69"/>
 </g>
 <g class="dh-shot" style="display:none">
-<g transform="translate(56 242) rotate(-30) scale(.86)"><use class="dh-money" href="#dh-co"/></g>
-<g transform="translate(311 72) rotate(24) scale(.72)"><use class="dh-money dh-delay" href="#dh-co"/></g>
+<g transform="translate(56 242) rotate(-30) scale(.86)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
+<g transform="translate(311 72) rotate(24) scale(.72)"><g class="dh-toss" style="--lag:-1.1s"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
 <g class="dh-float"><g transform="rotate(-8 189 176)">
 <path d="M151 51c18-16-18-19 1-39M185 54c20-18-19-24 0-46M219 45c14-12-13-16-1-30" stroke-width="7" stroke="#fffcf2"/>
 <path d="M114 94L133 283Q134 295 192 295Q250 295 251 283L270 94Z" fill="#fffbed" stroke-width="4"/>
@@ -2455,7 +2547,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 </g>
 <g class="dh-shot" style="display:none">
 <g transform="translate(64 186) rotate(-19) scale(.95)"><use class="dh-money" href="#dh-note"/></g>
-<g transform="translate(316 106) rotate(28) scale(.88)"><use class="dh-money dh-delay" href="#dh-co"/></g>
+<g transform="translate(316 106) rotate(28) scale(.88)"><g class="dh-toss" style="--lag:-1.1s"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
 <g class="dh-float" stroke-width="4.3">
 <g transform="rotate(6 188 178)">
 <rect x="81" y="69" width="217" height="211" rx="33" fill="#9682fa"/>
@@ -2464,7 +2556,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 <g fill="#ffda54"><rect x="116" y="37" width="20" height="50" rx="10"/><rect x="245" y="37" width="20" height="50" rx="10"/></g>
 <path d="M94 132v85Q93 251 125 253" stroke-width="6" stroke="#fedebc"/>
 <use href="#dh-face" transform="translate(190 185) scale(1.15)"/>
-<g transform="translate(269 244) rotate(-26) scale(1.48)"><use href="#dh-co"/></g>
+<g transform="translate(269 244) rotate(-26) scale(1.48)"><g class="dh-toss"><rect x="-4" y="-28" width="8" height="57" rx="4" fill="#ffb132"/><use class="dh-spin" href="#dh-co"/></g></g>
 </g></g></g>
 </svg></div>
 <div class="dh-copy" aria-live="polite" aria-atomic="true">
@@ -2684,7 +2776,7 @@ months.forEach((row,i)=>{
 });
 return {base,extra,pay,regular,months,debt,gifts:months[0].gifts,free:months[0].delta,yearFree,allGifts:months.reduce((a,x)=>a+x.gifts,0)};
 }
-let ac,sound=false;
+let ac,sound=true;
 function chirp(mode='pop'){
 if(!sound)return;
 try{
@@ -2887,7 +2979,7 @@ root.addEventListener('click',ev=>{
  const b=ev.target.closest('button[data-go]');if(!b)return;
  const i=+b.dataset.index;
  switch(b.dataset.go){
- case 'sound':sound=!sound;chirp('pay');b.setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');break;
+ case 'sound':sound=!sound;music=sound;chirp('pay');b.setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');break;
  case 'replay':
  story.hidden=true;film.hidden=false;elapsed=0;drawFilm(0);
  bars.forEach(v=>v.style.setProperty('--part',0));startFilm();break;
@@ -2919,15 +3011,13 @@ root.addEventListener('keydown',e=>{
  e.preventDefault();const inputs=all('.dh-fields input'),j=inputs.indexOf(e.target);if(j>=0&&j<inputs.length-1)inputs[j+1].focus();else advance();
 });
 const film=q('.dh-film'),play=q('.dh-play'),notes=q('.dh-notes');
-const lines=[
- ['Ого, зарплата!','«Да я теперь до конца месяца шикую!»'],
- ['Всего одна покупка…','К обеду у кота появился трон.'],
- ['«Кис, одолжишь до пятницы?»','К вечеру зарплаты уже нет. А трон есть.'],
- ['Делишки спешат на помощь!','Чтобы и коту на трон, и тебе на ужин.']
-];
-let scene=-1,elapsed=0,playing=false,mark=0,frame=0,music=true;
+const lines=WELCOME_SCENES;
+const takes=all('[data-take]');
+const sceneMs=WELCOME_SCENE_MS;
+let scene=-1,elapsed=0,playing=false,mark=0,frame=0,music=sound;
 function drawFilm(ix){
  if(scene===ix)return;scene=ix;film.dataset.scene=ix;
+ takes.forEach(take=>take.classList.toggle('dh-current',Number(take.dataset.take)===ix));
  const box=q('.dh-captioning');box.classList.remove('dh-read');void box.offsetWidth;box.classList.add('dh-read');
  box.querySelector('h2').textContent=lines[ix][0];box.querySelector('p').textContent=lines[ix][1];
 }
@@ -2971,7 +3061,7 @@ function updateSpeaker(){
 }
 function filmUI(){
  film.classList.toggle('dh-paused',!playing&&elapsed>0);
- play.setAttribute('aria-label',playing?'Пауза':elapsed?'Продолжить мультик':'Дальше · мультик, 12 секунд');
+ play.setAttribute('aria-label',playing?'Пауза':elapsed?'Продолжить мультик':'Дальше · мультик, '+lines.length*sceneMs/1000+' секунд');
  play.setAttribute('aria-pressed',String(playing));
  play.innerHTML=playing?'<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="3" width="5" height="18" rx="2"/><rect x="14" y="3" width="5" height="18" rx="2"/></svg>':'<svg aria-hidden="true" width="42" height="42" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20h27m-12-12 12 12-12 12"/></svg>';
  updateSpeaker();
@@ -2981,13 +3071,13 @@ function stopFilm(){
  onTitle=false;blocked=false;pauseFilm();film.hidden=true;go(0);
  q('.dh-sound').setAttribute('aria-pressed',String(sound));q('.dh-waves').setAttribute('d',sound?'M16 9q3 3 0 6m3-9q6 6 0 12':'M16 10l5 5m0-5-5 5');
 }
-const bars=all('.dh-stripe i');
+const bars=lines.map(()=>q('.dh-stripe').appendChild(document.createElement('i')));
 function tick(t){
  if(!playing)return;
  elapsed=Math.max(0,t-mark);
- if(elapsed>=12000){stopFilm();return}
- drawFilm(Math.floor(elapsed/3000));
- bars.forEach((v,i)=>v.style.setProperty('--part',Math.min(1,Math.max(0,elapsed/3000-i))));
+ if(elapsed>=lines.length*sceneMs){stopFilm();return}
+ drawFilm(Math.floor(elapsed/sceneMs));
+ bars.forEach((v,i)=>v.style.setProperty('--part',Math.min(1,Math.max(0,elapsed/sceneMs-i))));
  frame=requestAnimationFrame(tick);
 }
 function startFilm(){
@@ -3000,7 +3090,7 @@ function startFilm(){
 film.addEventListener('click',e=>{
  const action=e.target.closest('button')?.dataset.go;
  if(!action){
-   if(onTitle&&blocked)startMusic();
+   if(blocked)startMusic();
    return;
  }
  e.stopPropagation();
@@ -3043,7 +3133,7 @@ function welcomeTitleSong(){
 
 // An in-memory PCM track also works offline and needs no external requests.
 function welcomeSong(){
- return welcomeAudio(64,welcomeBeat,.1875);
+ return welcomeAudio(WELCOME_SCENES.length*WELCOME_BEATS,welcomeBeat,WELCOME_SCENE_MS/1000/WELCOME_BEATS);
 }
 function welcomeAudio(beats,score,step){
  const rate=24000;
@@ -3073,22 +3163,24 @@ function welcomeAudio(beats,score,step){
  return data;
 }
 function welcomeBeat(k,tone){
- const part=Math.floor(k/16),j=k%16;
+ const part=Math.floor(k/WELCOME_BEATS),j=k%WELCOME_BEATS;
  const song=[
  [76,0,79,81,0,79,76,0,72,76,0,79,83,0,84,0],
  [72,0,72,0,76,77,79,0,81,0,79,76,74,0,72,0],
- [67,0,0,0,65,0,0,0,62,0,0,0,0,0,0,0],
- [67,72,76,0,79,0,76,79,81,0,84,0,79,0,84,0]
+ [76,79,84,0,83,79,74,0,76,0,79,0,0,0,79,0],
+ [67,72,76,0,79,0,76,79,81,0,84,0,79,0,84,0],
+ [67,0,0,0,65,0,0,0,62,0,0,0,0,0,0,0]
  ];
- const bass=[48,52,53,55,53,57,50,55,48,46,43,0,53,55,48,48][Math.floor(k/4)];
+ const bass=[48,52,53,55,53,57,50,55,48,55,48,55,53,55,48,48,48,46,43,0][Math.floor(k/4)];
  if(j%4===0&&bass)tone(bass,.36,.15,'triangle',-1);
- if(part!==2&&j%4===2){tone(bass+12,.18,.045,'triangle');tone(bass+19,.21,.046,'triangle')}
- if(song[part][j])tone(song[part][j],part===2?.62:.28,.09,part===2?'triangle':'sine',part===2?-6:0);
+ if(part!==4&&j%4===2){tone(bass+12,.18,.045,'triangle');tone(bass+19,.21,.046,'triangle')}
+ if(song[part][j])tone(song[part][j],part===4?.62:.28,.09,part===4?'triangle':'sine',part===4?-6:0);
  if(k===1){tone(91,.36,.055);tone(96,.35,.045,'sine',0,.08)}
  if(k===16)tone(53,.5,.13,'triangle',18);
- if(k===44){tone(78,.17,.1,'sine',4);tone(82,.42,.09,'sine',-9,.13)}
+ if(k===43){tone(91,.06,.085,'triangle',-22);tone(84,.09,.07,'triangle',-25,.09)}
  if(k===48)tone(63,.31,.08,'sine',17);
  if(k===62){tone(76,.36,.08);tone(72,.36,.08)}
+ if(k===76){tone(78,.17,.1,'sine',4);tone(82,.42,.09,'sine',-9,.13)}
 }
 
 
@@ -3096,7 +3188,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.10.2';
+const APP_BUILD='1.10.3';
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
 function alphaBounds(img){
@@ -3679,8 +3771,8 @@ function applyAppearance(){
   Object.entries(tokens).forEach(([key,value])=>root.style.setProperty(`--${key}`,value));
   root.dataset.theme='receipt';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#19131f');
-  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.10.2');
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.10.2');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href',a.appIcon||'./icons/favicon.png?v=1.10.3');
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href',a.appIcon||'./icons/apple-touch-icon.png?v=1.10.3');
 }
 function navItemIconHtml(item,size=21){
   const custom=navIconSettings()[item.id]||{};
@@ -4948,7 +5040,7 @@ function renderPayments(){
 
 function renderSettings(){
   $('#editAppearanceBtn').hidden=true;
-  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.10.2')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
+  $('#editAppIconBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(appearanceSettings().appIcon||'./icons/apple-touch-icon.png?v=1.10.3')}" alt=""><span><b>Иконка приложения</b><small>Выбрать изображение или вернуть свинку</small></span></span>${icon('chevronRight',18)}`;
   $('#editProfileAvatarBtn').innerHTML=`<span><img class="settings-avatar" src="${esc(profileAvatarSource())}" alt=""><span><b>Моя аватарка</b><small>Выбрать фото и настроить кадр</small></span></span>${icon('chevronRight',18)}`;
   $('#editGeneralBtn').innerHTML=`<span><b>Профиль и расчеты</b><small>${esc(state.settings.profileName)} · зарплата ${state.settings.salaryDay} числа</small></span>${icon('chevronRight',18)}`;
   $('#editAppearanceBtn').innerHTML=`<span><span class="theme-preview-dot" aria-hidden="true"></span><span><b>Цветовая тема</b><small>${esc(selectedTheme().label)} · ${Object.keys(THEME_PRESETS).length} готовых палитр</small></span></span>${icon('chevronRight',18)}`;
@@ -5461,7 +5553,7 @@ function profileAvatarModal(){
 function generalModal(){openModal('Общие настройки',[{name:'name',label:'Имя',value:state.settings.profileName},{name:'salaryDay',label:'День зарплаты',type:'number',min:1,value:state.settings.salaryDay}],async v=>{state.settings.profileName=v.name.trim()||'Пользователь';state.settings.salaryDay=Math.min(31,Math.max(1,Math.trunc(num(v.salaryDay))||5));selectedPeriodKey=periodKeyForDate(new Date(),state.settings.salaryDay);foodPeriodKey=selectedPeriodKey;await commit();closeModal();});}
 function appIconModal(){
   const a=appearanceSettings();
-  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.10.2',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
+  openModal('Иконка приложения',[{name:'appIcon',label:'Изображение иконки',type:'file',crop:true,preview:a.appIcon||'./icons/apple-touch-icon.png?v=1.10.3',accept:'image/*',help:'На iPhone сохранённый значок может не обновиться автоматически. Для нового значка открой приложение в Safari и добавь его на экран Домой заново. Не очищай данные сайта.'}],async v=>{
     if(v.appIcon)a.appIcon=await imageToDataUrl(v.appIcon,512,cropOptions(v,'appIcon'));
     await commit();closeModal();
   },{extraAction:a.appIcon?{label:'Вернуть свинку',handler:async()=>{delete a.appIcon;await commit();closeModal();}}:null});

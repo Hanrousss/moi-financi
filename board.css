@@ -10,7 +10,15 @@ body.garden-interface{
   --on-accent:#ffdbf4;--shadow:none;--shadow-soft:none;
   background:var(--diary-bg);color:var(--diary-ink);font-family:var(--db-font)
 }
-body.garden-interface #app{padding-inline:17px}
+/* Match the approved 368px content column on narrower phones by reducing
+   only the outside gutters. Keep the typography and control sizes intact. */
+body.garden-interface{--db-page-gutter:17px}
+@media(min-width:375px) and (max-width:401px){
+  body.garden-interface{--db-page-gutter:clamp(8px,calc((100vw - 368px) / 2),17px)}
+  body.garden-interface:has(#home.active) #app{padding-inline:var(--db-page-gutter)}
+  body.garden-interface #app .garden-root .fg-room{margin-inline:calc(0px - var(--db-page-gutter))}
+}
+body.garden-interface #app{padding-inline:var(--db-page-gutter)}
 body.garden-interface #app>.topbar{padding:7px 0;min-height:59px;background:#19131f;color:var(--text);top:env(safe-area-inset-top,0px)}
 body.garden-interface #app>.topbar::before{background:#19131f;backdrop-filter:none;-webkit-backdrop-filter:none}
 body.garden-interface #app .garden-brand{font:820 23px/1.1 var(--db-font);letter-spacing:-1.35px;color:var(--text)}
@@ -25,7 +33,7 @@ body.garden-interface #app>.topbar #settingsBtn:before{
 body.garden-interface #app>.topbar #settingsBtn:active:before{background:#573e58}
 body.garden-interface #app #primaryNav{
   grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
-  bottom:calc(12px + var(--safe-bottom));border:0;width:min(calc(100% - 34px),486px);
+  bottom:calc(12px + var(--safe-bottom));border:0;width:min(calc(100% - var(--db-page-gutter) - var(--db-page-gutter)),486px);
   padding:5px;border-radius:26px;background:#2b2233;box-shadow:0 6px 12px #100a1755
 }
 body.garden-interface #app #primaryNav button{min-height:60px;padding:3px 0;gap:0;border-radius:21px;color:#d9cce0;font-family:var(--db-font)}

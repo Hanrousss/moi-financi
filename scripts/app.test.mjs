@@ -2137,3 +2137,18 @@ test('the calculator stays blank and the envelope labels appear before the coins
  assert.equal(end.last.opacity,1);
  assert.equal(end.smile.opacity,1);
 });
+
+test('settings unpin default housing and food without deleting plans; the choice persists', async () => {
+  const a=app();
+  a.run(`const month=selectedPeriod(); month.mandatory.housingPlan=90; month.foodAllocated=35; openCategoryPins();`);
+  assert.equal(a.value(`modal.fields.find(f=>f.name==='mandatory:housing').value`),true);
+  assert.equal(a.value(`modal.fields.find(f=>f.name==='category:food').value`),true);
+  const before=a.value(`({housing:month.mandatory.housingPlan,food:month.foodAllocated,selected:month.selectedCategoryIds,transactions:state.account.transactions})`);
+  await a.run(`modal.submit({'mandatory:housing':false,'category:food':false})`);
+  a.run(`state=cloneState(saved.at(-1)); openCategoryPins();`);
+  assert.equal(a.value(`modal.fields.find(f=>f.name==='mandatory:housing').value`),false);
+  assert.equal(a.value(`modal.fields.find(f=>f.name==='category:food').value`),false);
+  assert.deepEqual(a.value(`({housing:selectedPeriod().mandatory.housingPlan,food:selectedPeriod().foodAllocated,selected:selectedPeriod().selectedCategoryIds,transactions:state.account.transactions})`),before);
+  await a.run(`modal.submit({'mandatory:housing':true,'category:food':true})`);
+  assert.deepEqual(a.value(`[selectedPeriod().mandatory.pins,selectedPeriod().pinnedCategoryIds]`),[['housing'],['food']]);
+});

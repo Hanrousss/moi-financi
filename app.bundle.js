@@ -4001,7 +4001,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.10.15';
+const APP_BUILD='1.10.16';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -5245,8 +5245,30 @@ function pinnedMandatory(period){
   return Array.isArray(period.mandatory.pins)?period.mandatory.pins:['housing'];
 }
 
+function changePin(ids,id,pinned){
+  const remaining=ids.filter(item=>item!==id);
+  return pinned?[...remaining,id]:remaining;
+}
+
+function openCategoryPins(){
+  const period=selectedPeriod(), mandatory=[
+    {id:'housing',name:mandatoryLabel('housing')},
+    ...(mandatorySections(period).includes('payment')?[{id:'payment',name:sectionLabel('payments')}]:[])
+  ];
+  const categories=orderedMonthCategories(period);
+  const fields=[
+    ...mandatory.map(({id,name})=>({name:'mandatory:'+id,label:name,type:'checkbox',value:pinnedMandatory(period).includes(id)})),
+    ...categories.map(c=>({name:'category:'+c.id,label:categoryCaption(c),type:'checkbox',value:period.pinnedCategoryIds.includes(c.id)}))
+  ];
+  openModal('Закрепление · '+periodTitle(period.key),fields,async values=>{
+    for(const {id} of mandatory)period.mandatory.pins=changePin(pinnedMandatory(period),id,values['mandatory:'+id]);
+    for(const {id} of categories)period.pinnedCategoryIds=changePin(period.pinnedCategoryIds,id,values['category:'+id]);
+    await commit(true,{petReaction:false});closeModal();
+  });
+}
+
 function categoryPin(id,name,pinned,mandatory=false){
-  return `<button type="button" class="month-pin" ${mandatory?'data-pin-mandatory':'data-pin-category'}="${esc(id)}" aria-pressed="${pinned}" aria-label="Закрепить категорию «${esc(name)}»">${pinned?envelopePin:''}</button>`;
+  return `<button type="button" class="month-pin" ${mandatory?'data-pin-mandatory':'data-pin-category'}="${esc(id)}" aria-pressed="${pinned}" aria-label="${pinned?'Открепить':'Закрепить'} категорию «${esc(name)}»">${pinned?envelopePin:''}</button>`;
 }
 
 function monthRows(period,sections){
@@ -6599,11 +6621,11 @@ function bindOrderEditing(){
     if(fixedPin){
       e.preventDefault();e.stopImmediatePropagation();
       const p=selectedPeriod(),id=fixedPin.dataset.pinMandatory,ids=pinnedMandatory(p);
-      p.mandatory.pins=ids.includes(id)?ids.filter(item=>item!==id):[...ids,id];
+      p.mandatory.pins=changePin(ids,id,!ids.includes(id));
       commit();return;
     }
     const pin=e.target.closest('[data-pin-category]');
-    if(pin){e.preventDefault();e.stopImmediatePropagation();const p=selectedPeriod(),id=pin.dataset.pinCategory,ids=p.pinnedCategoryIds||[];p.pinnedCategoryIds=ids.includes(id)?ids.filter(x=>x!==id):[...ids,id];commit();return;}
+    if(pin){e.preventDefault();e.stopImmediatePropagation();const p=selectedPeriod(),id=pin.dataset.pinCategory,ids=p.pinnedCategoryIds||[];p.pinnedCategoryIds=changePin(ids,id,!ids.includes(id));commit();return;}
     const rename=e.target.closest('[data-rename-budget-category]');
     if(rename){
       const category=categoryById(rename.dataset.renameBudgetCategory);
@@ -6626,7 +6648,7 @@ function bindCategoryDragging(){
   let drag=null,frame=0;
   const scroll=()=>{if(!drag)return;const y=drag.y;let step=y<110?-12:y>window.innerHeight-125?12:0;if(step)window.scrollBy(0,step);frame=requestAnimationFrame(scroll);};
   document.addEventListener('pointerdown',event=>{
-    const handle=event.target.closest('[data-drag-category]')||(!event.target.closest('input,.row-edit-tools')&&event.target.closest('#categoryList.editing-order [data-month-category]'));if(!handle||event.button!==0)return;
+    const handle=event.target.closest('[data-drag-category]')||(!event.target.closest('input,.row-edit-tools,.month-pin')&&event.target.closest('#categoryList.editing-order [data-month-category]'));if(!handle||event.button!==0)return;
     const card=handle.closest('[data-month-category]'),list=card.parentElement;
     drag={handle,card,list,id:card.dataset.monthCategory,period:selectedPeriod(),y:event.clientY,changed:false};
     handle.setPointerCapture(event.pointerId);card.classList.add('category-dragging');event.preventDefault();frame=requestAnimationFrame(scroll);
@@ -6731,6 +6753,7 @@ function bindDelegatedEvents(){
     if(e.target.closest('[data-payment-card]')&&!e.target.closest('.settings-actions')){showPeriodLayer(selectedPeriod(),{panel:'payments'});return;}
     const mandatory=e.target.closest('[data-edit-mandatory]');if(mandatory){openMandatoryEditor(mandatory.dataset.editMandatory);return;}
     const editCategory=e.target.closest('[data-edit-category]');if(editCategory){openCategoryEditor(editCategory.dataset.editCategory);return;}
+    if(e.target.closest('[data-settings-category-pins]')){openCategoryPins();return;}
     const settingsCategory=e.target.closest('[data-settings-category]');if(settingsCategory){openCategoryEditor(settingsCategory.dataset.settingsCategory);return;}
     const navIcon=e.target.closest('[data-edit-nav-icon]');if(navIcon){navIconModal(navIcon.dataset.editNavIcon);return;}
     const foodExpense=e.target.closest('[data-food-expense]');if(foodExpense){foodExpenseModal(foodExpense.dataset.foodExpense||null);return;}

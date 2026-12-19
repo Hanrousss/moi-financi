@@ -29,10 +29,10 @@
   <link rel="manifest" href="./manifest-kopilochka.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/lifie-pig-180.png">
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/lifie-pig-32.png">
-  <link rel="stylesheet" href="./styles.css?v=1.10.15">
-  <link rel="stylesheet" href="./diary.css?v=1.10.15">
-  <link rel="stylesheet" href="./months.css?v=1.10.15">
-  <link rel="stylesheet" href="./board.css?v=1.10.15">
+  <link rel="stylesheet" href="./styles.css?v=1.10.16">
+  <link rel="stylesheet" href="./diary.css?v=1.10.16">
+  <link rel="stylesheet" href="./months.css?v=1.10.16">
+  <link rel="stylesheet" href="./board.css?v=1.10.16">
   <title>Делишки</title>
 </head>
 <body>
@@ -127,7 +127,7 @@
         <details class="settings-group settings-fold"><summary>Внешний вид</summary><div class="settings-stack"><button id="editAppearanceBtn" class="settings-row" hidden></button><button id="editAppIconBtn" class="settings-row"></button></div></details>
         <details class="settings-group settings-fold" hidden><summary>Разделы приложения</summary><div id="settingsAppSections" class="settings-stack"></div></details>
         <details class="settings-group settings-fold" hidden><summary>Нижнее меню</summary><div id="settingsNavIcons" class="settings-stack"></div></details>
-        <details class="settings-group settings-fold"><summary>Категории</summary><div class="section-row"><button id="settingsAddCategory" class="text-button"></button></div><div id="settingsCategories" class="settings-stack"></div></details>
+        <details class="settings-group settings-fold"><summary>Категории</summary><div class="section-row"><button id="settingsAddCategory" class="text-button"></button></div><button type="button" class="settings-row" data-settings-category-pins><span><b>Закрепление в бюджете</b><small>Выбрать, какие категории будут сверху</small></span></button><div id="settingsCategories" class="settings-stack"></div></details>
         <details class="settings-group settings-fold"><summary>Данные</summary><div class="settings-stack"><button id="exportBtn" class="settings-row"></button><label class="settings-row file-row" id="importLabel"><input id="importInput" type="file" accept="application/json"><span id="importContent"></span></label><button id="resetBtn" class="settings-row danger-row"></button></div></details>
         <p class="version-note">Данные хранятся локально на этом устройстве.</p>
       </section>
@@ -157,6 +157,6 @@
       setTimeout(()=>unavailable('Приложение загружается дольше обычного. Можно попробовать открыть снова, не удаляя данные.'),12000);
     })();
   </script>
-  <script id="finansiBundle" src="./app.bundle.js?v=1.10.15"></script>
+  <script id="finansiBundle" src="./app.bundle.js?v=1.10.16"></script>
 </body>
 </html>

@@ -26,8 +26,13 @@
       "checkedAt": "2026-12-25"
     }
   ],
-  "lastAttemptAt": "2026-12-24T23:05:32.162Z",
+  "lastAttemptAt": "2026-12-25T06:28:15.016Z",
   "failures": [
+    {
+      "store": "edostavka",
+      "key": "mushrooms",
+      "error": "locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for getByRole('heading', { name: 'Грибы шампиньоны, 250 г', exact: true, level: 1 }) to be visible\n"
+    },
     {
       "store": "green",
       "key": "cheese",

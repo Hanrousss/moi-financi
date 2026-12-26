@@ -19,7 +19,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.11.0';
+const APP_BUILD='1.11.1';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -1931,7 +1931,7 @@ function renderSettings(){
   const dashboardLabel=id=>cardLabels[id]||categoryCaption(categoryById(dashboardCategoryId(id)))||id;
   $('#settingsCategories').innerHTML=[...state.categories].sort((a,b)=>a.order-b.order).map(c=>`<button class="settings-row" data-settings-category="${c.id}"><span><span class="category-icon" style="${categoryColorStyle(c.color)}">${categoryIconHtml(c,20)}</span><span><b>${esc(categoryCaption(c))}</b><small>${c.visible?'Показывается':'Скрыта'} · ${c.kind==='food'?'по месяцу':['pet','gift'].includes(c.kind)?'расширенная':'обычная'}</small></span></span>${icon('chevronRight',18)}</button>`).join('');
   $('#exportBtn').innerHTML=`<span>${icon('download',20)}<b>Скачать полную резервную копию</b></span>${icon('chevronRight',18)}`;
-  $('#importContent').innerHTML=`<span>${icon('upload',20)}<b>Восстановить полную копию</b></span>${icon('chevronRight',18)}`;
+  $('#importContent').innerHTML=`<span>${icon('upload',20)}<b>Загрузить меню или полную копию</b></span>${icon('chevronRight',18)}`;
   $('#resetBtn').innerHTML=`<span>${icon('trash',20)}<b>Сбросить данные</b></span>${icon('chevronRight',18)}`;
 }
 
@@ -2587,7 +2587,15 @@ async function exportBackup(){
 async function importBackup(file){
   if(DEMO_STAGE!==null){toast('Импорт отключён в тестовом режиме.');return;}
   try{
-    const text=await file.text(), parsed=JSON.parse(text);
+    const text=await file.text(), parsed=JSON.parse(text.replace(/^\uFEFF/,''));
+    if(parsed?.kind==='delishki-menu-profile'){
+      if(!validPlannerProfile(parsed)||!parsed.week){
+        toast('Некорректный файл меню. Данные не изменены.');
+        return;
+      }
+      openMealPlanner(false,parsed);
+      return;
+    }
     const isFullBackup=parsed?.kind===BACKUP_KIND;
     const payload=isFullBackup?parsed.payload:parsed;
     if(isFullBackup&&parsed.checksum){
@@ -2717,7 +2725,7 @@ function bindStaticEvents(){
   $$('[data-birthdays]').forEach(button=>button.addEventListener('click',birthdayList));
   $('#topupGifts').addEventListener('click',()=>giftTransactionModal('topup'));$('#spendGifts').addEventListener('click',()=>giftTransactionModal('spend'));$('#addGiftPlan').addEventListener('click',()=>giftModal());
   $('#addPurchaseBtn').addEventListener('click',()=>purchaseModal());$('#addPaymentBtn').addEventListener('click',()=>paymentModal());$('#editGeneralBtn').addEventListener('click',generalModal);$('#editAppearanceBtn').addEventListener('click',appearanceModal);
-  $('#exportBtn').addEventListener('click',exportBackup);$('#importInput').addEventListener('change',e=>{const file=e.target.files?.[0];if(file)importBackup(file);e.target.value=''});$('#resetBtn').addEventListener('click',async()=>{if(!confirm('Сбросить все данные приложения?'))return;await clearState();state=seedState(new Date());selectedPeriodKey=periodKeyForDate(new Date(),state.settings);foodPeriodKey=selectedPeriodKey;await commit();setScreen('home');toast('Данные сброшены')});
+  $('#exportBtn').addEventListener('click',exportBackup);$('#importInput').addEventListener('change',async e=>{const input=e.target,file=input.files?.[0];try{if(file)await importBackup(file);}finally{input.value='';}});$('#resetBtn').addEventListener('click',async()=>{if(!confirm('Сбросить все данные приложения?'))return;await clearState();state=seedState(new Date());selectedPeriodKey=periodKeyForDate(new Date(),state.settings);foodPeriodKey=selectedPeriodKey;await commit();setScreen('home');toast('Данные сброшены')});
   $('#modalClose').addEventListener('click',closeModal);$('#modalCancel').addEventListener('click',closeModal);$('#modalBackdrop').addEventListener('click',e=>{if(e.target===e.currentTarget)closeModal()});
   $('#modalForm').addEventListener('submit',async e=>{
     e.preventDefault();if(modalSubmitting)return;
@@ -2855,7 +2863,7 @@ function validMealPlan(p){
     &&Array.isArray(p.meals)&&p.meals.length===7&&p.meals.every(row=>Array.isArray(row)&&row.length===4&&row.every(portion))
     &&[p.bought,p.home].every(items=>map(items,n=>int(n,0,1000000)))&&map(p.skipped,x=>typeof x==='boolean')&&map(p.moved,d=>int(d,-2,6));
 }
-function openMealPlanner(preferences=false){
+function openMealPlanner(preferences=false,importedProfile=null){
   if(document.getElementById('mealWindow'))return;
   const dialog=document.createElement('dialog'),frame=document.createElement('iframe');
   dialog.id='mealWindow';
@@ -2864,7 +2872,7 @@ function openMealPlanner(preferences=false){
   frame.title='Меню по дням';
   frame.style.cssText='border:0;width:100%;height:100%;display:block';
   frame.mealAPI={
-    preferences,
+    preferences,importedProfile,
     read:()=>cloneState(state.life?.mealPlanner??null),
     validProfile:validPlannerProfile,
     async write(plan){
@@ -2883,7 +2891,7 @@ function openMealPlanner(preferences=false){
   dialog.addEventListener('close',()=>{
     document.body.style.overflow=overflow;
     dialog.remove();
-    if(new URLSearchParams(location.search).get('section')==='menu'){
+    if(['menu','nutrition'].includes(new URLSearchParams(location.search).get('section'))){
       const url=new URL(location.href);
       url.searchParams.delete('section');
       history.replaceState(history.state,'',url);
@@ -3734,7 +3742,7 @@ async function init(){
     }
     if(DEMO_STAGE!=='home')startWelcome(true,DEMO_STAGE==='intro'?null:DEMO_STAGE==='rollover'?'rollover':Number(DEMO_STAGE));
   }else if(!saved)startWelcome(true);
-  if(route==='menu')openMealPlanner();
+  if(route==='menu'||route==='nutrition')openMealPlanner(route==='nutrition');
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
   window.addEventListener('focus',()=>refreshCurrentPeriod());
   setInterval(()=>{if(!document.hidden&&(periodKeyForDate(new Date(),state.settings)!==observedCurrentPeriodKey||gardenPetLastDay!==todayISO()))refreshCurrentPeriod();},60000);

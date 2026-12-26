@@ -627,19 +627,49 @@ function restore(p){
  if(!lastSaved)lastSaved=snapshot()
  go(0)
 }
+let pendingProfile=null
 async function loadProfile(file){
  if(!file)return
+ let data
  try{
   if(file.size>16384)throw Error()
-  const data=JSON.parse(await file.text())
-  if(data.kind!=='delishki-menu-profile'||!api.validProfile(data)||!data.week)throw Error()
-  if(!confirm('Применить меню и настройки из файла? Блюда этой недели и порции заменятся. Отметки покупок сохранятся.'))return
-  const {targets,count,week,bigger,show}=data
-  inPrefs=false
-  restore({targets,count,week,bigger,show,bought,home,days,monday:dayKey(dateAt(0))})
+  data=JSON.parse((await file.text()).replace(/^\uFEFF/,''))
+ }catch{toast('Не удалось прочитать файл. Выбери JSON с меню.');return}
+ if(data?.kind==='moi-dengi-full-backup'||data?.account&&data?.periods){
+  toast('Это полная копия. Открой «Настройки → Данные».');return
+ }
+ return prepareProfile(data)
+}
+async function prepareProfile(data){
+ if(data?.kind!=='delishki-menu-profile'||!api.validProfile(data)||!data.week){
+  toast('В файле нет меню на неделю. Данные не изменены.');return
+ }
+ const {targets,count,week,bigger,show}=data
+ pendingProfile={targets,count,week,bigger,show}
+ if(api.read()){
+  sheet('Загрузить меню?',cap('Изменятся блюда, порции и настройки питания. Отметки покупок сохранятся. Финансы останутся без изменений.')+gap+
+   bt('Применить меню','applyProfile()','primary')+gap+bt('Отмена','pendingProfile=null;closeSheet()','soft'))
+  return
+ }
+ return applyProfile()
+}
+async function applyProfile(){
+ if(!pendingProfile)return
+ const incoming=pendingProfile
+ pendingProfile=null
+ inPrefs=false
+ const before=snapshot()
+ try{
+  restore({...incoming,bought,home,days,monday:dayKey(dateAt(0))})
+  const imported=snapshot()
   await pending
-  if(lastSaved)toast('Моё меню загружено')
- }catch{toast('Выбери JSON с настройками меню из «Делишек».')}
+  if(!lastSaved)throw Error()
+  if(imported===lastSaved)toast('Моё меню и настройки питания сохранены')
+ }catch{
+  lastSaved=before
+  restore(JSON.parse(before))
+  toast('Меню не сохранилось. Проверь свободное место на устройстве.')
+ }
 }
 function day(d){
  const row=visibleMeals()[d]
@@ -819,9 +849,9 @@ function weightStep(){return '<div class="step">'+bt('−','manualStep(-1)','',(
 
 function markVeg(yes){vegGroups.forEach(([ids],i)=>$('veg'+i).checked=yes||!excluded.has(ids.split(' ')[0]))}
 function nutrition(){
-const transfer='<label class="import-menu">Загрузить моё меню из JSON<input hidden type="file" accept=".json,application/json" onchange="loadProfile(this.files[0]);this.value=String()"></label>'
+const transfer='<label class="import-menu">Загрузить моё меню из JSON<input hidden type="file" accept=".json,application/json" onchange="loadProfile(this.files[0]).finally(()=>this.value=String())"></label>'
 
-sheet('Питание','<h3>КБЖУ на день</h3>'+gap+cap('Заполни только те поля, которые хочешь учитывать при подборе порций.')+'<div class="panel macrogrid">'+['Энергия, ккал','Белки, г','Жиры, г','Углеводы, г'].map((h,i)=>'<label>'+h+'<input type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="—" id="v'+i+'" value="'+(targets[i]||'')+'"></label>').join('')+'</div><label class="between" style="min-height:50px">Предпочитать объёмные блюда<input id="bigger" type="checkbox" '+(bigger?'checked':'')+'></label><small>Выше в списке замен будут блюда с большим выходом при близких КБЖУ.</small>'+vegSettings()+'<label class="between" style="min-height:50px">Показывать КБЖУ в деталях<input type="checkbox" id="show" '+(show?'checked':'')+'></label>'+cap('Порции подбираются по округлённым количествам продуктов. Ручные правки сохранятся. Точное совпадение возможно не всегда.')+gap+bt('Сохранить и пересчитать','applySettings()','primary')+bt('Очистить поля','all.slice(0,4).forEach(i=>$(\'v\'+i).value=\'\')','text','style="width:100%"')+transfer)}
+sheet('Питание',transfer+gap+'<h3>КБЖУ на день</h3>'+gap+cap('Заполни только те поля, которые хочешь учитывать при подборе порций.')+'<div class="panel macrogrid">'+['Энергия, ккал','Белки, г','Жиры, г','Углеводы, г'].map((h,i)=>'<label>'+h+'<input type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="—" id="v'+i+'" value="'+(targets[i]||'')+'"></label>').join('')+'</div><label class="between" style="min-height:50px">Предпочитать объёмные блюда<input id="bigger" type="checkbox" '+(bigger?'checked':'')+'></label><small>Выше в списке замен будут блюда с большим выходом при близких КБЖУ.</small>'+vegSettings()+'<label class="between" style="min-height:50px">Показывать КБЖУ в деталях<input type="checkbox" id="show" '+(show?'checked':'')+'></label>'+cap('Порции подбираются по округлённым количествам продуктов. Ручные правки сохранятся. Точное совпадение возможно не всегда.')+gap+bt('Сохранить и пересчитать','applySettings()','primary')+bt('Очистить поля','all.slice(0,4).forEach(i=>$(\'v\'+i).value=\'\')','text','style="width:100%"'))}
 function applySettings(){
  const fields=all.slice(0,4).map(i=>$('v'+i));if(fields.some(el=>!el.reportValidity()))return
  targets=fields.map(el=>Number(el.value));show=$('show').checked;bigger=$('bigger').checked;excluded=excludedFrom(vegGroups.map((v,i)=>$('veg'+i).checked))
@@ -864,7 +894,8 @@ function resolvePreview(next){sheet('Какое меню оставить?',bt('
 
 if(api){
  restore(api.read())
- if(api.preferences){inPrefs=true;nutrition()}
+ if(api.importedProfile)prepareProfile(api.importedProfile)
+ else if(api.preferences){inPrefs=true;nutrition()}
 }else location.replace('./?section=menu')
 
 </script></body></html>

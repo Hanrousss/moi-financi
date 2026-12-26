@@ -28,6 +28,7 @@ function assertNoPersonalExports(dir) {
     let value;try{value=JSON.parse(fs.readFileSync(file,'utf8'));}catch{continue;}
     if(value&&typeof value==='object'&&(
       value.kind==='moi-dengi-full-backup'||
+      value.kind==='delishki-menu-profile'||value.life?.mealPlanner||
       value.payload?.periods&&value.payload?.account||
       value.periods&&value.account&&value.settings||
       value.nutrition?.weeks&&value.nutrition?.profile
@@ -59,8 +60,11 @@ const bundle = [
 // Fail the build before writing it if source syntax or release assets disagree.
 new vm.Script(bundle, {filename:'app.bundle.js'});
 new vm.Script(read('sw.js'), {filename:'sw.js'});
+const menuScript=read('menu.html').split('<script>')[1]?.split('</script>')[0];
+if(!menuScript)throw new Error('Missing daily menu');
+new vm.Script(menuScript,{filename:'menu.html'});
 const version=read('app.js').match(/const APP_BUILD='([^']+)'/)?.[1];
-if(!version||!read('index.html').includes(`app.bundle.js?v=${version}`)||!read('index.html').includes(`styles.css?v=${version}`)||!read('sw.js').includes(`private-v${version}`)||!read('sw.js').includes(`app.bundle.js?v=${version}`)||!read('sw.js').includes(`styles.css?v=${version}`)){
+if(!version||!read('sw.js').includes(`menu.html?v=${version}`)||!read('index.html').includes(`app.bundle.js?v=${version}`)||!read('index.html').includes(`styles.css?v=${version}`)||!read('sw.js').includes(`private-v${version}`)||!read('sw.js').includes(`app.bundle.js?v=${version}`)||!read('sw.js').includes(`styles.css?v=${version}`)){
   throw new Error('APP_BUILD, HTML assets and service worker must have the same version');
 }
 const core=read('sw.js').match(/const CORE=(\[[^;]+\]);/)?.[1];

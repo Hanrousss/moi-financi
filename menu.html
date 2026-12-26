@@ -1,0 +1,870 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover"><title>Делишки · Моё меню</title><style>
+*{box-sizing:border-box}body{margin:0;color:#342338;background:#f8f3ee;font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input{font:inherit;color:inherit}button{border:0;background:transparent;padding:0;cursor:pointer;line-height:1.25;text-align:left;touch-action:manipulation;-webkit-tap-highlight-color:transparent}button:disabled{opacity:.42;cursor:default}button:focus-visible,a:focus-visible{outline:3px solid #c779a7;outline-offset:2px}a{color:#80416a;text-underline-offset:4px}p,h1,h2,h3{margin:0}svg{vertical-align:middle;flex-shrink:0}img{object-fit:contain;display:block}button:active{opacity:.76}.page{min-height:100vh;display:grid;grid-template-columns: minmax(320px,470px) 406px;justify-content:center;align-items:center;gap:clamp(35px,8vw,150px);padding:30px 5%;background:radial-gradient(ellipse at 75% 50%,#eacde8,transparent 58%),#fbf7f2}.tag{display:flex;align-items:center;gap:14px;color:#764660;font-size:13px;font-weight:600}.tag b,.logo{font-size:23px;font-weight:820;letter-spacing:-1.35px}.tag b{color:#3e293c;border-right:1px solid #cdbdc9;padding-right:15px}h1,.article h2{font:normal clamp(48px,5.7vw,80px)/1.01 Georgia,serif;letter-spacing:-.05em;margin:28px 0 20px}h1 i{color:#984c72}.lead{max-width:400px;font-size:18px;color:#635260}.tour{margin:27px 0 22px;display:grid;gap:3px;max-width:407px}.tour button{display:flex;align-items:center;padding:11px 15px;gap:14px;border-radius:16px;font-weight:600;font-size:16px;min-height:49px}.tour button:hover{background:#ffffff80}.tour button.active{background:#fffaf7;box-shadow:0 4px 20px #59314d0b}.tour button span{font-size:12px;color:#9e5576;font-variant-numeric:tabular-nums}.tour button svg{margin-left:auto;color:#925474}.tour button small{display:none}.tour button.active small{display:block;color:#736170;font-size:14px;font-weight:400;line-height:1.38;margin-top:5px}.tour button.active svg{transform:rotate(90deg)}.links{display:flex;align-items:center;gap:24px;font-size:14px;flex-wrap:wrap}.links button{color:#715769}.links a{font-weight:600}.frame{--bg:#19131f;--card:#2c2334;--mid:#3c2f46;--text:#fff7ff;--muted:#ccbdd2;--pink:#ffb7df;--line:#46384e;--wine:#53304d;color:var(--text);background:var(--bg);height:clamp(718px,92vh,824px);border:7px solid #302535;box-shadow:0 25px 65px #42163b30,0 0 0 2px #ac94a7;border-radius:47px;position:relative;overflow:hidden;font:450 15px/1.32 ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.2px;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;isolation:isolate;color-scheme:dark}.frame button{min-height:44px;letter-spacing:inherit}.top,.between,.row,.title,.step,.sheethead{display:flex;align-items:center;gap:10px}.top,.between,.title,.sheethead{justify-content:space-between}.top{padding:9px 18px 3px}.settings,.round{width:44px;min-width:44px;border-radius:50%;display:grid;place-items:center;background:var(--mid);color:var(--pink)}.logo{letter-spacing:-1.2px}.title{padding:0 17px 8px;gap:4px}.title h2{font-size:29px;font-weight:680;letter-spacing:-.9px}.frame .text{color:var(--pink);font-weight:550;font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px}.switch{display:flex;background:var(--card);border-radius:16px;margin:0 17px 9px;padding:3px}.switch button{flex:1;text-align:center;border-radius:13px;font-size:14px;font-weight:550;color:var(--muted)}.switch button.on{background:var(--wine);color:#ffd4ec}.view,.sheet{overflow:auto;scrollbar-width:none;overscroll-behavior:contain}.view::-webkit-scrollbar,.sheet::-webkit-scrollbar{display:none}.view{padding:0 17px 16px;flex:1;min-height:0}.caption,.frame small{font-size:13px;color:var(--muted);line-height:1.42;display:block}.caption{padding:2px 2px 10px}.list,.panel{background:var(--card);border-radius:20px;padding:0 13px}.list>button,.line{display:flex;align-items:center;gap:11px;width:100%;padding:10px 0;border-bottom:1px solid var(--line);min-height:61px}.list>button:last-child,.line:last-child{border-bottom:0}.list>button:hover,.line button:hover{color:var(--pink)}.stamp{min-width:29px;text-align:center;color:var(--pink);font-weight:650;font-size:18px;line-height:1.15}.stamp small{font-size:12px;font-weight:500;line-height:1.2}.fill{flex:1;min-width:0}.mealtext{line-height:1.35;font-size:15px;text-wrap:pretty}.dot{color:var(--pink)}.list svg{color:#b79dbb}.plate{width:54px;height:54px;border-radius:17px;background:#fff2e4;flex-shrink:0;display:grid;place-items:center;overflow:hidden}.plate img{width:100%;height:100%;transform:scale(1.11)}.week .plate{width:42px;height:42px;border-radius:14px}.week>button{padding:8px 0;gap:9px;min-height:62px}.footer{padding:6px 17px 15px;background:var(--bg)}.primary,.soft{width:100%;border-radius:16px;min-height:49px!important;background:var(--pink);color:#311d30;font-weight:650;display:flex;align-items:center;justify-content:center;gap:9px;text-align:center;padding:9px}.soft{background:var(--mid);color:var(--pink)}.primary img{width:31px;height:31px}.frame h3{font-size:19px;font-weight:650;line-height:1.2;letter-spacing:-.4px}.dim{position:absolute;inset:0;background:#0d0911a8;display:flex;align-items:flex-end;z-index:5}.sheet{background:#231b2b;border-radius:27px 27px 0 0;width:100%;max-height:93%;padding:5px 17px 22px;box-shadow:0 -10px 60px #0002}.sheethead{padding:7px 0 13px;position:sticky;top:-5px;background:#231b2b;z-index:4}.sheethead h3{font-size:21px;flex:1}.sheethead .round{background:var(--card)}.panel{padding:14px;margin:0 0 10px}.panel p,.sheet p,.panel small,.sheet small{margin-top:5px}.panel p,.sheet p{line-height:1.45;font-size:14px}.panel>.between{gap:7px}.panel h3{margin:5px 0 7px}.panel .line:first-child{padding-top:0}.panel .line:last-child{padding-bottom:0}.vspace{height:13px}.frame .sub{font-size:13px;font-weight:600;color:var(--pink);margin:14px 0 8px}.accent{color:var(--pink)}.row .soft{flex:1}.step{gap:0;justify-content:space-between;background:#40314a;border-radius:16px;min-width:139px;font-weight:600}.step button{min-width:44px;text-align:center;font-size:21px;color:var(--pink)}.step span{text-align:center;min-width:49px}.days{display:grid;grid-template-columns:repeat(7,1fr);margin:12px 0;gap:2px}.frame .days button{border-radius:14px;min-height:66px;background:var(--card);text-align:center;font-weight:600;font-size:17px}.days button.pick{background:#673955;color:#ffdaec;box-shadow:inset 0 0 0 1px #b87299}.days .pick small{color:#ffdaec}.presets{display:flex;gap:6px;margin-bottom:8px}.presets button{background:var(--mid);border-radius:13px;text-align:center;flex:1;color:#f8d7f0;font-size:14px}.frame .choose{padding:8px 0;display:flex;align-items:center;gap:9px;width:100%;min-height:69px}.choose b{font-size:15px;font-weight:600}.choose small{margin:2px 0}.frame .check{min-width:44px;display:grid;place-items:center}.box{display:grid;place-items:center;width:22px;height:22px;border:1.5px solid #ac91b2;border-radius:8px;color:#372034}.box.done{background:var(--pink);border-color:var(--pink)}.done svg{color:#372034}.frame .product{gap:3px;padding:2px 0;min-height:51px}.product button.fill{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:14px}.product button.fill span:last-child{white-space:nowrap;color:var(--muted)}.strike{text-decoration:line-through;color:var(--muted)}.list.shop{padding:0 11px 0 1px}.note{border-radius:15px;background:#442c43;padding:13px;font-size:14px;color:#ffdaef;line-height:1.42;margin:12px 0}.macrogrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.macrogrid label{font-size:13px;color:var(--muted)}input[type=number]{background:var(--mid);color:white;display:block;width:100%;margin-top:5px;border:1px solid #55415e;border-radius:12px;padding:12px;font-size:16px}input[type=checkbox]{width:22px;height:22px;accent-color:var(--pink)}.article{padding:64px 6% 96px;max-width:1130px;margin:auto}.article h2{font-size:clamp(36px,4.7vw,60px)}.article h3{font-size:23px;font-weight:600;letter-spacing:-.6px}.article p{max-width:760px;margin:10px 0;color:#634d5f}.research{display:grid;grid-template-columns:1fr 1fr;gap:25px 42px;margin:30px 0 48px}.research section{padding-top:18px;border-top:1px solid #cebcca}.article a{font-size:14px;display:inline-block;margin:4px 12px 3px 0}.article li{margin:8px 0}.article ol{padding-left:22px}.article .back{margin-top:25px}.mobile{display:none}
+@media(min-width:801px) and (max-height:810px){.page{padding-block:14px}.frame{height:calc(100vh - 28px);min-height:697px}.week>button{min-height:59px;padding:7px 0}.top{padding-top:4px}.title{padding-bottom:3px}.footer{padding-bottom:10px}.tour{margin:20px 0}.tour button{min-height:46px;padding:9px 13px}h1{margin-top:18px}}
+@media(max-width:900px){.page{gap:25px;padding-inline:3%}}
+@media(max-width:800px){.page{display:block;min-height:0;background:#19131f;padding:0}.intro{display:none}.frame{border:none;border-radius:0;box-shadow:none;width:min(100%,480px);margin:auto;height:100vh;height:100dvh}.article{padding:35px 20px 60px}.research{grid-template-columns:1fr}.mobile{display:flex;justify-content:space-between;align-items:center;padding:15px 20px;font-size:14px}.mobile button{min-height:44px}.footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}.top{padding-top:max(7px,env(safe-area-inset-top))}}
+@media(max-width:370px){.week .plate{display:none}.view,.title,.top,.footer,.sheet{padding-inline:12px}.switch{margin-inline:12px}.week>button{min-height:57px}.frame .text{font-size:13px}.step{min-width:130px}.step span{min-width:42px}.title h2{font-size:26px}.week .mealtext{font-size:14px}.frame .switch button{font-size:13px}.frame .caption{font-size:12px}}
+.meal{padding:3px 13px 10px}.meal .choose{padding:0;min-height:56px}.meal .between small{margin-top:0}.meal .plate{width:47px;height:47px}.meal .choose small{margin-top:4px}.prep>summary{cursor:pointer;list-style:none}.prep>summary::-webkit-details-marker{display:none}.prep[open]>summary svg{transform:rotate(180deg)}.prep[open]>summary{margin-bottom:14px}.prep .note{padding:10px 12px}.frame .step span{min-width:50px}
+@media(min-width:801px) and (max-width:970px){.page{grid-template-columns:minmax(0,1fr) 389px}.intro h1{font-size:clamp(38px,5vw,47px)}.intro .lead{font-size:16px}.links{gap:10px}}
+.intro h1{font-size:clamp(44px,5vw,71px);margin:22px 0}
+#styles{display:grid;gap:8px;margin:12px 0 25px;max-width:435px}
+.stylebtn{padding:16px;border-radius:20px;display:grid;grid-template-columns:30px 1fr;align-items:start;gap:8px;background:#ffffff48;border:1px solid transparent}
+.stylebtn:hover{background:#ffffffa8}.stylebtn.on{background:#fffaf8;box-shadow:0 6px 24px #4423350c;border-color:#daafc8}
+.stylebtn>span{font-size:14px;font-weight:650;color:#92506e;line-height:24px}.stylebtn b{font-size:18px;line-height:24px;letter-spacing:-.4px}.stylebtn small{display:block;color:#71596a;font-size:14px;line-height:1.42;margin-top:5px}
+.frame .selector{display:flex;align-items:center;margin:0 1px 5px;min-height:44px;gap:6px;justify-content:space-between}
+.selector b{font-size:16px;font-weight:600}.selector .text{font-size:15px}
+.selector .side,.frame .inf{color:var(--pink);width:44px;display:grid;place-items:center}
+.frame .inf{color:var(--muted);width:34px}.headtitle{display:flex;align-items:center;gap:3px}
+.selector .side{background:var(--card);border-radius:16px}.selector .middle{display:flex;align-items:center;gap:10px;justify-content:center;flex:1}
+.selector .middle small{font-variant-numeric:tabular-nums;color:var(--muted)}
+.selector.chips{gap:4px;margin-inline:0}.chips button{font-size:14px;flex:auto;text-align:center;border-radius:16px;color:var(--muted);position:relative}
+.chips .selected{color:var(--pink);font-weight:620}.chips .selected::after{content:'';position:absolute;bottom:3px;height:2px;left:15%;right:15%;background:var(--pink);border-radius:3px}
+.frame .switch{margin-bottom:4px}.frame .choose.plan{gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.frame .plan b{font-size:17px}.plan small{line-height:1.38}.frame .plan svg{color:var(--pink)}
+.frame .previewfoot{display:flex;align-items:center;gap:14px}.previewfoot .primary{flex:1}.previewfoot .text{padding:0 8px}
+.frame .previewday{display:flex;align-items:center;gap:14px}
+.frame .hint{display:flex;align-items:center;gap:6px;font-size:13px;border-radius:14px;background:var(--mid);padding:4px 6px 4px 12px;color:#fae3f3;margin-bottom:8px}
+.frame .hint button{width:44px;flex-shrink:0;text-align:center}
+@media(max-width:800px){.mobile{display:flex;gap:5px;padding:6px 10px;height:52px;justify-content:center;background:#f8edf4}.mobile button{padding:0 10px;font-size:13px;min-height:38px;border-radius:13px}.mobile button.on{background:#53304d;color:#ffdeed}.frame{height:calc(100vh - 52px);height:calc(100dvh - 52px)}}
+@media(max-width:370px){.mobile button{font-size:12px;padding:0 7px}.selector.chips button{font-size:13px}.frame .inf{width:26px}.frame .side{width:40px}}
+#toast{position:absolute;left:22px;right:22px;bottom:85px;text-align:center;padding:11px 12px;border:1px solid #795575;background:var(--card);color:var(--text);border-radius:16px;box-shadow:0 6px 25px #120e1c88;font-size:14px;z-index:3;pointer-events:none}
+.demo{max-width:400px;font-size:14px;color:#705d69;margin:10px 0 16px}
+.steps p{display:flex;gap:12px;padding:7px 0}.steps p b{color:var(--pink)}.frame a{color:var(--pink);text-underline-offset:3px}
+.source{background:var(--card);padding:14px;border-radius:16px;margin-top:12px}.source small{margin:5px 0}.between b{flex-shrink:0}
+.frame .recipeSummary{padding:12px 0;color:var(--pink);cursor:pointer}
+.frame .gearGroup{display:flex;align-items:center;gap:7px}.frame .bookbtn{font-size:14px;color:var(--pink);padding:0 7px}
+.frame .sheethead h3{line-height:1.15}.frame .daypanel small{line-height:1.32}
+.frame .week>button{padding-block:7px;min-height:60px}.frame .mealtext{font-size:14.5px;line-height:1.33}.frame .selector{margin-bottom:5px}.frame .view{padding-bottom:7px}
+.frame .step{min-width:145px}.frame .step span{font-size:14px}.frame .soft{font-size:15px}
+@media(max-width:800px){.frame{height:100vh;height:100dvh}.top{padding-top:max(6px,env(safe-area-inset-top))}}
+@media(max-width:380px){.frame .week .plate{display:none}.frame .step{min-width:132px}.frame .mealtext{font-size:14px}.frame .sheethead h3{font-size:19px}}
+.frame .extra{margin:12px 0;padding:12px;border-radius:14px;background:var(--mid)}.frame .extra p{line-height:1.5}.frame .extra b{font-size:14px;color:var(--pink)}.frame .extra small{margin-top:5px}.frame .macrogrid label{font-size:14px}.frame .sheet input[type=checkbox]{flex-shrink:0}.veg{margin-top:7px}.veg .line{min-height:44px;padding-block:4px}.veg summary{font-weight:600}.frame .sheet .veg small{margin:4px 0 8px}
+html,body{background:#19131f;overflow:hidden}
+body .frame{border:none;border-radius:0;box-shadow:none;width:min(100%,520px);margin:auto;height:100vh;height:100dvh;min-height:0}
+.frame .top{padding-top:max(6px,env(safe-area-inset-top))}.frame .logo{min-height:44px}
+.frame .sheet{padding-bottom:max(18px,env(safe-area-inset-bottom))}.frame .footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.dish{scroll-margin:60px;padding:0 12px}.dish summary{display:flex;align-items:center;gap:10px;padding-block:13px;cursor:pointer;list-style:none}
+.dish summary::-webkit-details-marker{display:none}.dish .plate{width:46px;height:46px;border-radius:14px}
+.dish summary small{margin:0}.dish summary b{display:block;font-weight:600;line-height:1.28;margin:3px 0}
+.dish .reveal{display:flex;align-items:center;font-size:13px;color:var(--pink);gap:3px}
+.dish[open] .reveal svg{transform:rotate(180deg)}.dish[open]{padding-bottom:14px}.dish[open] summary{border-bottom:1px solid var(--line);margin-bottom:10px}
+.dish .recipe-actions{margin-top:14px}.dish .source{background:#241c2a}
+.frame .import-menu{display:block;padding:13px 0;color:var(--pink);cursor:pointer;text-align:center}
+@media(max-width:365px){.dish .plate{display:none}.frame .logo{font-size:20px}}
+</style></head>
+<body><div class="frame" id="phone"><div class="top"><button class="logo" onclick="leave()" aria-label="Назад в Делишки">‹ делишки</button><div class="gearGroup"><button class="bookbtn" onclick="book()">Рецепты</button><button class="settings" aria-label="Настройки питания" onclick="nutrition()" id="gear"></button></div></div><div class="title"><div class="headtitle"><h2>Меню</h2><div id="info"></div></div><button class="text" id="date" onclick="dates()"></button></div><nav class="switch" id="tabs"></nav><div class="view" id="view"></div><div class="footer" id="foot"></div><div id="toast" role="status" hidden></div><div id="overlay"></div></div>
+<script>
+const links={"oz":"https://goodlooker.ru/poleznij-zavtrak.html","fit":"https://fitstars.ru/blog/nutrition/desyat-bystryh-i-poleznyh-zavtrakov-ot-kotoryh-ne-popravishsya","msh":"https://hungryhealthyhappy.com/creamy-mushrooms-on-toast/","baked":"https://pp-day.ru/recepty/zapechennye-yabloki-s-tvorogom/","rpd":"https://fitfoodiefinds.com/healthy-rice-pudding/","mp":"https://ifoodreal.com/turkey-tetrazzini/","sal":"https://www.skinnytaste.com/chickpea-egg-salad/","soup":"https://ifoodreal.com/healthy-chicken-wild-rice-soup/","pas":"https://www.skinnytaste.com/one-pot-spaghetti-and-meat-sauce-stove-top-recipe/","nood":"https://www.wellplated.com/beef-lo-mein/","chick":"https://goodlooker.ru/pp-recepty-iz-kurinoj-grudki.html","pz":"https://hungryhealthyhappy.com/tortilla-pizza/","pot":"https://ifoodreal.com/one-pan-chicken-potatoes/","sauce":"https://hungryhealthyhappy.com/easy-turkey-bolognese/","broc":"https://pp-day.ru/recepty/kurinaya-grudka-s-brokkoli/","patty":"https://pp-day.ru/recepty/kurinye-kotlety-v-duhovke/","sn":"https://goodlooker.ru/perekusy-pered-snom.html","sp":"https://goodlooker.ru/perekus-200-kkal.html","sm":"https://goodlooker.ru/smuzi-iz-tvoroga.html","to":"https://goodlooker.ru/pp-recepty-iz-tvoroga.html","temp":"https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures","c":"https://www.gov.uk/government/publications/how-to-chill-freeze-and-defrost-food-safely/how-to-chill-freeze-and-defrost-food-safely"},R={
+ "b2": {
+  "t": "Яблочные оладьи на рисовой муке",
+  "s": "Оладьи с яблоком",
+  "g": {
+   "apple": 150,
+   "egg": 50,
+   "rflour": 55,
+   "yogurt": 60
+  },
+  "m": 20,
+  "img": "./assets/cookbook/b2.webp",
+  "ref": "oz",
+  "source": "Goodlooker",
+  "original": "Завтраки, № 6 · Яблочные оладьи",
+  "y": 225,
+  "steps": [
+   "Натри яблоко и отожми лишний сок. Смешай мякоть с яйцом и мукой.",
+   "Выкладывай небольшими порциями на антипригарную сковороду. Под крышкой пропеки с двух сторон до готовности в центре. Подай с йогуртом."
+  ],
+  "change": "Добавили йогурт для подачи. Готовим на сухой сковороде, сладость даёт яблоко."
+ },
+ "b3": {
+  "t": "Омлет с шампиньонами, фасолью и томатами",
+  "s": "Омлет с грибами",
+  "g": {
+   "egg": 100,
+   "beans": 90,
+   "mushrooms": 90,
+   "tomato": 100,
+   "herbs": 5
+  },
+  "m": 20,
+  "img": "./assets/cookbook/b3.webp",
+  "ref": "oz",
+  "source": "Goodlooker",
+  "original": "Завтраки, № 24 · Яичница с грибами и овощами",
+  "y": 350,
+  "steps": [
+   "Нарежь грибы и помидоры. Прогрей с ложкой воды на сковороде, пока не уйдёт лишняя жидкость.",
+   "Добавь промытую фасоль. Залей взбитыми яйцами и доведи под крышкой до полного схватывания. Посыпь зеленью."
+  ],
+  "change": "Сделали омлет на одну тарелку. Грибы тушим с водой."
+ },
+ "b5": {
+  "t": "Тосты с творожной пастой и зеленью",
+  "s": "Тосты с творогом",
+  "g": {
+   "cottage": 140,
+   "bread": 80,
+   "yogurt": 25,
+   "herbs": 5,
+   "garlic": 2
+  },
+  "m": 10,
+  "img": "./assets/cookbook/b5.webp",
+  "ref": "oz",
+  "source": "Goodlooker",
+  "original": "Завтраки, № 14 · Бутерброды с творогом",
+  "y": 250,
+  "steps": [
+   "Измельчи зелень и чеснок, разомни вместе с творогом и йогуртом.",
+   "Подсуши хлеб и намажь пасту перед подачей."
+  ],
+  "change": "Вместо сметаны взяли густой йогурт."
+ },
+ "l3": {
+  "t": "Паста с курицей, грибами и сыром",
+  "s": "Паста с курицей",
+  "g": {
+   "chicken": 140,
+   "pasta": 70,
+   "mushrooms": 90,
+   "milk": 100,
+   "cheese": 25,
+   "onion": 30
+  },
+  "m": 40,
+  "img": "./assets/cookbook/l3.webp",
+  "ref": "mp",
+  "source": "iFoodReal",
+  "original": "One Pot Turkey Tetrazzini",
+  "y": 450,
+  "steps": [
+   "Отвари филе до готовности и нарежь. Сохрани немного бульона.",
+   "В сотейнике потуши лук и грибы с бульоном. Добавь пасту, молоко и столько бульона, чтобы покрыть макароны.",
+   "Вари, помешивая, до мягкости пасты. Верни курицу, прогрей и расплавь сыр."
+  ],
+  "change": "Вместо готовой индейки берём куриное филе. Упростили овощи и сыр, убрали масло и панировку."
+ },
+ "d1": {
+  "t": "Шаурма с курицей и йогуртовым соусом",
+  "s": "Шаурма",
+  "g": {
+   "chicken": 140,
+   "lavash": 80,
+   "cabbage": 50,
+   "tomato": 60,
+   "cucumber": 50,
+   "yogurt": 50,
+   "mustard": 5,
+   "garlic": 3
+  },
+  "m": 30,
+  "img": "./assets/cookbook/d1.webp",
+  "ref": "chick",
+  "source": "Goodlooker",
+  "original": "Сложные рецепты, № 6 · Шаурма с курицей",
+  "y": 375,
+  "steps": [
+   "Отвари филе до готовности, нарежь полосками. Тонко нашинкуй капусту, огурец и помидор.",
+   "Смешай йогурт с горчицей и чесноком. Разложи начинку и соус на лаваше, подверни края и сверни."
+  ],
+  "change": "Пекинскую капусту заменили белокочанной. Выразили порцию лаваша и овощей в граммах."
+ },
+ "d6": {
+  "t": "Пицца на лаваше с томатами и сыром",
+  "s": "Пицца на лаваше",
+  "g": {
+   "lavash": 80,
+   "passata": 45,
+   "tomato": 100,
+   "cheese": 55,
+   "garlic": 2,
+   "herbs": 5
+  },
+  "m": 20,
+  "img": "./assets/cookbook/d6.webp",
+  "ref": "pz",
+  "source": "Hungry Healthy Happy",
+  "original": "Tortilla Pizza",
+  "y": 250,
+  "steps": [
+   "Положи лаваш на противень. Смешай томаты из банки с чесноком и смажь основу.",
+   "Добавь свежие помидоры и сыр. Подрумянь при 200 °C за 5–10 минут, следи за краями. Зелень добавь после духовки."
+  ],
+  "change": "Вместо тортильи взяли лаваш. Оставили один вид сыра и свежую зелень, без масла."
+ },
+ "snack": {
+  "t": "Зелёное яблоко с сыром",
+  "s": "Яблоко с сыром",
+  "g": {
+   "apple": 130,
+   "cheese": 40
+  },
+  "m": 5,
+  "img": "./assets/cookbook/snack.webp",
+  "ref": "sp",
+  "source": "Goodlooker",
+  "original": "Перекусы, № 13 · Зелёное яблоко с сыром",
+  "y": 170,
+  "steps": [
+   "Вымой яблоко, удали сердцевину и нарежь дольками. Сыр нарежь ломтиками и подай вместе."
+  ],
+  "change": "Вместо конкретного сорта маасдам используем полутвёрдый сыр. Базовые количества сохранены."
+ },
+ "b8": {
+  "t": "Лаваш с творогом и зеленью",
+  "s": "Рулет с зеленью",
+  "g": {
+   "lavash": 80,
+   "cottage": 150,
+   "herbs": 10
+  },
+  "m": 25,
+  "img": "./assets/cookbook/b8.webp",
+  "ref": "fit",
+  "source": "FitStars",
+  "original": "Лаваш с творогом и зеленью",
+  "y": 225,
+  "steps": [
+   "Смешай творог с мелко нарезанной зеленью. Распредели по лавашу, подверни края и сверни.",
+   "Положи швом вниз на пергамент, слегка смочи верх водой. Запекай при 180 °C около 10–15 минут до хрустящей корочки."
+  ],
+  "change": "Сократили начинку до одной порции. Пропустили смазывание желтком."
+ },
+ "b9": {
+  "t": "Горячие тосты с грибами и сыром",
+  "s": "Грибные тосты",
+  "g": {
+   "bread": 80,
+   "mushrooms": 150,
+   "onion": 30,
+   "yogurt": 40,
+   "cheese": 30,
+   "lemon": 5,
+   "mustard": 5,
+   "herbs": 5
+  },
+  "m": 20,
+  "img": "./assets/cookbook/b9.webp",
+  "ref": "msh",
+  "source": "Hungry Healthy Happy",
+  "original": "Creamy Mushrooms on Toast",
+  "y": 275,
+  "steps": [
+   "Подсуши хлеб. Потуши грибы и лук с ложкой воды, затем выпари жидкость.",
+   "Вмешай сыр. Сними с огня и добавь йогурт, горчицу и лимонный сок. Разложи на хлебе и посыпь зеленью."
+  ],
+  "change": "Вместо шалота взяли обычный лук, вместо крем-фреш — йогурт. Масло исключили."
+ },
+ "b13": {
+  "t": "Яблоки под творожно-йогуртовой заливкой",
+  "s": "Запеканка с яблоком",
+  "g": {
+   "apple": 170,
+   "cottage": 130,
+   "yogurt": 60,
+   "egg": 50,
+   "lemon": 5
+  },
+  "m": 40,
+  "img": "./assets/cookbook/b13.webp",
+  "ref": "baked",
+  "source": "PP Day",
+  "original": "Запечённые яблоки с творогом",
+  "y": 350,
+  "steps": [
+   "Нарежь яблоко и сбрызни лимонным соком. Выложи в небольшую форму.",
+   "Взбей яйцо с творогом и йогуртом. Залей яблоки и запекай при 180 °C около 25–30 минут до готовности в центре."
+  ],
+  "change": "На одну форму берём целое яйцо. Пересчитали соотношение яблок и заливки, подсластитель не добавляем."
+ },
+ "b16": {
+  "t": "Молочный пудинг из бурого риса с клубникой",
+  "s": "Рис с клубникой",
+  "g": {
+   "brown": 60,
+   "milk": 300,
+   "cinnamon": 1,
+   "berries": 90
+  },
+  "m": 75,
+  "img": "./assets/cookbook/b16.webp",
+  "ref": "rpd",
+  "source": "Fit Foodie Finds",
+  "original": "Brown Rice Pudding",
+  "y": 350,
+  "steps": [
+   "Вари промытый бурый рис с корицей в большей части молока на слабом огне под крышкой. Периодически помешивай.",
+   "Постепенно доливай оставшееся молоко и при необходимости воду. Вари до мягкости, всего примерно 55–65 минут. Свежую клубнику добавь при подаче."
+  ],
+  "change": "Коровье молоко заменяет миндальное. Клубника даёт сладость вместо сиропа, ваниль убрали."
+ },
+ "l9": {
+  "t": "Нут с яйцом, огурцом и зеленью",
+  "s": "Салат с нутом",
+  "g": {
+   "chickpeas": 170,
+   "egg": 100,
+   "cucumber": 100,
+   "onion": 20,
+   "vinegar": 5,
+   "herbs": 5,
+   "oil": 5
+  },
+  "m": 20,
+  "img": "./assets/cookbook/l9.webp",
+  "ref": "sal",
+  "source": "Skinnytaste",
+  "original": "Chickpea Egg Salad",
+  "y": 400,
+  "steps": [
+   "Свари яйца вкрутую, остуди, очисти и нарежь. Промой нут и дай стечь воде.",
+   "Добавь нарезанный огурец, лук и зелень. Смешай с уксусом и маслом, сверху разложи яйца."
+  ],
+  "change": "Добавили огурец, заменили красный лук обычным. Нут считаем без жидкости."
+ },
+ "l12": {
+  "t": "Куриный суп с рисом, грибами и молоком",
+  "s": "Куриный суп",
+  "g": {
+   "chicken": 120,
+   "rice": 35,
+   "mushrooms": 50,
+   "onion": 20,
+   "carrot": 40,
+   "potato": 70,
+   "garlic": 3,
+   "milk": 60,
+   "herbs": 5
+  },
+  "m": 45,
+  "img": "./assets/cookbook/l12.webp",
+  "ref": "soup",
+  "source": "iFoodReal",
+  "original": "Healthy Chicken Wild Rice Soup",
+  "y": 550,
+  "steps": [
+   "Нарежь овощи и грибы. Потуши их в кастрюле с небольшим количеством воды.",
+   "Добавь нарезанное филе и картофель. Залей водой, доведи до кипения и вари до готовности курицы и овощей.",
+   "В день подачи свари рис отдельно. Часть картофеля разомни в бульоне, добавь молоко и рис. Прогрей и посыпь зеленью."
+  ],
+  "change": "Дикий рис заменили обычным и варим отдельно. Для основы убрали сельдерей, горчицу и масло."
+ },
+ "l13": {
+  "t": "Спагетти с фаршем и томатами в одной кастрюле",
+  "s": "Паста с фаршем",
+  "g": {
+   "pasta": 75,
+   "mince": 140,
+   "passata": 180,
+   "onion": 35,
+   "garlic": 3,
+   "basil": 5
+  },
+  "m": 30,
+  "img": "./assets/cookbook/l13.webp",
+  "ref": "pas",
+  "source": "Skinnytaste",
+  "original": "One-Pot Spaghetti and Meat Sauce",
+  "y": 425,
+  "steps": [
+   "В глубоком сотейнике прогрей фарш, разбивая комочки. Добавь лук и чеснок и готовь до мягкости лука.",
+   "Влей томаты и воду. Погрузи в соус спагетти и готовь под крышкой до мягкости пасты и готовности фарша. В конце добавь базилик."
+  ],
+  "change": "Используем куриный фарш вместо говяжьего и протёртые томаты вместо рубленых."
+ },
+ "l16": {
+  "t": "Говядина с лапшой и брокколи",
+  "s": "Лапша с говядиной",
+  "g": {
+   "beef": 150,
+   "noodles": 70,
+   "broccoli": 140,
+   "carrot": 50,
+   "soy": 15,
+   "ginger": 5,
+   "garlic": 3
+  },
+  "m": 35,
+  "img": "./assets/cookbook/l16.webp",
+  "ref": "nood",
+  "source": "Well Plated",
+  "original": "Beef Lo Mein",
+  "y": 475,
+  "steps": [
+   "Свари и откинь лапшу. Нарежь говядину поперёк волокон тонкими полосками.",
+   "Готовь мясо в горячей антипригарной сковороде до готовности. Выложи на чистую тарелку. Протуши морковь и брокколи с водой.",
+   "Соедини лапшу, мясо и овощи. Добавь соевый соус, имбирь и чеснок, прогрей вместе."
+  ],
+  "change": "Упростили соус, оставили два овоща. Готовим с водой, без масла и предварительного маринования."
+ },
+ "d11": {
+  "t": "Курица с картофелем и помидорами на одном противне",
+  "s": "Курица с картошкой",
+  "g": {
+   "chicken": 160,
+   "potato": 250,
+   "tomato": 130,
+   "garlic": 4,
+   "lemon": 10,
+   "herbs": 5
+  },
+  "m": 50,
+  "img": "./assets/cookbook/d11.webp",
+  "ref": "pot",
+  "source": "iFoodReal",
+  "original": "One Pan Chicken and Potatoes",
+  "y": 475,
+  "steps": [
+   "Нарежь картофель небольшими кусочками, филе — плоскими ломтиками. Добавь помидоры, чеснок и сок лимона.",
+   "Разложи на пергаменте одним слоем и запекай при 215 °C примерно 30–35 минут. Проверь готовность курицы и мягкость картофеля. Добавь зелень."
+  ],
+  "change": "Запекаем на пергаменте без масла. Используем обычные помидоры и мелко нарезанный картофель."
+ },
+ "d12": {
+  "t": "Рис с болоньезе из индейки",
+  "s": "Рис с индейкой",
+  "g": {
+   "turkey": 150,
+   "carrot": 40,
+   "onion": 35,
+   "mushrooms": 45,
+   "passata": 150,
+   "garlic": 3,
+   "rice": 65
+  },
+  "m": 40,
+  "img": "./assets/cookbook/d12.webp",
+  "ref": "sauce",
+  "source": "Hungry Healthy Happy",
+  "original": "Easy Turkey Bolognese",
+  "y": 525,
+  "steps": [
+   "Потуши лук, морковь и грибы в сотейнике с небольшим количеством воды. Добавь фарш и разбей комочки.",
+   "Вмешай томаты и чеснок. Туши на слабом огне до полной готовности индейки, около 15 минут.",
+   "Отдельно свари рис и подай с горячим соусом."
+  ],
+  "change": "Источник описывает соус. Убрали вино, масло и вустерский соус, используем протёртые томаты. Рис — наш вариант гарнира."
+ },
+ "d13": {
+  "t": "Тушёная курица с брокколи и картофелем",
+  "s": "Курица с брокколи",
+  "g": {
+   "chicken": 150,
+   "broccoli": 140,
+   "carrot": 50,
+   "onion": 30,
+   "garlic": 3,
+   "potato": 180
+  },
+  "m": 35,
+  "img": "./assets/cookbook/d13.webp",
+  "ref": "broc",
+  "source": "PP Day",
+  "original": "Куриная грудка с брокколи",
+  "y": 500,
+  "steps": [
+   "Отвари картофель для гарнира. Тонко нарежь морковь, лук и чеснок, потуши с ложкой воды.",
+   "Добавь кусочки курицы и готовь под крышкой. В конце положи брокколи. Проверь готовность филе и подай с картофелем."
+  ],
+  "change": "Добавили гарнир и заменили обжаривание тушением."
+ },
+ "d14": {
+  "t": "Картофельное пюре с болоньезе из индейки",
+  "s": "Пюре с индейкой",
+  "g": {
+   "turkey": 150,
+   "carrot": 40,
+   "onion": 35,
+   "mushrooms": 45,
+   "passata": 150,
+   "garlic": 3,
+   "potato": 230,
+   "milk": 50
+  },
+  "m": 40,
+  "img": "./assets/cookbook/d14.webp",
+  "ref": "sauce",
+  "source": "Hungry Healthy Happy",
+  "original": "Easy Turkey Bolognese",
+  "y": 525,
+  "steps": [
+   "Потуши лук, морковь и грибы в сотейнике с небольшим количеством воды. Добавь фарш и разбей комочки.",
+   "Вмешай томаты и чеснок. Туши на слабом огне до полной готовности индейки, около 15 минут.",
+   "Отвари картофель и разомни с тёплым молоком. Выложи соус поверх пюре."
+  ],
+  "change": "Источник описывает соус. Убрали вино, масло и вустерский соус, используем протёртые томаты. Пюре — наш вариант гарнира."
+ },
+ "d15": {
+  "t": "Запечённые куриные котлеты с кабачком и салатом",
+  "s": "Котлеты с салатом",
+  "g": {
+   "mince": 160,
+   "carrot": 50,
+   "zucchini": 70,
+   "egg": 50,
+   "onion": 35,
+   "cabbage": 130,
+   "yogurt": 45
+  },
+  "m": 45,
+  "img": "./assets/cookbook/d15.webp",
+  "ref": "patty",
+  "source": "PP Day",
+  "original": "Куриные котлеты в духовке",
+  "y": 425,
+  "steps": [
+   "Натри морковь и кабачок, отожми лишнюю воду. Смешай с фаршем, измельчённым луком и яйцом.",
+   "Сформируй плоские котлеты. Запекай на пергаменте при 180 °C примерно 25–30 минут до готовности внутри.",
+   "Нашинкуй капусту, разомни и заправь йогуртом перед подачей."
+  ],
+  "change": "На порцию идёт одно целое яйцо. К котлетам добавили салат из капусты."
+ },
+ "s2": {
+  "t": "Греческий йогурт со свежей клубникой",
+  "s": "Йогурт с ягодами",
+  "g": {
+   "yogurt": 140,
+   "berries": 100
+  },
+  "m": 5,
+  "img": "./assets/cookbook/s2.webp",
+  "ref": "sn",
+  "source": "Goodlooker",
+  "original": "Перекусы, № 2 · Йогурт с ягодами",
+  "y": 240,
+  "steps": [
+   "Вымой клубнику, обсуши, убери хвостики и нарежь.",
+   "Выложи на холодный йогурт перед подачей."
+  ],
+  "change": "Сохранили исходный состав и базовые количества."
+ },
+ "s5": {
+  "t": "Шоколадный смузи с творогом",
+  "s": "Шоколадный смузи",
+  "g": {
+   "yogurt": 110,
+   "cottage": 80,
+   "cocoa": 10,
+   "banana": 50
+  },
+  "m": 5,
+  "img": "./assets/cookbook/s5.webp",
+  "ref": "sm",
+  "source": "Goodlooker",
+  "original": "Смузи, № 2 · Шоколадный смузи",
+  "y": 250,
+  "steps": [
+   "Разомни банан. Размешай какао в йогурте.",
+   "Добавь творог и банан. Взбей до однородности, при желании разбавь водой."
+  ],
+  "change": "Взяли творог 5% и добавили банан, уменьшили количество какао."
+ },
+ "s6": {
+  "t": "Яблоко с творогом, изюмом и орехами",
+  "s": "Печёное яблоко",
+  "g": {
+   "apple": 180,
+   "cottage": 60,
+   "nuts": 10,
+   "raisins": 10,
+   "cinnamon": 1
+  },
+  "m": 30,
+  "img": "./assets/cookbook/s6.webp",
+  "ref": "to",
+  "source": "Goodlooker",
+  "original": "Лёгкие рецепты, № 1 · Яблоки с творогом",
+  "y": 225,
+  "steps": [
+   "Вырежи сердцевину яблока, сохрани дно. Смешай творог с промытым изюмом, рублеными орехами и корицей.",
+   "Наполни яблоко. Оставшуюся начинку выложи рядом в форме. Запекай при 180 °C до мягкости, примерно 20 минут."
+  ],
+  "change": "Увеличили количество начинки. Подсластитель не добавляем."
+ }
+},P={"egg":["Яйца",[143,12.6,9.5,0.7]],"chicken":["Куриное филе",[113,23.6,1.9,0]],"beef":["Говядина нежирная без кости",[158,21,8,0]],"mince":["Куриный фарш, 8% жира",[152,20,8,0]],"cheese":["Сыр полутвёрдый",[350,25,27,0]],"milk":["Молоко 2,5%",[53,2.8,2.5,4.7]],"cottage":["Творог 5%",[117,16.5,5,1.5]],"yogurt":["Греческий йогурт 2%",[66.8,8,2,4.2]],"lavash":["Лаваш тонкий",[280,8,1,58]],"bread":["Цельнозерновой хлеб",[240,8,3,45]],"rice":["Рис",[350,7,1,78]],"pasta":["Макароны",[350,12,1.5,71]],"noodles":["Лапша пшеничная без приправ",[350,12,1.5,71]],"oil":["Масло растительное",[900,0,100,0]],"soy":["Соевый соус",[55,3.5,0,10]],"passata":["Томаты протёртые без масла",[30,1.5,0.2,5]],"mushrooms":["Шампиньоны",[22,3.1,0.3,3.3]],"cucumber":["Огурцы",[15,0.7,0.1,3]],"tomato":["Помидоры",[20,1,0.2,3]],"cabbage":["Капуста белокочанная",[25,1.3,0.1,5.8]],"carrot":["Морковь",[40,1,0.2,9]],"onion":["Лук репчатый",[40,1.1,0.1,9]],"potato":["Картофель",[77,2,0.1,17]],"apple":["Яблоки",[52,0.3,0.2,14]],"berries":["Клубника свежая",[45,0.8,0.4,9]],"garlic":["Чеснок",[149,6.4,0.5,33]],"ginger":["Имбирь",[80,1.8,0.8,18]],"broccoli":["Брокколи замороженная",[34,2.8,0.4,5]],"banana":["Банан без кожуры",[89,1.1,0.3,22.8]],"cocoa":["Какао-порошок без сахара",[289,24,15,10]],"chickpeas":["Нут консервированный без жидкости",[120,6.4,2.2,18.4]],"cinnamon":["Корица молотая",[247,4,1.2,27.5]],"herbs":["Зелень",[36,3,0.8,6]],"mustard":["Горчица",[60,3.7,3.3,5.8]],"lemon":["Лимонный сок",[22,0.4,0.2,6.9]],"zucchini":["Кабачок",[17,1.2,0.3,3.1]],"turkey":["Фарш индейки, 8% жира",[152,20,8,0]],"nuts":["Грецкие орехи",[654,15.2,65.2,13.7]],"raisins":["Изюм",[299,3.1,0.5,79.2]],"rflour":["Мука рисовая",[366,6,1.4,80]],"vinegar":["Уксус яблочный",[21,0,0,0.9]],"brown":["Рис бурый",[365,7.5,2.7,76]],"beans":["Фасоль красная без жидкости",[110,7.5,0.5,19]],"basil":["Базилик",[23,3,0.6,2.7]]},bag='./assets/board/bag.png';
+const $=id=>document.getElementById(id),paths={right:'M9 5l7 7-7 7',back:'M15 5l-7 7 7 7',down:'M5 9l7 7 7-7',close:'M6 6l12 12M6 18L18 6',ok:'M4 13l5 5L20 6',tune:'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',calendar:'M7 3v4m10-4v4M3 10h18M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2Z',clock:'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0'}
+function icon(i,n=18){return '<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[i]+'"/></svg>'}
+const bt=(s,fn,cl='text',attrs='')=>'<button class="'+cl+'" onclick="'+fn+'" '+attrs+'>'+s+'</button>',gap='<div class="vspace"></div>',cap=s=>'<div class="caption">'+s+'</div>',note=s=>'<div class="note">'+s+'</div>',sub=s=>'<div class="sub">'+s+'</div>',plate=k=>'<div class="plate"><img alt="" src="'+R[k].img+'"></div>',round=(i,fn,title)=>bt(icon(i),fn,'round','aria-label="'+title+'"')
+const week=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'],full=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'],names=['Завтрак','Обед','Ужин','Перекус'],tabs=['По дням','Покупки','Заготовки'],initial=['b3 l12 d12 s2','b9 l12 d14 snack','b13 l9 d15 s5','b2 d15 d6 s2','b8 l3 d11 snack','b16 l9 d13 s6','b5 l16 d1 s5'],all=[0,1,2,3,4,5,6],mths='января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ')
+let hiddenDone=false,offset,days,meals,bought,home,tab,targets,show,skipped,moved,mode,pick,delta,draft,di,mi,stock,session
+let weekStart,customWeek=null,bigger=false,lastSaved='',pending=Promise.resolve(),inPrefs=false
+const api=window.frameElement?.mealAPI
+function nextMonday(){
+ const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+(8-d.getDay())%7);return d
+}
+function dateAt(i,o=offset){const d=new Date(weekStart);d.setDate(d.getDate()+o*7+i);return d}
+function dayKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+function profile(){
+ return {targets,bigger,show,week:customWeek,count:vegGroups.map(([ids])=>!excluded.has(ids.split(' ')[0]))}
+}
+function snapshot(){
+ return JSON.stringify({...profile(),monday:dayKey(dateAt(0)),days,current,meals,bought,home,skipped,moved})
+}
+function persist(){
+ const value=snapshot()
+ if(lastSaved===value)return
+ lastSaved=value
+ pending=pending.then(()=>api.write(JSON.parse(value))).catch(()=>{
+   if(lastSaved===value)lastSaved=''
+   toast('Не удалось сохранить меню. Попробуй ещё раз.')
+ })
+}
+async function leave(){
+ if(snapshot()!==lastSaved)persist()
+ await pending
+ if(lastSaved===snapshot()||confirm('Изменения не сохранены. Всё равно выйти?'))api.close()
+}
+function restore(p){
+ current=p?.current??0;preview=null;cache=null;hiddenDone=false;offset=0;days=p?.days??[...all]
+ weekStart=p?.monday?new Date(p.monday+'T12:00:00'):nextMonday()
+ customWeek=p?.week??null
+ if(plans.length===4)plans.shift()
+ if(customWeek)plans.unshift({title:'Моё меню',k:customWeek[0].split(' ')[2],note:'Моя сохранённая неделя',rows:customWeek})
+ meals=p?.meals??plans[current].rows.map(row=>row.split(' ').map(k=>({k,n:1,w:100})))
+ bought=p?.bought??{};home=p?.home??{};skipped=p?.skipped??{};moved=p?.moved??{}
+ excluded=excludedFrom(p?.count??vegGroups.map(()=>true));targets=p?.targets??[0,0,0,0];bigger=p?.bigger??false;show=p?.show??false
+ if(!p?.meals)fitRows(meals)
+ if(!lastSaved)lastSaved=snapshot()
+ go(0)
+}
+async function loadProfile(file){
+ if(!file)return
+ try{
+  if(file.size>16384)throw Error()
+  const data=JSON.parse(await file.text())
+  if(data.kind!=='delishki-menu-profile'||!api.validProfile(data)||!data.week)throw Error()
+  if(!confirm('Применить меню и настройки из файла? Блюда этой недели и порции заменятся. Отметки покупок сохранятся.'))return
+  const {targets,count,week,bigger,show}=data
+  inPrefs=false
+  restore({targets,count,week,bigger,show,bought,home,days,monday:dayKey(dateAt(0))})
+  await pending
+  if(lastSaved)toast('Моё меню загружено')
+ }catch{toast('Выбери JSON с настройками меню из «Делишек».')}
+}
+function day(d){
+ const row=visibleMeals()[d]
+ sheet(full[d]+', '+label(d),'<div class="daily">'+row.map((x,m)=>{
+   const r=R[x.k]
+   const actions=preview!==null?'':'<div class="between recipe-actions">'+bt('Порции','edit('+d+','+m+')','soft')+bt('Заменить','swap('+d+','+m+')','soft')+'</div>'
+   return '<details class="panel dish"><summary>'+plate(x.k)+'<div class="fill"><small>'+names[m]+' · '+r.m+' мин</small><b>'+r.t+'</b><small>≈ '+weight(x)+' · '+people(x.n)+'</small></div><span class="reveal">Рецепт '+icon('down',15)+'</span></summary>'+
+    (show?cap(macroLine([x])):'')+sub('Продукты на '+people(x.n))+foods(x)+sub('Как приготовить')+cooking(x)+actions+'</details>'
+ }).join('')+'</div>'+dayNumbers(row)+bt('К меню','closeSheet()','soft'))
+ const cards=[...document.querySelectorAll('.dish')]
+ cards.forEach(card=>card.addEventListener('toggle',()=>{
+   if(!card.open)return
+   for(const other of cards)if(other!==card)other.open=false
+   card.scrollIntoView({block:'start'})
+ }))
+}
+function tour(){}
+function label(i,o=offset){let d=dateAt(i,o);return d.getDate()+' '+mths[d.getMonth()]}
+function range(a=days,o=offset){if(!a.length)return 'Выбери дни';let l=a[0],r=a[a.length-1],s=dateAt(l,o);if(a.length===1)return label(l,o);return r-l+1===a.length?(s.getMonth()===dateAt(r,o).getMonth()?s.getDate():label(l,o))+'–'+label(r,o):a.length+' '+(a.length<5?'дня':'дней')+' · '+label(l,o).split(' ')[0]+'–'+label(r,o)}
+function go(t){if(preview!==null&&t!==0){resolvePreview('go('+t+')');return}tab=t;closeSheet();render();$('view').scrollTop=0}
+function render(){
+persist()
+$('info').innerHTML=tab===0?bt('<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v2"/></svg>','helpDay()','inf','aria-label="Как читать меню"'):'';
+$('gear').innerHTML=icon('tune',22);$('date').innerHTML=icon('calendar',17)+range()+icon('down',15)
+$('tabs').innerHTML=tabs.map((s,i)=>bt(s,'go('+i+')',tab===i?'on':'','aria-pressed="'+(tab===i)+'"')).join('')
+$('view').innerHTML=[menu,shop,prep][tab]();$('foot').innerHTML=tab===0?bt('<img alt="" src="'+bag+'">Список покупок','go(1)','primary'):tab===1?bt('Что приготовить заранее '+icon('right'),'go(2)','soft'):bt('Вернуться к меню','go(0)','soft')
+if(preview!==null)$('foot').innerHTML='<div class="previewfoot">'+bt('Вернуть','previewPlan(current)')+bt('Выбрать это меню','accept()','primary')+'</div>'
+}
+function closeSheet(){if(inPrefs){inPrefs=false;leave();return}$('overlay').innerHTML='';tour([1,3,4][tab])}
+function sheet(h,s,back='',i=[1,3,4][tab]){tour(i);$('overlay').innerHTML='<div class="dim" onclick="if(event.target===this)closeSheet()"><section role="dialog" aria-modal="true" aria-label="'+h+'" class="sheet"><div class="sheethead">'+(back?round('back',back,'Назад'):'')+'<h3>'+h+'</h3>'+round('close','closeSheet()','Закрыть')+'</div>'+s+'</section></div>'}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();if($('overlay').innerHTML)closeSheet();else leave()}})
+function dates(){if(preview!==null)return resolvePreview('dates()');pick=[...days];delta=offset;drawDates()}
+function drawDates(){sheet('На какие дни?',cap('Год · '+dateAt(0,delta).getFullYear())+'<div class="presets">'+[3,4,7].map(n=>bt(n===7?'Вся неделя':n+' дня','pick=all.slice(0,'+n+');drawDates()','')).join('')+'</div><div class="between">'+round('back','delta--;drawDates()','Предыдущая неделя')+'<b>'+range(all,delta)+'</b>'+round('right','delta++;drawDates()','Следующая неделя')+'</div><div class="days">'+all.map(j=>bt('<small>'+week[j]+'</small>'+dateAt(j,delta).getDate(),'toggleDay('+j+')',pick.includes(j)?'pick':'','aria-pressed="'+pick.includes(j)+'"')).join('')+'</div>'+cap('Нажми на дату, чтобы добавить или убрать её.')+gap+bt('Показать меню'+(pick.length?' · '+pick.length+' из 7':''),'useDates()','primary',pick.length?'':'disabled'),'',0)}
+function toggleDay(j){pick=pick.includes(j)?pick.filter(d=>d!==j):[...pick,j].sort();drawDates()}
+function useDates(){if(!pick.length)return;days=pick;if(offset!==delta){skipped={};moved={};bought={}}offset=delta;go(0)}
+function menu(){return selector()+'<div class="list week">'+days.map(d=>bt('<div class="stamp"><small>'+week[d]+'</small>'+dateAt(d).getDate()+'</div><div class="fill mealtext">'+visibleMeals()[d].slice(0,3).map(x=>R[x.k].s).join(' <span class="dot">·</span> ')+'</div>'+plate(visibleMeals()[d][2].k)+icon('right',14),'day('+d+')','')).join('')+'</div>'}
+const count=n=>n+' '+(n===1?'порция':n<5?'порции':'порций'),people=n=>n+' чел.'
+function add(sum,item){Object.keys(item).forEach(k=>sum[k]=(sum[k]||0)+item[k]);return sum}
+function total(change){let sum={};days.forEach(d=>meals[d].forEach((x,m)=>add(sum,grams(change&&d===di&&m===mi?change:x))));return sum}
+const amount=(k,v)=>k==='egg'?Math.ceil(v/50)+' шт.':v+' г'
+
+function step(key,val,lo,hi,by,title){return '<div class="step">'+bt('−','draft.'+key+'-='+by+';drawEdit()','',(draft[key]<=lo?'disabled ':'')+'aria-label="Уменьшить — '+title+'"')+'<span>'+val+'</span>'+bt('+','draft.'+key+'+='+by+';drawEdit()','',(draft[key]>=hi?'disabled ':'')+'aria-label="Увеличить — '+title+'"')+'</div>'}
+function drawEdit(){let x=draft,r=R[x.k],replaced=x.k!==meals[di][mi].k,old=total(),next=total(x),diff=Object.keys(next).filter(k=>next[k]>(old[k]||0)&&next[k]>available(k)).map(k=>P[k][0]+' +'+amount(k,next[k]-Math.max(old[k]||0,available(k)))),g=grams(x),pair=batches(x).find(a=>a.items.some(z=>z.d===di&&z.m===mi))
+sheet(week[di]+', '+dateAt(di).getDate()+' · '+names[mi].toLowerCase(),'<div class="row">'+plate(x.k)+'<div class="fill"><h3>'+r.t+'</h3><small>'+r.m+' мин с нуля</small></div></div>'+gap+'<div class="panel"><div class="line"><div class="fill">За столом</div>'+step('n',x.n,1,8,1,'люди')+'</div><div class="line"><div class="fill">Моя порция<small>'+(x.fixed?'Вручную':'Автоподбор')+'</small></div>'+weightStep()+'</div></div>'+(x.fixed?bt('Вернуть автоподбор','autoAgain()'):'')+cap('Вес готовой порции примерный. У гостей обычные порции.')+(show?cap(macroLine([x])):'')+(pair&&pair.items.length>1&&!skipped[pair.id]?note(pair.title+' · '+count(pair.n)+'<br>'+pair.parts):'')+'<details><summary style="padding:12px 0;color:var(--pink);cursor:pointer">Продукты на этот приём · '+people(x.n)+'</summary>'+foods(x)+'</details><details><summary class="recipeSummary">Как приготовить · '+r.source+'</summary>'+cooking(x)+'</details>'+(diff.length?'<details class="note"><summary style="cursor:pointer">Добавится к покупкам · '+diff.length+'</summary><p>'+diff.join('<br>')+'</p></details>':'')+gap+bt(replaced?'Заменить только здесь':'Сохранить','saveEdit()','primary')+bt(replaced?'Другие варианты':'Заменить','swap('+di+','+mi+')','text','style="width:100%"'),'day('+di+')',2)}
+function saveEdit(){meals[di][mi]={...draft};render();day(di)}
+
+function targetError(row){
+ const actual=macros(row)
+ return actual.reduce((sum,v,i)=>sum+(targets[i]?(i?1:2)*((v-targets[i])/targets[i])**2:0),0)
+}
+function swap(d,m){
+ const x=meals[d][m],list=total(),match=targets.some(Boolean)
+ const opts=Object.keys(R).filter(k=>(m===0?k[0]==='b':m===3?k[0]==='s':'ld'.includes(k[0]))&&!meals[d].some(y=>y.k===k)).map(k=>{
+ let row=meals[d].slice();row[m]={k,n:x.n,w:100}
+ if(match||bigger)row=fitRow(row,m)
+ return {k,score:targetError(row)+(bigger?bulkyPenalty(row[m]):0),row,more:Object.keys(R[k].g).filter(key=>!list[key]).length}
+ })
+ opts.sort((a,b)=>a.score-b.score||a.more-b.more)
+ const labelOnly=match||bigger?'Варианты с учётом настроек питания':'Сначала блюда с похожим набором продуктов'
+ sheet('Заменить блюдо',cap(week[d]+', '+label(d)+' · '+names[m].toLowerCase())+'<div class="panel">'+R[x.k].t+(show?'<small>Сейчас за день<br>'+macroLine(meals[d])+'</small>':'')+'</div>'+sub(labelOnly)+opts.map(({k,row})=>bt(plate(k)+'<div class="fill"><b>'+R[k].t+'</b><small>'+R[k].m+' мин · ≈ '+weight(row[m])+' · '+R[k].source+'</small>'+(show?'<small>За день '+macroLine(row)+'</small>':'')+'</div>'+icon('right'),'edit('+d+','+m+',&quot;'+k+'&quot;)','choose plan')).join('')+gap+bt('Оставить как есть','day('+d+')','soft'),'day('+d+')')
+}
+function available(k){return (home[k]||0)+(bought[k]||0)}
+const groups=[['Овощи и фрукты','apple banana cabbage tomato cucumber potato mushrooms ginger onion garlic carrot berries herbs zucchini basil'],['Мясо и птица','mince chicken beef turkey'],['Молочные продукты и яйца','milk egg yogurt cottage cheese'],['Хлеб и лаваш','bread lavash'],['Заморозка','broccoli'],['Бакалея','']]
+function shop(){let g=total(),keys=Object.keys(g),left=keys.filter(k=>g[k]>available(k)).length,used=new Set()
+return '<div class="between"><small>'+(left?'Осталось · '+left+' из '+keys.length:'Всё для меню есть')+'</small>'+bt(hiddenDone?'Показать всё':'Скрыть отмеченное','hiddenDone=!hiddenDone;render()')+'</div>'+cap('Галочка — куплено. Нажми на название, чтобы отметить, что есть дома.')+groups.map(([h,str])=>{let set=keys.filter(k=>(!hiddenDone||g[k]>available(k))&&(str?str.split(' ').includes(k):!used.has(k)));if(!set.length)return '';return sub(h)+'<div class="list shop">'+set.map(k=>{used.add(k);let v=g[k]-available(k),done=v<=0,fn='product(\''+k+'\')';return '<div class="line product">'+bt('<span class="box '+(done?'done':'')+'">'+(done?icon('ok',15):'')+'</span>',home[k]&&!bought[k]?fn:'checkItem(\''+k+'\')','check','aria-pressed="'+done+'" aria-label="'+P[k][0]+'"')+bt('<span class="'+(done?'strike':'')+'">'+P[k][0]+(done&&home[k]?'<small>Есть дома</small>':!done&&available(k)?'<small>Докупить</small>':'')+'</span><span>'+amount(k,done?g[k]:v)+'</span>',fn,'fill')+'</div>'}).join('')+'</div>'}).join('')}
+function checkItem(k){let g=total()[k];bought[k]=g>available(k)?g-(home[k]||0):0;render()}
+function product(k){let g=total()[k];sheet(P[k][0],cap('Всего нужно '+amount(k,g))+'<div class="panel">'+days.map(d=>meals[d].map(x=>{let v=grams(x)[k];return v?'<div class="line"><small>'+week[d]+'</small><div class="fill">'+R[x.k].s+'</div>'+amount(k,v)+'</div>':''}).join('')).join('')+'</div>'+cap('Куплено · '+amount(k,bought[k]||0)+'  /  Есть дома · '+amount(k,home[k]||0))+gap+bt(home[k]?'Убрать отметку «Есть дома»':'Остальное есть дома','home[\''+k+'\']='+(home[k]?0:Math.max(0,g-(bought[k]||0)))+';render();closeSheet()','primary',bought[k]>=g&&!home[k]?'disabled':'')+gap+bt('К списку','closeSheet()','soft'))}
+const ideas=[
+{id:'soup',title:'Основа куриного супа',keys:['l12'],work:15,time:40,what:'Приготовь основу с курицей, овощами и грибами. Отложи рис и молоко до подачи.',later:'Свари рис перед обедом. Добавь его и молоко в горячую основу, прогрей.'},
+{id:'sauce',title:'Мясной соус',keys:['d12','d14'],work:12,time:30,what:'Потуши фарш индейки с луком, морковью, грибами, чесноком и томатами. Раздели соус на порции.',later:'Гарнир приготовь перед едой.'},
+{id:'cutlets',title:'Куриные котлеты',keys:['d15'],work:15,time:45,what:'Смешай фарш с овощами и яйцом. Запеки котлеты, раздели на порции.',later:'Салат нарежь перед подачей.'},
+{id:'chicken',title:'Курица для шаурмы',keys:['d1'],work:10,time:20,what:'Приготовь курицу для начинки.',later:'Нарежь овощи и заверни начинку в лаваш перед подачей.'}]
+function batches(change){return ideas.map(a=>{let items=[];days.forEach(d=>meals[d].forEach((z,m)=>{let x=change&&d===di&&m===mi?change:z;if(a.keys.includes(x.k))items.push({d,m,...x})}));if(!items.length||items.length===1&&a.id==='chicken'&&days.length>4)return null
+let first=items[0].d,when=Math.min(first,moved[a.id]??(a.id==='soup'&&first===0?-2:first))
+return {...a,items,first,when,n:items.reduce((s,x)=>s+x.n,0),parts:items.map(x=>week[x.d]+' · '+names[x.m].toLowerCase()+(a.id==='sauce'?(x.k==='d12'?' с рисом':' с пюре'):'')+' · '+people(x.n)).join('<br>')}}).filter(Boolean).sort((a,b)=>a.when-b.when)}
+function prep(){let a=batches(),live=a.filter(x=>!skipped[x.id]);return cap('По желанию. Можно приготовить всё в день подачи.')+(live.length?live.map((x,idx)=>{let frozen=x.items.some(y=>y.d-x.when>=2);return '<details class="panel prep" '+(idx===0?'open':'')+'><summary><div class="between"><b class="accent">'+full[(x.when+7)%7]+', '+label(x.when)+'</b>'+icon('down',19)+'</div><h3>'+x.title+'</h3><small>≈ '+x.work+' мин работы · '+x.time+' мин всего</small></summary><p>'+x.what+'</p>'+note(count(x.n)+'<br>'+x.parts)+'<p>'+x.later+'</p><details><summary style="cursor:pointer;color:var(--pink);padding:10px 0">'+(frozen?'Заморозить порциями':'Как хранить')+'</summary><small>Для следующих приёмов быстро охлади небольшие порции и убери в течение 1–2 часов. '+(frozen?'Порции на более поздние дни заморозь. Размораживай в холодильнике и используй в течение 24 часов после полной разморозки.':'В холодильнике при 0–5 °C храни до 48 часов, дольше — заморозь.')+' Разогрей один раз до 74 °C в центре. <a href="https://www.gov.uk/government/publications/how-to-chill-freeze-and-defrost-food-safely/how-to-chill-freeze-and-defrost-food-safely" target="_blank" rel="noopener noreferrer">Хранение ↗</a></small></details><div class="between">'+bt('Перенести','movePrep(\''+x.id+'\')')+bt('В другой раз','skipped[\''+x.id+'\']=true;render()')+'</div></details>'}).join(''):note('Заранее ничего делать не нужно. Меню и покупки остаются на месте.'))+a.filter(x=>skipped[x.id]).map(x=>'<div class="between"><small>'+x.title+'</small>'+bt('Вернуть','skipped[\''+x.id+'\']=false;render()')+'</div>').join('')}
+function movePrep(id){let a=batches().find(x=>x.id===id);sheet('Когда приготовить?',cap(a.title)+[a.first-2,a.first-1,a.first].map(j=>bt(full[(j+7)%7]+', '+label(j)+(j===a.when?' ✓':''),'moved[\''+id+'\']='+j+';render();closeSheet()','soft','style="margin:8px 0"')).join('')+cap('День готовки можно выбрать до первого приёма пищи. Даты в меню сохранятся.'))}
+const coarse=new Set(['chicken','mince','turkey','beef','potato','cabbage','cucumber','carrot','apple','broccoli','tomato','mushrooms','yogurt','cottage','milk','berries','zucchini','passata','banana','chickpeas','beans'])
+const starch=new Set(['rice','pasta','noodles','potato','bread','lavash','brown','rflour'])
+const protein=new Set(['chicken','turkey','mince','beef','cottage','chickpeas','beans'])
+const minmax={chicken:220,beef:210,turkey:210,mince:210,egg:150,cheese:70,rice:100,brown:90,pasta:110,noodles:110,potato:320,nuts:30,oil:10,cocoa:15,lavash:120,bread:120}
+function stepFor(k,v){if(k==='egg')return 50;if(v<10)return 1;if(coarse.has(k)&&v>=100&&v%10===0)return 10;return 5}
+function makeGrams(x){
+ let out={};for(const [k,v] of Object.entries(R[x.k].g)){
+ let mult=x.w/100
+ if(starch.has(k))mult*=x.side||1
+ if(protein.has(k))mult*=x.pro||1
+ if(k==='cheese'||k==='nuts')mult*=x.rich||1
+ if(k==='milk'&&x.k==='b16')mult*=x.side||1
+ if(v<10||k==='oil'||k==='egg'&&v===50)mult=1
+ if(x.veg&&['broccoli','cabbage','onion','carrot','cucumber','tomato','mushrooms','zucchini'].includes(k))mult*=x.veg
+ if(x.extraEgg&&k==='egg')mult=(v+50)/v
+ const s=stepFor(k,v);out[k]=Math.min(minmax[k]||Infinity,Math.max(s,Math.round(v*mult/s)*s))
+ }return out
+}
+function grams(x,personal=false){let out=makeGrams(x);if(!personal&&x.n>1)for(let k in out)out[k]+=(x.n-1)*R[x.k].g[k];return out}
+function baseWeight(x){let y=R[x.k].y;for(const [k,v] of Object.entries(makeGrams(x))){
+ const factor=({rice:2.6,brown:1,pasta:2.3,noodles:2.25,chicken:.75,turkey:.78,beef:.78,mince:.78,mushrooms:.65,milk:.88})[k]||.94
+ y+=factor*(v-R[x.k].g[k])}
+ if(x.k==='l12')y+=100*(x.w/100-1)
+ return 5*Math.round(y/5)}
+const vegGroups=[
+ ['potato','Картофель'],['tomato passata','Помидоры и пассата'],['pepper eggplant','Перец и баклажаны'],['beet','Свёкла'],['corn peas sweetpotato','Кукуруза, горошек и батат'],['carrot','Морковь'],['onion garlic ginger','Лук, чеснок и имбирь'],['cucumber zucchini','Огурцы и кабачки'],['broccoli cabbage','Капуста и брокколи'],['basil herbs','Зелень'],['mushrooms','Грибы'],['beans chickpeas','Фасоль и нут']]
+let excluded=new Set()
+function excludedFrom(flags){return new Set(vegGroups.flatMap(([ids],i)=>flags[i]?[]:ids.split(' ')))}
+function vegSettings(){return '<details class="veg"><summary class="recipeSummary">Что учитывать в КБЖУ</summary><small>Галочка включает продукт в расчёт КБЖУ. Вес блюда и покупки учитывают весь состав.</small><div class="between">'+bt('Учитывать всё','markVeg(true)')+bt('Мой выбор','markVeg(false)')+'</div>'+vegGroups.map(([ids,title],i)=>'<label class="line">'+(i===10?'':'')+'<span class="fill">'+title+'</span><input type="checkbox" id="veg'+i+'" '+(excluded.has(ids.split(' ')[0])?'':'checked')+'></label>').join('')+'<small>Некоторые продукты, включая свёклу, пока не встречаются в этих 23 рецептах.</small></details>'}
+
+function estimate(x){return baseWeight(x)}
+function bulkyPenalty(x){
+ const portionGoal={b:350,l:480,d:480,s:190}[x.k[0]]
+ return Math.max(0,1-estimate(x)/portionGoal)**2*.52
+}
+function biggerOptions(x){
+ const kind=x.k[0],all=[],seen=new Set()
+ let props=[[100,1,1,1],[110,1,1,1],[120,1,1,1],[130,1,1,1],[90,1,1,1],[100,1.3,1,1],[100,.8,1,1],[100,1,.8,1],[100,1,1.25,1],[100,1.2,.8,1],[100,.8,1.2,1],[110,1.2,1,1],[115,1,.75,1],[110,.8,1,1],[90,1.25,1,1],[100,1,1,1.5],[100,.85,1,1.45],[115,1,1,1.3],[90,1,1,1.6],[100,1.25,.8,1.3],[115,1.25,1,1.2],[125,.75,.9,1.25],[90,.8,1,1],[90,1,.85,1],[100,1.4,.75,1],[100,.75,.85,1],[130,.85,.85,1.5],[120,1.1,.8,1.45],[110,1.35,.8,1.35],[110,1,1,1.8],[125,.9,1.2,1.4],[130,1,1,1.5],[120,.75,.8,1.7],[125,1.1,.8,1.5],[125,.8,1,1.6],[130,1,.8,1.6]]
+ if(x.k==='s6')props.push(...[90,100,110,120].flatMap(w=>[2.2,2.5,2.8,3].map(q=>[w,1,1,q])))
+ if(['b3','b13'].includes(x.k))props.push(...[85,90,100,110,115].flatMap(w=>[.8,1,1.2].map(q=>[w,1,q,1,1])))
+ if('ld'.includes(kind))props.push(...[95,105,115].flatMap(w=>[.7,.85].flatMap(p=>[.85,1.1,1.3].map(s=>[w,s,p,1,0,1.35]))))
+ for(let [w,side,pro,rich,extraEgg=0,veg=1] of props){
+ let y={k:x.k,n:x.n,w,side,pro,rich,extraEgg,veg}
+ const g=makeGrams(y),key=JSON.stringify(g)
+ if(seen.has(key)||estimate(y)>({b:465,l:625,d:625,s:330})[kind])continue
+ seen.add(key)
+ const cost=bulkyPenalty(y)+.00013*((w-110)/20)**2+.0002*((side-1)**2+(pro-1)**2+(rich-1)**2)
+ all.push([...values(y),cost,y])
+ }
+ return all
+}
+
+function weight(x){return estimate(x)+' г'}
+function autoMeal(x){return {k:x.k,n:x.n,w:100,more:bigger}}
+function values(x){let sum=[0,0,0,0];for(let [k,v] of Object.entries(makeGrams(x)))if(!excluded.has(k))P[k][1].forEach((a,i)=>sum[i]+=v*a/100);return sum}
+function macros(row){let sum=[0,0,0,0];row.forEach(x=>values(x).forEach((v,i)=>sum[i]+=v));return sum.map(Math.round)}
+function formatted(a){return a.map((v,i)=>v?(i?['','Б ','Ж ','У '][i]+v+' г':v+' ккал'):'').filter(Boolean).join(' · ')}
+function macroLine(row){return '≈ '+formatted(macros(row))}
+function dayNumbers(row){
+ if(!show)return ''
+ const hidden=Array.from(new Set(row.flatMap(x=>Object.keys(makeGrams(x)).filter(k=>excluded.has(k)))))
+ let totals=[0,0,0,0]
+ for(const x of row)for(let [k,v] of Object.entries(makeGrams(x)))P[k][1].forEach((value,i)=>totals[i]+=v*value/100)
+ return note('Мои порции за день<br>'+macroLine(row)+(targets.some(Boolean)?'<small>Ориентир · '+formatted(targets)+'</small>':'')+(hidden.length?'<details style="margin-top:8px"><summary style="cursor:pointer">С учётом всех продуктов</summary><small>≈ '+formatted(totals.map(Math.round))+'</small><small>В основной сумме пропущены '+hidden.map(k=>P[k][0].toLowerCase()).join(', ')+'.</small></details>':''))
+}
+function candidates(x,lock){
+ const r=R[x.k],seen=new Set(),a=[]
+ function put(y,cost){const key=Object.values(makeGrams(y)).join('_');if(seen.has(key))return
+ if(!lock&&!x.fixed&&estimate(y)>Math.max(r.y,({s:320,b:440,l:620,d:620})[x.k[0]]))return
+ seen.add(key);a.push([...values(y),cost,y])}
+ if(bigger&&!lock&&!x.fixed)return biggerOptions(x);if(lock||x.fixed)put(x,0)
+ else for(let w of [100,90,110,80,120,130]){
+ for(let [side,pro,rich] of [[1,1,1],[1.3,1,1],[.75,1,1],[1.2,.8,1],[.8,1.2,1],[1,1.2,1],[1,.8,1],[1,1,1.3],[1,1,.75]]){
+ let opt={k:x.k,n:x.n,w,side,pro,rich}
+ let cost=0;for(const [k,v] of Object.entries(makeGrams(opt)))cost+=(v/r.g[k]-1)**2
+ put(opt,.0018*cost/Object.keys(r.g).length)
+ }}
+ return a}
+function fitRow(row,only=-1){
+ if(!targets.some(Boolean)&&!bigger)return row.map((x,m)=>x.fixed||only!==-1&&m!==only?x:autoMeal(x))
+ const [a,b,c,d]=row.map((x,m)=>candidates(x,only!==-1&&m!==only))
+ const [t0,t1,t2,t3]=targets, [q0,q1,q2,q3]=targets.map((v,i)=>v?(i===0?2:1)/(v*v):0)
+ let best=Infinity,selected=row
+ for(let A of a)for(let B of b)for(let C of c){
+ const e=A[0]+B[0]+C[0]-t0,p=A[1]+B[1]+C[1]-t1,f=A[2]+B[2]+C[2]-t2,h=A[3]+B[3]+C[3]-t3,base=A[4]+B[4]+C[4]
+ for(let D of d){
+ let score=(e+D[0])**2*q0+(p+D[1])**2*q1+(f+D[2])**2*q2+(h+D[3])**2*q3+base+D[4]
+ if(score<best){best=score;selected=[A[5],B[5],C[5],D[5]]}
+ }}
+ return selected.map(x=>({...x}))
+}
+function fitRows(rows){rows.forEach((row,i)=>rows[i]=fitRow(row))}
+function edit(d,m,k){di=d;mi=m;draft={...meals[d][m]};if(k){let row=meals[d].slice();row[m]={k,n:draft.n,w:100};draft=fitRow(row,m)[m]}drawEdit()}
+function autoAgain(){let row=meals[di].slice();row[mi]=autoMeal(draft);draft=fitRow(row,mi)[mi];drawEdit()}
+function nextSize(dir){let old=estimate(draft)
+ for(let w=draft.w+dir*5;w>=70&&w<=150;w+=dir*5){let y={...draft,w,fixed:true},g=estimate(y);if(g>Math.max(700,R[y.k].y*1.35))continue;if((g-old)*dir>=15)return y}
+ return null}
+function manualStep(dir){draft=nextSize(dir)||draft;drawEdit()}
+function weightStep(){return '<div class="step">'+bt('−','manualStep(-1)','',(nextSize(-1)?'':'disabled ')+'aria-label="Уменьшить порцию"')+'<span>'+weight(draft)+'</span>'+bt('+','manualStep(1)','',(nextSize(1)?'':'disabled ')+'aria-label="Увеличить порцию"')+'</div>'}
+
+function markVeg(yes){vegGroups.forEach(([ids],i)=>$('veg'+i).checked=yes||!excluded.has(ids.split(' ')[0]))}
+function nutrition(){
+const transfer='<label class="import-menu">Загрузить моё меню из JSON<input hidden type="file" accept=".json,application/json" onchange="loadProfile(this.files[0]);this.value=String()"></label>'
+
+sheet('Питание','<h3>КБЖУ на день</h3>'+gap+cap('Заполни только те поля, которые хочешь учитывать при подборе порций.')+'<div class="panel macrogrid">'+['Энергия, ккал','Белки, г','Жиры, г','Углеводы, г'].map((h,i)=>'<label>'+h+'<input type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="—" id="v'+i+'" value="'+(targets[i]||'')+'"></label>').join('')+'</div><label class="between" style="min-height:50px">Предпочитать объёмные блюда<input id="bigger" type="checkbox" '+(bigger?'checked':'')+'></label><small>Выше в списке замен будут блюда с большим выходом при близких КБЖУ.</small>'+vegSettings()+'<label class="between" style="min-height:50px">Показывать КБЖУ в деталях<input type="checkbox" id="show" '+(show?'checked':'')+'></label>'+cap('Порции подбираются по округлённым количествам продуктов. Ручные правки сохранятся. Точное совпадение возможно не всегда.')+gap+bt('Сохранить и пересчитать','applySettings()','primary')+bt('Очистить поля','all.slice(0,4).forEach(i=>$(\'v\'+i).value=\'\')','text','style="width:100%"')+transfer)}
+function applySettings(){
+ const fields=all.slice(0,4).map(i=>$('v'+i));if(fields.some(el=>!el.reportValidity()))return
+ targets=fields.map(el=>Number(el.value));show=$('show').checked;bigger=$('bigger').checked;excluded=excludedFrom(vegGroups.map((v,i)=>$('veg'+i).checked))
+ fitRows(meals);if(cache)fitRows(cache)
+ if(inPrefs){persist();leave();return}
+ go(0);toast('Настройки питания сохранены')}
+let timer
+function toast(msg){clearTimeout(timer);$('toast').textContent=msg;$('toast').hidden=false;timer=setTimeout(()=>$('toast').hidden=true,2200)}
+function sourceLink(r){return '<a target="_blank" rel="noopener noreferrer" href="'+links[r.ref]+'">'+r.source+' ↗</a>'}
+function cooking(x){
+ const r=R[x.k],g=grams(x)
+ const temp=(g.chicken||g.mince||g.turkey)?'Птица и фарш из неё должны прогреться внутри до 74 °C.':x.k==='b13'?'В центре запеканки — 74 °C.':''
+ return '<div class="steps">'+r.steps.map((s,i)=>'<p><b>'+(i+1)+'</b><span>'+s+'</span></p>').join('')+'</div>'+(temp?'<small>'+temp+' <a href="'+links.temp+'" target="_blank" rel="noopener noreferrer">FoodSafety.gov ↗</a></small>':'')+'<div class="source"><small>Основа рецепта</small>'+sourceLink(r)+'<p>'+r.original+'</p><small>'+r.change+'</small></div>'
+}
+function foods(x){return Object.entries(grams(x)).map(([k,v])=>'<p class="between"><span>'+P[k][0]+(excluded.has(k)?'<small>Вне расчёта КБЖУ</small>':'')+'</span><b>'+amount(k,v)+'</b></p>').join('')+'<small>Вес до готовки. Крупы и паста в сухом виде, консервы без жидкости. Вода и соль по вкусу.</small>'}
+function book(){sheet('Все рецепты',cap('23 блюда из 8 блогов. Здесь указаны базовые порции, в меню они подстраиваются под твои настройки.')+['Завтраки','Обеды','Ужины','Перекусы'].map((name,i)=>sub(name)+Object.keys(R).filter(k=>k[0]==='blds'[i]).map(k=>bt(plate(k)+'<div class="fill"><b>'+R[k].t+'</b><small>'+R[k].source+' · '+R[k].m+' мин</small></div>'+icon('right'),'recipeCard(\''+k+'\')','choose plan')).join('')).join(''))}
+function recipeCard(k){const x={k,n:1,w:100};sheet('Рецепт','<div class="row">'+plate(k)+'<div class="fill"><h3>'+R[k].t+'</h3><small>Базовая порция · '+R[k].m+' мин</small></div></div>'+gap+(show?cap(macroLine([x])):'')+'<div class="panel">'+foods(x)+'</div>'+cooking(x)+gap+bt('Все рецепты','book()','soft'),'book()')}
+
+
+let preview=null,current=0,cache=null
+const plans=[
+{title:'Домашнее',k:'d12',note:'Куриный суп и два гарнира к одному соусу из индейки.',rows:initial},
+{title:'Быстрое',k:'d1',note:'Каждое блюдо готовится за 30 минут или быстрее.',rows:['b2 l9 d1 snack','b3 l13 l9 s5','b5 d1 l13 s2','b9 l9 d1 snack','b3 l13 l9 s5','b2 d1 l13 s2','b5 l9 d1 snack']},
+{title:'Впрок',k:'d15',note:'Суп и котлеты на два раза. Один соус для риса и пюре.',rows:['b13 d15 d14 s5','b13 d15 d12 s2','b9 l12 d11 snack','b2 l12 d11 s2','b8 l3 d6 s5','b3 l3 d1 s6','b16 l9 d13 snack']}]
+function visibleMeals(){return preview===null?meals:cache}
+function selector(){
+const idx=preview??current,head=plans[idx].title
+return '<div class="selector">'+bt(icon('back',20),'previewPlan('+(idx+plans.length-1)%plans.length+')','side','aria-label="Предыдущее меню"')+bt('<b>'+head+'</b><small>'+(idx+1)+' из '+plans.length+'</small>','openPlans()','middle')+bt(icon('right',20),'previewPlan('+(idx+1)%plans.length+')','side','aria-label="Следующее меню"')+'</div>'
+}
+function helpDay(){sheet('Как читать меню?', '<div class="panel">В каждой строке по порядку идут завтрак, обед и ужин. Нажми на день и раскрой рецепт блюда. Внизу рецепта можно изменить порции или заменить блюдо.</div>'+bt('Понятно','closeSheet()','primary'))}
+function openPlans(){sheet('Меню на '+range(),plans.map((p,i)=>bt(plate(p.k)+'<div class="fill"><b>'+p.title+'</b><small>'+p.note+'</small></div>'+icon(i===current?'ok':'right',19),'previewPlan('+i+')','choose plan')).join('')+gap+bt('Закрыть','closeSheet()','soft'))}
+function previewPlan(i){preview=i===current?null:i
+cache=preview===null?null:plans[i].rows.map((row,d)=>row.split(' ').map((k,m)=>(meals[d][m].k===k?{...meals[d][m]}:{k,n:meals[d][m].n,w:100})))
+if(cache)fitRows(cache)
+closeSheet();render();$('view').scrollTop=0}
+
+function accept(){if(preview===null)return
+meals=cache;current=preview;preview=null;cache=null;skipped={};moved={};go(0)}
+function resolvePreview(next){sheet('Какое меню оставить?',bt('Выбрать «'+plans[preview].title+'»','accept();'+next,'primary')+gap+bt('Оставить «'+plans[current].title+'»','previewPlan(current);'+next,'soft'))}
+
+if(api){
+ restore(api.read())
+ if(api.preferences){inPrefs=true;nutrition()}
+}else location.replace('./?section=menu')
+
+</script></body></html>

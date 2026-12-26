@@ -6,7 +6,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 
 // Schema-only fixtures contain no real profile, amounts, names or records.
-for(const [kind,value] of Object.entries({backup:{kind:'moi-dengi-full-backup',payload:{}},raw:{periods:{},account:{},settings:{}},menu:{nutrition:{weeks:{},profile:{}}}})){
+for(const [kind,value] of Object.entries({planner:{kind:'delishki-menu-profile'},backup:{kind:'moi-dengi-full-backup',payload:{}},raw:{periods:{},account:{},settings:{}},menu:{nutrition:{weeks:{},profile:{}}}})){
  test(`release refuses an accidental ${kind} export before generating a bundle`,()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'release-privacy-'));
   try{

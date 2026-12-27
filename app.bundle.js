@@ -2549,6 +2549,7 @@ main{width:100%;height:100%;padding-top:env(safe-area-inset-top);padding-bottom:
 .stage .cashbox input{font-weight:720;color:white}
 .stage .foot{padding-bottom:12px}
 .stage .leave{margin-left:auto;font-size:15px}
+.stage .leave.replay-exit{width:44px;height:44px;min-height:44px;padding:0;flex-shrink:0;border:1px solid currentColor;border-radius:50%}
 .stage .close{background:#493c51}
 .stage [role=alert]{padding:6px;color:var(--gold);text-align:center}
 `;
@@ -2609,7 +2610,7 @@ function cta(){
 function frame(content,action='next',title=cta(),extra=''){
  const progress=step===3||(!data.cash&&orders[tone].indexOf(step)<=orders[tone].indexOf(0))?orders[tone]:activeOrder()
  const index=(step<4||step===incomeStep)&&!editOnly?`<div class="step">${progress.map((s,i)=>`<i class="${i<=progress.indexOf(step)?'on':''}"></i>`).join('')}</div>`:''
- return `<div class="top">${previous()!=null?btn('previous',ic('back',23)+'Назад','back'):btn('name',ic('back',23)+'Назад','back')}${index}${btn('leave',readOnly?'Выйти':'Позже','text leave')}</div><div class="content flow f${step}">${content}</div>${action?`<div class="foot">${extra}${btn(action,title,'primary')}</div>`:''}`
+ return `<div class="top">${previous()!=null?btn('previous',ic('back',23)+'Назад','back'):btn('name',ic('back',23)+'Назад','back')}${index}${btn('leave',readOnly?ic('close',22):'Позже',readOnly?'text leave replay-exit':'text leave',readOnly?'Выйти из туториала':'')}</div><div class="content flow f${step}">${content}</div>${action?`<div class="foot">${extra}${btn(action,title,'primary')}</div>`:''}`
 }
 function ask(){
  if(step===incomeStep)return stability()
@@ -3013,7 +3014,8 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 @media(prefers-reduced-motion:reduce){#deli-hello .dh-film[data-intro] .dh-play::before{display:none}}
 @media(max-height:740px){#deli-hello .dh-film svg.dh-film-art{max-height:46svh}#deli-hello .dh-captioning{min-height:32cqw}}
 #deli-hello .dh-film .dh-skipfilm{font-size:14px;font-weight:680}
-#deli-hello .dh-film .dh-exitfilm{font-size:14px;font-weight:750;margin-left:12px;padding-inline:8px;white-space:nowrap;border:1px solid currentColor;border-radius:22px;min-height:44px}
+#deli-hello .dh-film .dh-exitfilm,#deli-hello .dh-skip.dh-exit{width:44px;height:44px;min-height:44px;flex-shrink:0;border:1px solid currentColor;border-radius:50%;padding:0}
+#deli-hello .dh-film .dh-exitfilm{margin-left:12px}
 #deli-hello .dh-film[data-intro] [data-take="0"],#deli-hello .dh-film[data-intro] [data-take="0"] *{animation:none}
 #deli-hello .dh-film[data-intro] [data-take="0"] :is(.dh-toss,.dh-fall,.dh-payday-alert){visibility:hidden}
 #deli-hello .dh-payday-alert{transform-origin:98px 40px;animation:dh-payday-arrives .38s cubic-bezier(.15,.83,.3,1.25) both}
@@ -3050,7 +3052,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 </style>
 <section class="dh-film" data-scene="0" data-intro aria-label="Мультик о зарплате">
 <div class="dh-stripe" aria-hidden="true"></div>
-<div class="dh-top"><span class="dh-logo">делишки</span><button class="dh-skipfilm" data-go="skipfilm">Сразу к вопросам ›</button><button class="dh-exitfilm" data-go="exitfilm" hidden>Выйти</button></div>
+<div class="dh-top"><span class="dh-logo">делишки</span><button class="dh-skipfilm" data-go="skipfilm">Сразу к вопросам ›</button><button class="dh-exitfilm" data-go="exitfilm" aria-label="Выйти из туториала" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></div>
 <div class="dh-cut">
 <svg class="dh-film-art" viewBox="0 0 380 354" aria-hidden="true">
 <defs>
@@ -3952,7 +3954,9 @@ q('.dh-check').style.display='none';
 back.hidden=n===0;q('.dh-replay').hidden=n!==0&&n!==2;
 q('.dh-replay').setAttribute('aria-label',n===2?'Ещё раз про конверты':'Ещё раз посмотреть мультик');
 q('.dh-skip').hidden=!readOnly&&n===6;
-q('.dh-skip').textContent=readOnly?'Выйти':n>=2?'Выйти':'Позже';
+q('.dh-skip').classList.toggle('dh-exit',readOnly);
+if(readOnly){q('.dh-skip').innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>';q('.dh-skip').setAttribute('aria-label','Выйти из туториала');}
+else{q('.dh-skip').textContent=n>=2?'Выйти':'Позже';q('.dh-skip').removeAttribute('aria-label');}
 const a=calc();
 if(!n){
  const greeting='Давай сделаем так, чтобы на суши хватало даже за день до зарплаты.';
@@ -4471,7 +4475,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.1';
+const APP_BUILD='1.12.2';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;

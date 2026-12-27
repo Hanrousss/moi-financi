@@ -181,6 +181,7 @@ main{width:100%;height:100%;padding-top:env(safe-area-inset-top);padding-bottom:
 .stage .cashbox input{font-weight:720;color:white}
 .stage .foot{padding-bottom:12px}
 .stage .leave{margin-left:auto;font-size:15px}
+.stage .leave.replay-exit{width:44px;height:44px;min-height:44px;padding:0;flex-shrink:0;border:1px solid currentColor;border-radius:50%}
 .stage .close{background:#493c51}
 .stage [role=alert]{padding:6px;color:var(--gold);text-align:center}
 `;
@@ -241,7 +242,7 @@ function cta(){
 function frame(content,action='next',title=cta(),extra=''){
  const progress=step===3||(!data.cash&&orders[tone].indexOf(step)<=orders[tone].indexOf(0))?orders[tone]:activeOrder()
  const index=(step<4||step===incomeStep)&&!editOnly?`<div class="step">${progress.map((s,i)=>`<i class="${i<=progress.indexOf(step)?'on':''}"></i>`).join('')}</div>`:''
- return `<div class="top">${previous()!=null?btn('previous',ic('back',23)+'Назад','back'):btn('name',ic('back',23)+'Назад','back')}${index}${btn('leave',readOnly?'Выйти':'Позже','text leave')}</div><div class="content flow f${step}">${content}</div>${action?`<div class="foot">${extra}${btn(action,title,'primary')}</div>`:''}`
+ return `<div class="top">${previous()!=null?btn('previous',ic('back',23)+'Назад','back'):btn('name',ic('back',23)+'Назад','back')}${index}${btn('leave',readOnly?ic('close',22):'Позже',readOnly?'text leave replay-exit':'text leave',readOnly?'Выйти из туториала':'')}</div><div class="content flow f${step}">${content}</div>${action?`<div class="foot">${extra}${btn(action,title,'primary')}</div>`:''}`
 }
 function ask(){
  if(step===incomeStep)return stability()

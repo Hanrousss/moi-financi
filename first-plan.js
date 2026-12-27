@@ -207,7 +207,7 @@ const previous=()=>editOnly?4:step===3&&!activeOrder().includes(step)?orders[ton
 function wording(t=tone,s=step){
  if(s===incomeStep)return ['У тебя есть стабильный заработок?','']
  if(s===2)return payQuestion()
- if(s===expectedStep)return ['Сколько ожидаешь получить?', 'Укажи примерную сумму следующей зарплаты или выплаты. Эти деньги пока не входят в доступный баланс.']
+ if(s===expectedStep)return ['Сумма ожидаемой выплаты', 'Укажи примерную сумму следующей зарплаты или выплаты. Эти деньги пока не входят в доступный баланс.']
  const d=days()?dateText(data.date):''
  const copy=[
  ['Сколько денег есть сейчас?','Только деньги, которые уже у тебя на руках или на картах. Не включай будущую зарплату и накопления.'],

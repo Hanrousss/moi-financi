@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {createNutrition,createNutritionWeek,validateNutrition} from '../nutrition.js';
 import {groceryApplyCatalog,groceryShopping,groceryUrl,validateGroceryOffer,groceryPriceAge} from '../groceries.js';
 import {GROCERY_SOURCES,parseGroceryPage} from './update-grocery-prices.mjs';
-const feed=JSON.parse(fs.readFileSync(new URL('../grocery-prices.json',import.meta.url)));
+// A frozen example keeps this test independent of the scheduled price refresh.
+const feed={version:1,offers:[
+ {key:'mushrooms',store:'edostavka',url:'https://edostavka.by/product/2089423',unit:'g',quantity:250,purchaseStep:250,title:'Шампиньоны, 250 г',origin:'catalog',byn:4.19,checkedAt:'2026-12-05'},
+ {key:'cheese',store:'green',url:'https://green-dostavka.by/product/syr-rossijskij-novyj-ekstra-ves-50percent-skidel-1056534/',unit:'g',quantity:1000,purchaseStep:400,title:'Сыр полутвёрдый',origin:'catalog',byn:16.99,cardByn:14.99,checkedAt:'2026-12-05'}
+]};
 function fixture(){const data=createNutrition();data.products=[{id:'m',name:'Шампиньоны',unit:'g',nutrition:{kcal:27,protein:4.3,fat:0,carbs:0},price:{byn:2,quantity:1000,status:'estimate',date:'',source:''}},{id:'c',name:'Сыр полутвёрдый',unit:'g',nutrition:{kcal:300,protein:20,fat:20,carbs:0},price:null}];data.recipes=[{id:'r',title:'Грибы с сыром',meal:'dinner',portions:1,ingredients:[{productId:'m',quantity:350},{productId:'c',quantity:150}],instructions:'Запечь',notes:'',minutes:20,draft:false}];const week=createNutritionWeek();week.days[0].dinner={recipeId:'r',servings:1};data.weeks['2026-11-30']=week;return {data,week};}
 test('store estimates round packs and pantry without mixing store prices or personal prices',()=>{const {data,week}=fixture();groceryApplyCatalog(data,feed);const personal=structuredClone(data.products[0].price);week.pantry.m=100;let shop=groceryShopping(data,week,'edostavka');assert.equal(shop.rows[0].cost,4.19);assert.equal(shop.missingCount,1);assert.equal(shop.total,null);assert.equal(shop.knownTotal,4.19);assert.deepEqual(data.products[0].price,personal);week.pantry.c=150;assert.equal(groceryShopping(data,week,'edostavka').total,4.19);});
 test('Green card prices and weight step have separate totals',()=>{const {data,week}=fixture();const fixedFeed={...feed,offers:feed.offers.map(offer=>offer.store==='green'?{...offer,byn:16.99,cardByn:14.99}:offer)};groceryApplyCatalog(data,fixedFeed);assert.equal(groceryShopping(data,week,'green').rows[1].cost,6.8);data.grocery={store:'green',address:'',greenCard:true};assert.equal(groceryShopping(data,week,'green').rows[1].cost,6);assert.equal(groceryShopping(data,week,'green').rows[0].cost,null);});

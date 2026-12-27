@@ -1,3 +1,4 @@
+import { mountFirstPlan } from './first-plan.js';
 import { envelopeFilmDefs, envelopeFilmArt, paintEnvelopeBeat } from './envelope-film.js';
 import { periodKeyForDate, toISODate } from './model.js';
 
@@ -1306,7 +1307,26 @@ function explain(trigger){
 }
 function dismiss(){layer.hidden=true;story.inert=false;info.replaceChildren();if(origin)origin.focus({preventScroll:true});origin=null}
 let shownEnvelopes=false;
+function startFirstPlan(){
+ if(shadow.querySelector('[data-first-plan]'))return;
+ pausePlanMusic();clearBackdrop();story.hidden=true;
+ const form=document.createElement('section');
+ form.dataset.firstPlan='';
+ shadow.append(form);
+ host.scrollTop=0;
+ const complete=async answers=>{
+   await finish(readOnly?null:answers);
+   dispose();
+ };
+ mountFirstPlan(form,{readOnly,
+   accept:answers=>complete({...answers,name:d.name}),
+   skip:()=>complete(null),
+   backToName:()=>go(0)
+ });
+}
 function advance(){
+ if(page===0){startFirstPlan();return}
+
  if(page===4&&!num(d.self)&&!selfEmptyConfirmed){
    d.self='0';q('[data-key=self]').value='0';refresh();
    q('[data-go=chooseAmount]').focus();return;
@@ -1520,6 +1540,8 @@ app.inert=true;
 showChapter(false);story.hidden=true;drawFilm(0);filmUI();
 if(demoStep==='rollover'||demoStep===3){
  onTitle=false;film.hidden=true;showTour(onTour(),demoStep===3?'birthdays':'rollover');
+}else if(demoStep===1){
+ onTitle=false;film.removeAttribute('data-intro');film.hidden=true;startFirstPlan();
 }else if(Number.isInteger(demoStep)&&demoStep>=0&&demoStep<=6){
  onTitle=false;film.removeAttribute('data-intro');film.hidden=true;go(demoStep);
 }else startMusic();

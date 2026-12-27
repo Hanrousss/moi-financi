@@ -2152,3 +2152,36 @@ test('settings unpin default housing and food without deleting plans; the choice
   await a.run(`modal.submit({'mandatory:housing':true,'category:food':true})`);
   assert.deepEqual(a.value(`[selectedPeriod().mandatory.pins,selectedPeriod().pinnedCategoryIds]`),[['housing'],['food']]);
 });
+
+test('first plan keeps cash, bills and remaining savings distinct across reload',()=>{
+  const a=app();
+  a.run("applyWelcomePlan({initial:true,name:'',date:'2026-10-25',steady:true,cash:640,fromSavings:50,due:690,saved:1900})");
+  for(let i=0;i<2;i++){
+    assert.equal(a.value('validateState(state)'),true);
+    assert.equal(a.value('savingsBalanceByn(state)'),1900);
+    assert.equal(a.value('financialMonthForecast(state,currentPeriod().key).availableNow'),690);
+    assert.equal(a.value('freeAfterPlans(currentPeriod())'),0);
+    assert.equal(a.value('currentPeriod().firstPlan.nextDate'),'2026-10-25');
+    a.run('state=migrateBackupState(JSON.parse(JSON.stringify(state)));normalizeState()');
+  }
+});
+
+test('unknown next payment and no regular earnings need no fictitious salary',()=>{
+  const a=app();
+  a.run("applyWelcomePlan({initial:true,name:'',date:'',steady:false,cash:830,fromSavings:0,due:270,saved:0})");
+  assert.equal(a.value('freeAfterPlans(currentPeriod())'),560);
+  assert.equal(a.value('financialMonthForecast(state,currentPeriod().key).received'),0);
+  assert.equal(a.value('currentPeriod().firstPlan.nextDate'),'');
+});
+
+test('profile deletion waits for writes, clears once and restarts only after clearing',async()=>{
+  const a=app();
+  a.run("globalThis.sequence=[];saveQueue=new Promise(resolve=>globalThis.flush=resolve);clearState=async()=>sequence.push('clear');restartWithoutProfile=()=>sequence.push('restart')");
+  const pending=a.run('deleteLocalProfile()');
+  await a.run('deleteLocalProfile()');
+  assert.deepEqual(a.value('sequence'),[]);
+  a.run('flush()');
+  await pending;
+  assert.deepEqual(a.value('sequence'),['clear','restart']);
+  assert.equal(a.value('committedState'),null);
+});

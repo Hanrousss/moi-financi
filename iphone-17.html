@@ -158,6 +158,6 @@ frame.addEventListener('load',()=>{
 });
 applyModel(model);
 const firstStep=params.get('demo');
-frame.src=testMode&&['intro','rollover'].includes(firstStep)?'./?demo='+firstStep:startURL;
+frame.src=testMode&&['intro','rollover','1'].includes(firstStep)?'./?demo='+firstStep:startURL;
 new ResizeObserver(size).observe(stage);window.addEventListener('resize',size);
 </script></body></html>

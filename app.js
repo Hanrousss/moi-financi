@@ -19,12 +19,12 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.11.1';
+const APP_BUILD='1.12.0';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
 function loadState(){return DEMO_STAGE===null?loadPersistentState():Promise.resolve(null);}
-function saveState(value){return DEMO_STAGE===null?savePersistentState(value):Promise.resolve();}
+function saveState(value){if(deletingProfile)return Promise.reject(new Error('Profile cleared'));return DEMO_STAGE===null?savePersistentState(value):Promise.resolve();}
 function clearState(){return DEMO_STAGE===null?clearPersistentState():Promise.resolve();}
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
@@ -978,6 +978,7 @@ function boardWidget(id,info,variant=boardState().views?.[id]||0){
     return `<button class="db-wallet ${variant?'db-compact':''}" type="button" data-garden-open="finance" aria-label="Финансы · ${MONTHS_RU[month-1]} · ${esc(info.free)}">
       <span><small>Свободно в ${loc}</small><strong>${esc(info.free)}</strong></span><img src="./assets/months/${month}.png" alt="">
     </button>
+    ${info.firstPlanNote?`<small style="display:block;text-align:center;padding:6px 0">${esc(info.firstPlanNote)}</small>`:''}
     ${info.shortfall||''}<div class="db-pay"><button type="button" data-expense-picker>${gardenLineIcon('minus')}Расход</button><button type="button" data-diary-income>${gardenLineIcon('plus')}Доход</button></div>
     ${variant?'':`<div class="db-stats">${[[info.spent,'Потрачено'],[info.remaining,'Ещё по плану'],[info.income,'Доходы']].map(([value,label])=>`<div><b>${esc(value)}</b><small>${label}</small></div>`).join('')}</div>`}`;
   }
@@ -1055,11 +1056,18 @@ function renderGardenShell(){
   if(activeScreen==='dashboard')$('#gardenHome').innerHTML=diaryDashboardHtml(diaryDashboardSummary());
 }
 
+function firstPlanNote(period,free){
+ const date=period.firstPlan?.nextDate;
+ if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<=todayISO()||free<=0)return '';
+ const days=Math.round((Date.parse(date)-Date.parse(todayISO()))/86400000);
+ const daily=Math.floor(Math.round(free*100)/days)/100;
+ return 'До '+parseISODate(date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+' · '+formatByn(daily)+' в день';
+}
 function diaryDashboardSummary(){
  const period=currentPeriod(),next=state.payments.filter(p=>p.periodKey>=period.key&&num(p.planned)>num(p.paid)).sort((a,b)=>a.periodKey.localeCompare(b.periodKey)||String(a.dueDate||'').localeCompare(String(b.dueDate||'')))[0];
  const spent=periodExpenses(state,period),forecast=financialMonthForecast(state,period.key);
  const usd=savingsBalanceUsd(state),byn=savingsBalanceByn(state);
- return {income:formatByn(forecast.received),free:formatByn(forecast.spendable),spent:formatByn(spent),remaining:formatByn(forecast.remaining),shortfall:shortfallHtml(forecast),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(paymentDue(next))}:null};
+ return {firstPlanNote:firstPlanNote(period,forecast.spendable),income:formatByn(forecast.received),free:formatByn(forecast.spendable),spent:formatByn(spent),remaining:formatByn(forecast.remaining),shortfall:shortfallHtml(forecast),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(paymentDue(next))}:null};
 }
 function diaryIncomeModal(){
  openModal('Новый доход',[{name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true},{name:'date',label:'Дата',type:'date',required:true,value:todayISO()},{name:'note',label:'Комментарий'}],async v=>{
@@ -1932,7 +1940,7 @@ function renderSettings(){
   $('#settingsCategories').innerHTML=[...state.categories].sort((a,b)=>a.order-b.order).map(c=>`<button class="settings-row" data-settings-category="${c.id}"><span><span class="category-icon" style="${categoryColorStyle(c.color)}">${categoryIconHtml(c,20)}</span><span><b>${esc(categoryCaption(c))}</b><small>${c.visible?'Показывается':'Скрыта'} · ${c.kind==='food'?'по месяцу':['pet','gift'].includes(c.kind)?'расширенная':'обычная'}</small></span></span>${icon('chevronRight',18)}</button>`).join('');
   $('#exportBtn').innerHTML=`<span>${icon('download',20)}<b>Скачать полную резервную копию</b></span>${icon('chevronRight',18)}`;
   $('#importContent').innerHTML=`<span>${icon('upload',20)}<b>Загрузить меню или полную копию</b></span>${icon('chevronRight',18)}`;
-  $('#resetBtn').innerHTML=`<span>${icon('trash',20)}<b>Сбросить данные</b></span>${icon('chevronRight',18)}`;
+  $('#resetBtn').innerHTML=`<span>${icon('trash',20)}<b>Удалить профиль</b></span>${icon('chevronRight',18)}`;
 }
 
 function profileAvatarSource(){return state.settings.profileAvatarImage||'./icons/icon-192.png';}
@@ -2613,6 +2621,34 @@ async function importBackup(file){
   }
 }
 
+let deletingProfile=false;
+function restartWithoutProfile(){
+ const url=new URL(location.href);
+ url.searchParams.delete('section');
+ url.hash='';
+ location.replace(url.href);
+}
+async function deleteLocalProfile(){
+ if(deletingProfile||DEMO_STAGE!==null)return;
+ deletingProfile=true;
+ try{
+   await saveQueue;
+   await clearState();
+ }catch{
+   deletingProfile=false;
+   toast('Не удалось удалить профиль. Попробуй ещё раз.');
+   return;
+ }
+ undoState=null;
+ committedState=null;
+ restartWithoutProfile();
+}
+function askDeleteProfile(){
+ if(DEMO_STAGE!==null){toast('Тест не меняет твой профиль.');return}
+ openModal('Удалить профиль?',[],deleteLocalProfile,{submitLabel:'Удалить профиль'});
+ $('#modalBody').innerHTML='<p>С этого устройства удалятся все записи, накопления, меню и настройки. Приложение запустится с нуля.</p><p>Восстановить профиль можно только из сохранённой копии. Скачанные файлы останутся у тебя.</p><button class="text-button" type="button" id="backupBeforeDelete">Скачать копию данных</button>';
+ $('#backupBeforeDelete').onclick=exportBackup;
+}
 function bindOrderEditing(){
   let pending=null,heldRow=null;
   const container=row=>row.closest('#categoryList,#settingsAppSections');
@@ -2725,7 +2761,7 @@ function bindStaticEvents(){
   $$('[data-birthdays]').forEach(button=>button.addEventListener('click',birthdayList));
   $('#topupGifts').addEventListener('click',()=>giftTransactionModal('topup'));$('#spendGifts').addEventListener('click',()=>giftTransactionModal('spend'));$('#addGiftPlan').addEventListener('click',()=>giftModal());
   $('#addPurchaseBtn').addEventListener('click',()=>purchaseModal());$('#addPaymentBtn').addEventListener('click',()=>paymentModal());$('#editGeneralBtn').addEventListener('click',generalModal);$('#editAppearanceBtn').addEventListener('click',appearanceModal);
-  $('#exportBtn').addEventListener('click',exportBackup);$('#importInput').addEventListener('change',async e=>{const input=e.target,file=input.files?.[0];try{if(file)await importBackup(file);}finally{input.value='';}});$('#resetBtn').addEventListener('click',async()=>{if(!confirm('Сбросить все данные приложения?'))return;await clearState();state=seedState(new Date());selectedPeriodKey=periodKeyForDate(new Date(),state.settings);foodPeriodKey=selectedPeriodKey;await commit();setScreen('home');toast('Данные сброшены')});
+  $('#exportBtn').addEventListener('click',exportBackup);$('#importInput').addEventListener('change',async e=>{const input=e.target,file=input.files?.[0];try{if(file)await importBackup(file);}finally{input.value='';}});$('#resetBtn').addEventListener('click',askDeleteProfile);
   $('#modalClose').addEventListener('click',closeModal);$('#modalCancel').addEventListener('click',closeModal);$('#modalBackdrop').addEventListener('click',e=>{if(e.target===e.currentTarget)closeModal()});
   $('#modalForm').addEventListener('submit',async e=>{
     e.preventDefault();if(modalSubmitting)return;
@@ -3642,7 +3678,29 @@ function bindPhonePetPreview(){
 }
 
 // Only a fresh profile can receive the setup plan. Replays never write answers.
+function applyFirstPlan(d){
+  const today=todayISO(),settings=state.settings;
+  settings.profileName=d.name.trim()||settings.profileName;
+  // A single expected payment does not establish a recurring payday.
+  setSalarySchedule('manual',today.slice(0,7),today);
+  const p=currentPeriod(),key=p.key;
+  settings.carryoverStartPeriod=key;
+  p.firstPlan={steady:d.steady===true,nextDate:d.date||''};
+  if(d.cash)recordAccountDelta(d.cash,{periodKey:key,date:today,note:'Остаток на день первого запуска'});
+  if(d.fromSavings)recordAccountDelta(d.fromSavings,{periodKey:key,date:today,note:'Из копилки на ближайшие платежи',type:'transfer_in'});
+  if(d.saved)state.savings.push({id:uid(),type:'deposit',currency:'byn',amountUsd:0,
+    amountByn:d.saved,accountAmountByn:0,periodKey:key,date:today,note:'Начальный остаток в копилке',opening:true});
+  if(d.due){
+    const c={id:uid(),name:'Ближайшие платежи',kind:'monthly',icon:'wallet',color:'#e5edf8',visible:true,order:state.categories.length};
+    state.categories.push(c);
+    p.selectedCategoryIds=[...new Set([...(p.selectedCategoryIds||['food']),c.id])];
+    setEnvelopeAllocation(p,c,d.due);
+  }
+  selectedPeriodKey=foodPeriodKey=observedCurrentPeriodKey=key;
+}
 function applyWelcomePlan(d){
+  if(d.initial)return applyFirstPlan(d);
+
   const settings=state.settings;
   settings.profileName=d.name.trim()||settings.profileName;
   if(d.day===''){
@@ -3714,7 +3772,13 @@ function startWelcome(fresh=state.settings.welcomeDeferred===true,demoStep=null)
   }});
 }
 async function init(){
-  if(DEMO_STAGE===null)clearRetiredCloudSession();
+  if(DEMO_STAGE===null){
+    clearRetiredCloudSession();
+    window.addEventListener('storage',e=>{
+      if(e.key!=='personal-budget-private-v1-state'||!e.newValue||deletingProfile)return;
+      try{if(JSON.parse(e.newValue).__storageDeleted===true){deletingProfile=true;restartWithoutProfile();}}catch{}
+    });
+  }
   const saved=await loadState();
   const migrated=!!saved&&Number(saved.version)!==VERSION;
   state=saved?migrateBackupState(saved):seedState(new Date());

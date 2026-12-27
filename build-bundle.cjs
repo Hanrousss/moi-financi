@@ -52,6 +52,7 @@ const bundle = [
   stripExports(read('personal.js')),
   stripImports(stripExports(read('mascot.js'))),
   stripExports(read('envelope-film.js')),
+  stripExports(read('first-plan.js')),
   stripImports(stripExports(read('welcome.js'))),
   stripImports(read('app.js'))
 ].join('\n\n');

@@ -19,7 +19,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.2';
+const APP_BUILD='1.12.3';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -1057,11 +1057,16 @@ function renderGardenShell(){
 }
 
 function firstPlanNote(period,free){
- const date=period.firstPlan?.nextDate;
- if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<=todayISO()||free<=0)return '';
- const days=Math.round((Date.parse(date)-Date.parse(todayISO()))/86400000);
- const daily=Math.floor(Math.round(free*100)/days)/100;
- return 'До '+parseISODate(date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+' · '+formatByn(daily)+' в день';
+ const date=period.firstPlan?.nextDate,amount=period.firstPlan?.nextAmountByn;
+ const upcoming=!!date&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date>todayISO();
+ const parts=[];
+ if(upcoming&&free>0){
+  const days=Math.round((Date.parse(date)-Date.parse(todayISO()))/86400000);
+  const daily=Math.floor(Math.round(free*100)/days)/100;
+  parts.push('До '+parseISODate(date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+' · '+formatByn(daily)+' в день');
+ }
+ if((upcoming||!date)&&Number.isFinite(amount)&&amount>0)parts.push('Ожидается '+formatByn(amount)+' · не в балансе');
+ return parts.join(' · ');
 }
 function diaryDashboardSummary(){
  const period=currentPeriod(),next=state.payments.filter(p=>p.periodKey>=period.key&&num(p.planned)>num(p.paid)).sort((a,b)=>a.periodKey.localeCompare(b.periodKey)||String(a.dueDate||'').localeCompare(String(b.dueDate||'')))[0];
@@ -3685,7 +3690,7 @@ function applyFirstPlan(d){
   setSalarySchedule('manual',today.slice(0,7),today);
   const p=currentPeriod(),key=p.key;
   settings.carryoverStartPeriod=key;
-  p.firstPlan={steady:d.steady===true,nextDate:d.date||''};
+  p.firstPlan={steady:d.steady===true,nextDate:d.date||'',nextAmountByn:Number.isFinite(d.expected)&&d.expected>=0?roundMoney(d.expected):null};
   if(d.cash)recordAccountDelta(d.cash,{periodKey:key,date:today,note:'Остаток на день первого запуска'});
   if(d.fromSavings)recordAccountDelta(d.fromSavings,{periodKey:key,date:today,note:'Из копилки на ближайшие платежи',type:'transfer_in'});
   if(d.saved)state.savings.push({id:uid(),type:'deposit',currency:'byn',amountUsd:0,

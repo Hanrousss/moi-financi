@@ -2166,6 +2166,20 @@ test('first plan keeps cash, bills and remaining savings distinct across reload'
   }
 });
 
+test('expected first payment is kept separate from cash, savings and received income',()=>{
+  const a=app();
+  a.run("applyWelcomePlan({initial:true,name:'',date:'2027-01-07',steady:true,expected:2400,cash:640,fromSavings:0,due:100,saved:0})");
+  for(let i=0;i<2;i++){
+    assert.equal(a.value('validateState(state)'),true);
+    assert.equal(a.value('currentPeriod().firstPlan.nextAmountByn'),2400);
+    assert.equal(a.value('financialMonthForecast(state,currentPeriod().key).availableNow'),640);
+    assert.equal(a.value('financialMonthForecast(state,currentPeriod().key).received'),0);
+    assert.equal(a.value('freeAfterPlans(currentPeriod())'),540);
+    assert.equal(a.value('savingsBalanceByn(state)'),0);
+    a.run('state=migrateBackupState(JSON.parse(JSON.stringify(state)));normalizeState()');
+  }
+});
+
 test('unknown next payment and no regular earnings need no fictitious salary',()=>{
   const a=app();
   a.run("applyWelcomePlan({initial:true,name:'',date:'',steady:false,cash:830,fromSavings:0,due:270,saved:0})");

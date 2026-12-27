@@ -2483,7 +2483,7 @@ p,small,.muted{color:var(--muted)}p{font-size:16px;line-height:1.36}small{font-s
 .dates button{font-weight:620}.dates span{color:#918499}.dates .today{color:var(--pink);border:1px solid #915976}
 .dates .chosen{background:var(--pink);color:var(--dark)}.dates button:hover{box-shadow:0 0 0 1px var(--pink)}
 .later{width:100%;padding:0 0 15px}
-.f4 .sum{margin:7px 0 0}.recap .ico{width:27px;height:27px}.recap .row{gap:9px}.recap .row b{font-size:16px}
+.f4 .sum{margin:7px 0 0}.f4 .recap-note{color:var(--muted);font-size:13px;margin:0 2px 6px}.recap .ico{width:27px;height:27px}.recap .row{gap:9px}.recap .row b{font-size:16px}
 .compact .flow{gap:9px}.compact .flow .hero{max-height:121px}
 .compact .flow.f1 .hero{max-height:103px}.compact .flow h1{font-size:28px}.compact .flow p{font-size:15px}
 .compact .key{height:44px}.compact .pad{gap:6px}.compact .cashbox{min-height:68px;padding:4px 13px}.compact .cashbox.mini{min-height:54px}
@@ -2556,7 +2556,7 @@ main{width:100%;height:100%;padding-top:env(safe-area-inset-top);padding-bottom:
 const main=document.createElement('main');
 root.append(style,main);
 const art={"pig": "./assets/mascot/pig.webp?v=2", "reactions": "./assets/mascot/reactions.webp?v=4", "wallet": "./assets/board/wallet.png", "coin": "./assets/board/coin.png", "card": "./assets/board/card.png", "book": "./assets/board/book.png"};
-const incomeStep=6
+const incomeStep=6,expectedStep=5
 function payQuestion(steady=data.steady){
  if(steady===true)return ['Когда будет следующая выплата?','Выбери дату ближайшей зарплаты или аванса.']
  if(steady===false)return ['Когда примерно ждёшь следующую выплату?','Укажи примерную дату. Если пока не знаешь, этот шаг можно пропустить.']
@@ -2568,17 +2568,18 @@ function stability(){
 }
 
 let tone=0,editOnly=false,beforeEdit=null
-const orders=[[6,2,0,3,1]]
+const orders=[[incomeStep,2,expectedStep,0,3,1]]
 const activeOrder=()=>orders[tone].filter(s=>s!==3||cents('cash')||cents('due'))
 const forward=()=>editOnly||!activeOrder().includes(step)?4:activeOrder()[activeOrder().indexOf(step)+1]??4
 const previous=()=>editOnly?4:step===3&&!activeOrder().includes(step)?orders[tone][orders[tone].indexOf(3)-1]:step===4?activeOrder().at(-1):activeOrder()[activeOrder().indexOf(step)-1]
 function wording(t=tone,s=step){
  if(s===incomeStep)return ['У тебя есть стабильный заработок?','']
  if(s===2)return payQuestion()
+ if(s===expectedStep)return ['Сколько ожидаешь получить?', 'Укажи примерную сумму следующей зарплаты или выплаты. Эти деньги пока не входят в доступный баланс.']
  const d=days()?dateText(data.date):''
  const copy=[
- ['Сколько денег у тебя сейчас?','Сложи наличные и остатки на картах. Накопления не учитывай. Платежи вычтем позже.'],
- ['Сколько денег уже отложено?','Эту сумму добавим в копилку. Если накоплений пока нет, пропусти этот шаг.'],
+ ['Сколько денег есть сейчас?','Только деньги, которые уже у тебя на руках или на картах. Не включай будущую зарплату и накопления.'],
+ ['Сколько уже в копилке?','Только отдельные накопления. Деньги на руках и будущую зарплату сюда не добавляй. Если накоплений нет, пропусти этот шаг.'],
  null,
  [d?`Сколько денег нужно на платежи до ${d}?`:'Сколько денег нужно на ближайшие платежи?','Учти только то, что ещё нужно оплатить. Например, аренду и интернет.'],
  [d?`План до ${d}`:'Твой бюджет','']
@@ -2603,17 +2604,19 @@ function endEdit(cancel=false){
 }
 function cta(){
  if(editOnly)return 'Готово'
+ if(step===expectedStep&&!data.expected)return 'Пока не знаю'
  if(step===1&&!data.saved)return 'Пропустить'
  if(step===3&&!cents('due'))return 'Платежей нет'
  return forward()===4?'Показать план':'Дальше'
 }
 function frame(content,action='next',title=cta(),extra=''){
  const progress=step===3||(!data.cash&&orders[tone].indexOf(step)<=orders[tone].indexOf(0))?orders[tone]:activeOrder()
- const index=(step<4||step===incomeStep)&&!editOnly?`<div class="step">${progress.map((s,i)=>`<i class="${i<=progress.indexOf(step)?'on':''}"></i>`).join('')}</div>`:''
+ const index=(step<4||step===incomeStep||step===expectedStep)&&!editOnly?`<div class="step">${progress.map((s,i)=>`<i class="${i<=progress.indexOf(step)?'on':''}"></i>`).join('')}</div>`:''
  return `<div class="top">${previous()!=null?btn('previous',ic('back',23)+'Назад','back'):btn('name',ic('back',23)+'Назад','back')}${index}${btn('leave',readOnly?ic('close',22):'Позже',readOnly?'text leave replay-exit':'text leave',readOnly?'Выйти из туториала':'')}</div><div class="content flow f${step}">${content}</div>${action?`<div class="foot">${extra}${btn(action,title,'primary')}</div>`:''}`
 }
 function ask(){
  if(step===incomeStep)return stability()
+ if(step===expectedStep)return frame(`${figure('50% 50%')}${promptText()}${field('expected')}${keys()}`)
  if(step===0)return frame(`${figure()}${promptText()}${field('cash')}${keys()}`)
  if(step===1)return frame(`${figure('0% 0%')}${promptText()}${field('saved')}${keys()}`)
  if(step===2)return calendar()
@@ -2629,7 +2632,7 @@ const num=v=>v.toLocaleString('ru-RU',{maximumFractionDigits:2})
 const rub=v=>num(v)+' р.'
 const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 let step=6, sheet=null, focus=null,monthOffset=0
-const data={steady:null,cash:'',date:'',saved:'',confirmed:0,due:''}
+const data={steady:null,cash:'',date:'',expected:'',saved:'',confirmed:0,due:''}
 const stamp=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
 const now=new Date(),today=stamp(now)
 const dateText=d=>d?new Date(d+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long'}):'Пока не знаю'
@@ -2638,7 +2641,7 @@ const cents=k=>Math.round(Number(String(data[k]).replace(',','.'))*100)
 const money=k=>rub(cents(k)/100)
 
 const gap=n=>`${n} ${n%10===1&&n%100!==11?'день':n%10>=2&&n%10<=4&&!(n%100>=12&&n%100<=14)?'дня':'дней'}`
-const labels={cash:'Деньги на картах и наличными',saved:'Копилка',due:'Сумма предстоящих платежей'}
+const labels={cash:'Деньги на картах и наличными',saved:'Копилка',due:'Сумма предстоящих платежей',expected:'Ожидаемая сумма следующей выплаты'}
 function figure(which='pig'){
  return `<div class="hero">${which==='pig'?pic('pig','mascot'):`<div class="pose" style="background-image:url(${art.reactions});background-position:${which}"></div>`}${pic('coin','coin')}${pic('coin','coin right')}<span class="spark s1">✦</span><span class="spark s2">✦</span></div>`
 }
@@ -2657,9 +2660,9 @@ function calendar(){
  return frame(`${promptText()}<div class="calendar"><div class="between">${monthOffset?btn('month:-1',ic('back',24),'text','Предыдущий месяц'):'<span style="width:24px"></span>'}<h3>${title}</h3>${btn('month:1',ic('next',24),'text','Следующий месяц')}</div><div class="dates">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<small>${d}</small>`).join('')}${'<i></i>'.repeat((first.getDay()+6)%7)}${cells}</div></div>`,data.date?'next':'unknown',data.date?cta():'Пока не знаю',data.date?btn('unknown','Пока не знаю','text later'):'')
 }
 function plan(){
- const lines=[['cash','wallet','Деньги сейчас',0],['due','book','Предстоит оплатить',3],['saved','coin','В копилке',1],['date','clock','Следующая выплата',6]]
- const rows=lines.filter(([k])=>k!=='saved'||(cents(k)&&!shortage())).map(([k,img,label,i])=>btn('edit:'+i,`${k==='date'?ic('date',23):pic(img)}<span class="grow">${label}</span><b>${k==='date'?(data.date?dateText(data.date):'Не указана'):money(k)}</b>${ic('next',16)}`,'row')).join('')
- return frame(`${promptText()}${result()}<div class="pane recap">${rows}</div>${!cents('saved')?btn('edit:1',ic('plus')+'Добавить накопления','text'):''}`,'finish',readOnly?'Завершить просмотр':'Сохранить план')
+ const lines=[['cash','wallet','Деньги сейчас',0],['due','book','Предстоит оплатить',3],['saved','coin','В копилке',1],['date','clock','Дата выплаты',2],['expected','wallet','Ожидаемая выплата',expectedStep]]
+ const rows=lines.filter(([k])=>k!=='saved'||!shortage()||!cents(k)).map(([k,img,label,i])=>btn('edit:'+i,`${k==='date'?ic('date',23):pic(img)}<span class="grow">${label}</span><b>${k==='date'?(data.date?dateText(data.date):'Не указана'):(k==='expected'&&!data.expected?'Не указана':money(k))}</b>${ic('next',16)}`,'row')).join('')
+ return frame(`${promptText()}${result()}<div class="pane recap">${rows}</div><p class="recap-note">Ожидаемая выплата не включена в бюджет до её получения.</p>`,'finish',readOnly?'Завершить просмотр':'Сохранить план')
 }
 
 
@@ -2725,7 +2728,7 @@ async function finishFirstPlan(later){
  busy=true;main.inert=true
  try{
   if(later)await skip()
-  else await accept({initial:true,steady:data.steady,date:data.date,cash:cents('cash')/100,due:cents('due')/100,saved:savingsLeft()/100,fromSavings:allocated()/100})
+  else await accept({initial:true,steady:data.steady,date:data.date,expected:data.expected?cents('expected')/100:null,cash:cents('cash')/100,due:cents('due')/100,saved:savingsLeft()/100,fromSavings:allocated()/100})
   dispose()
  }catch{
   busy=false;main.inert=false
@@ -2769,7 +2772,7 @@ function go(i){
  monthOffset=Math.max(0,12*(picked.getFullYear()-now.getFullYear())+picked.getMonth()-now.getMonth())
  }
  step=i
- focus=['cash','saved',null,'due'][i]
+ focus=({0:'cash',1:'saved',3:'due',[expectedStep]:'expected'})[i]??null
 }
 main.addEventListener('focusin',e=>{if(e.target.dataset.key)selectField(e.target)})
 main.addEventListener('input',e=>{if(e.target.dataset.key)update(e.target,e.target.value)})
@@ -4475,7 +4478,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.2';
+const APP_BUILD='1.12.3';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -5513,11 +5516,16 @@ function renderGardenShell(){
 }
 
 function firstPlanNote(period,free){
- const date=period.firstPlan?.nextDate;
- if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<=todayISO()||free<=0)return '';
- const days=Math.round((Date.parse(date)-Date.parse(todayISO()))/86400000);
- const daily=Math.floor(Math.round(free*100)/days)/100;
- return 'До '+parseISODate(date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+' · '+formatByn(daily)+' в день';
+ const date=period.firstPlan?.nextDate,amount=period.firstPlan?.nextAmountByn;
+ const upcoming=!!date&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date>todayISO();
+ const parts=[];
+ if(upcoming&&free>0){
+  const days=Math.round((Date.parse(date)-Date.parse(todayISO()))/86400000);
+  const daily=Math.floor(Math.round(free*100)/days)/100;
+  parts.push('До '+parseISODate(date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+' · '+formatByn(daily)+' в день');
+ }
+ if((upcoming||!date)&&Number.isFinite(amount)&&amount>0)parts.push('Ожидается '+formatByn(amount)+' · не в балансе');
+ return parts.join(' · ');
 }
 function diaryDashboardSummary(){
  const period=currentPeriod(),next=state.payments.filter(p=>p.periodKey>=period.key&&num(p.planned)>num(p.paid)).sort((a,b)=>a.periodKey.localeCompare(b.periodKey)||String(a.dueDate||'').localeCompare(String(b.dueDate||'')))[0];
@@ -8141,7 +8149,7 @@ function applyFirstPlan(d){
   setSalarySchedule('manual',today.slice(0,7),today);
   const p=currentPeriod(),key=p.key;
   settings.carryoverStartPeriod=key;
-  p.firstPlan={steady:d.steady===true,nextDate:d.date||''};
+  p.firstPlan={steady:d.steady===true,nextDate:d.date||'',nextAmountByn:Number.isFinite(d.expected)&&d.expected>=0?roundMoney(d.expected):null};
   if(d.cash)recordAccountDelta(d.cash,{periodKey:key,date:today,note:'Остаток на день первого запуска'});
   if(d.fromSavings)recordAccountDelta(d.fromSavings,{periodKey:key,date:today,note:'Из копилки на ближайшие платежи',type:'transfer_in'});
   if(d.saved)state.savings.push({id:uid(),type:'deposit',currency:'byn',amountUsd:0,

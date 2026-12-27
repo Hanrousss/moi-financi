@@ -21,7 +21,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.10';
+const APP_BUILD='1.12.11';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -1044,7 +1044,8 @@ function openGardenSection(section){
 function renderGardenShell(){
   document.body.classList.add('garden-interface');
   $('#primaryNav').innerHTML=boardNav();
-  const finance=$('#financeSectionNav');finance.hidden=!GARDEN_FINANCE_SCREENS.includes(activeScreen);
+  const finance=$('#financeSectionNav');finance.hidden=activeScreen==='pet'||!GARDEN_FINANCE_SCREENS.includes(activeScreen);
+  if(finance.hidden)finance.innerHTML='';
   if(!finance.hidden)finance.innerHTML=[['home','Обзор'],['savings','Копилка'],['purchases','Покупки'],['payments','Платежи'],['pet',sectionLabel('pet')],['gifts','Подарки']].map(([id,title])=>`<button type="button" data-finance-screen="${id}" ${activeScreen===id?'aria-current="page"':''}>${esc(title)}</button>`).join('');
   const board=boardState(),showCalendar=calendarVisible(board);
   for(const id of ['pet','personal']){

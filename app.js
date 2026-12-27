@@ -19,7 +19,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.5';
+const APP_BUILD='1.12.6';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -452,8 +452,11 @@ function deleteAccountOperation(id){
 }
 // The original expense stays in its own ledger. These rows are projections,
 // never a second account debit. Old flags without dates do not invent history.
+function isFirstPlanOpening(t){
+  return t.type==='adjustment'&&(t.opening===true||(!t.linkedId&&t.note==='Остаток на день первого запуска'));
+}
 function monthOperations(period){
-  const rows=state.account.transactions.filter(t=>accountTransactionPeriodKey(state,t)===period.key);
+  const rows=state.account.transactions.filter(t=>!isFirstPlanOpening(t)&&accountTransactionPeriodKey(state,t)===period.key);
   for(const t of state.gifts.transactions){
     if(t.type!=='spend'||giftPeriod(state,t)!==period.key||rows.some(r=>t.accountTransactionId&&r.id===t.accountTransactionId||r.linkedId==='gifts:'+t.id))continue;
     rows.push({id:t.id,date:t.date,periodKey:period.key,deltaByn:-num(t.amountByn),note:t.note||'Подарки',gift:true});
@@ -1056,15 +1059,11 @@ function renderGardenShell(){
   if(activeScreen==='dashboard')$('#gardenHome').innerHTML=diaryDashboardHtml(diaryDashboardSummary());
 }
 
-function firstPlanNote(period,free){
+function firstPlanNote(period){
  const date=period.firstPlan?.nextDate,amount=period.firstPlan?.nextAmountByn;
- const upcoming=!!date&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date>todayISO();
+ const upcoming=!!date&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date>=todayISO();
  const parts=[];
- if(upcoming&&free>0){
-  const days=Math.round((Date.parse(date)-Date.parse(todayISO()))/86400000);
-  const daily=Math.floor(Math.round(free*100)/days)/100;
-  parts.push('До '+parseISODate(date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+' · '+formatByn(daily)+' в день');
- }
+ if(upcoming)parts.push('Следующая выплата '+parseISODate(date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'}));
  if((upcoming||!date)&&Number.isFinite(amount)&&amount>0)parts.push('Ожидается '+formatByn(amount)+' · не в балансе');
  return parts.join(' · ');
 }
@@ -1072,7 +1071,7 @@ function diaryDashboardSummary(){
  const period=currentPeriod(),next=state.payments.filter(p=>p.periodKey>=period.key&&num(p.planned)>num(p.paid)).sort((a,b)=>a.periodKey.localeCompare(b.periodKey)||String(a.dueDate||'').localeCompare(String(b.dueDate||'')))[0];
  const spent=periodExpenses(state,period),forecast=financialMonthForecast(state,period.key);
  const usd=savingsBalanceUsd(state),byn=savingsBalanceByn(state);
- return {firstPlanNote:firstPlanNote(period,forecast.spendable),income:formatByn(forecast.received),free:formatByn(forecast.spendable),spent:formatByn(spent),remaining:formatByn(forecast.remaining),shortfall:shortfallHtml(forecast),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(paymentDue(next))}:null};
+ return {firstPlanNote:firstPlanNote(period),income:formatByn(forecast.received),free:formatByn(forecast.spendable),spent:formatByn(spent),remaining:formatByn(forecast.remaining),shortfall:shortfallHtml(forecast),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(paymentDue(next))}:null};
 }
 function diaryIncomeModal(){
  openModal('Новый доход',[{name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true},{name:'date',label:'Дата',type:'date',required:true,value:todayISO()},{name:'note',label:'Комментарий'}],async v=>{
@@ -1788,7 +1787,8 @@ function renderSavings(){
   renderSavingsPlanning();
   const rows=monthlySavingsRows(state);
   $('#monthlySavings').innerHTML=rows.length?rows.map(row=>{const net=roundMoney(row.deposited-row.withdrawn), netByn=roundMoney(row.depositedByn-row.withdrawnByn);return `<article class="monthly-row"><div><b>${periodTitle(row.period)}</b><small>${row.notes.slice(0,2).map(esc).join(' · ')||'Без комментария'}</small></div><div><span>Отложила ${formatSavingsTotal(row.deposited,row.depositedByn)}</span><span>Взяла ${formatSavingsTotal(row.withdrawn,row.withdrawnByn)}</span><strong class="${net<0||netByn<0?'negative-number':''}">${formatSavingsTotal(net,netByn)}</strong></div></article>`}).join(''):'<div class="empty-state">В этом разделе пока нет данных</div>';
-  $('#savingsHistory').innerHTML=state.savings.length?[...state.savings].sort((a,b)=>b.date.localeCompare(a.date)).map(t=>`<article class="history-row"><span class="history-icon ${t.type==='deposit'?'green':'red'}">${icon(t.type==='deposit'?'arrowDown':'arrowUp',18)}</span><div><b class="${t.type==='withdraw'?'negative-number':''}">${t.type==='deposit'?'+':'−'} ${formatSavingTx(t)}</b><small>${esc(t.note||'Без комментария')} · ${dateLabel(t.date)} · бюджет ${esc(periodTitle(savingsTransactionPeriodKey(state,t)))}${num(t.exchangeRate)>0&&txSavingCurrency(t)==='usd'?` · курс ${num(t.exchangeRate).toLocaleString('ru-RU')} BYN`:''}</small></div>${t.accountTransactionId||state.account.transactions.some(entry=>entry.linkedId===`savings:${t.id}`)?`<button class="mini-icon" data-saving-period="${esc(t.id)}" aria-label="Изменить месяц перевода">${icon('edit',17)}</button>`:''}<button class="mini-icon" data-delete-saving="${t.id}" aria-label="Удалить">${icon('trash',17)}</button></article>`).join(''):'<div class="empty-state">История пока пустая</div>';
+  const visibleSavings=state.savings.filter(t=>t.opening!==true);
+  $('#savingsHistory').innerHTML=visibleSavings.length?[...visibleSavings].sort((a,b)=>b.date.localeCompare(a.date)).map(t=>`<article class="history-row"><span class="history-icon ${t.type==='deposit'?'green':'red'}">${icon(t.type==='deposit'?'arrowDown':'arrowUp',18)}</span><div><b class="${t.type==='withdraw'?'negative-number':''}">${t.type==='deposit'?'+':'−'} ${formatSavingTx(t)}</b><small>${esc(t.note||'Без комментария')} · ${dateLabel(t.date)} · бюджет ${esc(periodTitle(savingsTransactionPeriodKey(state,t)))}${num(t.exchangeRate)>0&&txSavingCurrency(t)==='usd'?` · курс ${num(t.exchangeRate).toLocaleString('ru-RU')} BYN`:''}</small></div>${t.accountTransactionId||state.account.transactions.some(entry=>entry.linkedId===`savings:${t.id}`)?`<button class="mini-icon" data-saving-period="${esc(t.id)}" aria-label="Изменить месяц перевода">${icon('edit',17)}</button>`:''}<button class="mini-icon" data-delete-saving="${t.id}" aria-label="Удалить">${icon('trash',17)}</button></article>`).join(''):'<div class="empty-state">История пока пустая</div>';
 }
 
 function renderPet(){
@@ -3691,7 +3691,7 @@ function applyFirstPlan(d){
   const p=currentPeriod(),key=p.key;
   settings.carryoverStartPeriod=key;
   p.firstPlan={steady:d.steady===true,nextDate:d.date||'',nextAmountByn:Number.isFinite(d.expected)&&d.expected>=0?roundMoney(d.expected):null};
-  if(d.cash)recordAccountDelta(d.cash,{periodKey:key,date:today,note:'Остаток на день первого запуска'});
+  if(d.cash){const opening=recordAccountDelta(d.cash,{periodKey:key,date:today});if(opening)opening.opening=true;}
   if(d.fromSavings)recordAccountDelta(d.fromSavings,{periodKey:key,date:today,note:'Из копилки на ближайшие платежи',type:'transfer_in'});
   if(d.saved)state.savings.push({id:uid(),type:'deposit',currency:'byn',amountUsd:0,
     amountByn:d.saved,accountAmountByn:0,periodKey:key,date:today,note:'Начальный остаток в копилке',opening:true});

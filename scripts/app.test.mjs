@@ -2199,3 +2199,19 @@ test('profile deletion waits for writes, clears once and restarts only after cle
   assert.deepEqual(a.value('sequence'),['clear','restart']);
   assert.equal(a.value('committedState'),null);
 });
+
+
+test('initial balances are not displayed as recorded transactions and remain available',()=>{
+ const a=app();
+ a.run("applyWelcomePlan({initial:true,name:'',date:'2027-01-07',steady:true,expected:2400,cash:640,fromSavings:0,due:100,saved:200})");
+ assert.equal(a.value('monthOperations(currentPeriod()).length'),0);
+ assert.equal(a.value('monthlySavingsRows(state).length'),0);
+ assert.equal(a.value('financialMonthForecast(state,currentPeriod().key).availableNow'),640);
+ assert.equal(a.value('savingsBalanceByn(state)'),200);
+ a.run("delete state.account.transactions[0].opening;state.account.transactions[0].note='Остаток на день первого запуска'");
+ assert.equal(a.value('monthOperations(currentPeriod()).length'),0);
+ a.run("recordAccountDelta(-25,{type:'expense',note:'Тестовая покупка'})");
+ assert.equal(a.value('monthOperations(currentPeriod()).length'),1);
+ assert.equal(a.value('state.account.transactions.length'),2);
+ assert.equal(a.value('accountBalanceByn(state)'),615);
+});

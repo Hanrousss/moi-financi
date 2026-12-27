@@ -1,3 +1,16 @@
+// Resolve a chosen day to the nearest actual date, without guessing a month or
+// inventing a day that does not exist in a short month.
+export function nextPayDateForDay(day,now=new Date()){
+  const n=Number(day);
+  if(!Number.isInteger(n)||n<1||n>31)return '';
+  for(let offset=0;offset<3;offset++){
+    const month=new Date(now.getFullYear(),now.getMonth()+offset,1,12);
+    const date=new Date(month.getFullYear(),month.getMonth(),n,12);
+    if(date.getMonth()!==month.getMonth()||date<new Date(now.getFullYear(),now.getMonth(),now.getDate(),0))continue;
+    return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+  }
+  return '';
+}
 // First-run questions are temporary. Only the final confirmation writes the plan.
 export function mountFirstPlan(container,{accept,backToName,skip,readOnly}){
 const root=container.attachShadow({mode:'open'});
@@ -107,6 +120,7 @@ p,small,.muted{color:var(--muted)}p{font-size:16px;line-height:1.36}small{font-s
 .key:active{background:#764964}.foot .primary:disabled{opacity:.52;cursor:default}
 .flow.f1 .hero{max-height:135px}
 .f2,.f4{text-align:left;padding-top:16px}
+.f2{text-align:center}.payday-picker{display:grid;gap:12px;width:100%;margin:16px 0 0;padding:20px 16px 17px;background:#302638;border-radius:26px;text-align:center}.payday-picker>span{font-size:15px;color:var(--muted);font-weight:550}.payday-choice{position:relative;display:grid;place-items:center}.payday-choice select{appearance:none;-webkit-appearance:none;width:100%;min-height:76px;color:#fff7ff;text-align:center;text-align-last:center;font-size:34px;font-weight:720;letter-spacing:-.7px;border:1px solid #ab7398;border-radius:22px;background:#402b40;padding:10px 38px;cursor:pointer}.payday-choice>svg{position:absolute;right:13px;transform:rotate(90deg);pointer-events:none;color:var(--pink)}.payday-picker small{font-size:14px;color:var(--pink)}
 .calendar{border-radius:26px;background:var(--card);padding:19px 13px;margin-top:12px;text-align:center}
 .calendar h3:first-letter{text-transform:uppercase}.calendar .between{padding:0 6px;margin-bottom:12px}
 .dates{display:grid;grid-template-columns:repeat(7,1fr);align-items:center;justify-items:center;gap:5px 0}
@@ -190,9 +204,9 @@ root.append(style,main);
 const art={"pig": "./assets/mascot/pig.webp?v=2", "reactions": "./assets/mascot/reactions.webp?v=4", "wallet": "./assets/board/wallet.png", "coin": "./assets/board/coin.png", "card": "./assets/board/card.png", "book": "./assets/board/book.png"};
 const incomeStep=6,expectedStep=5
 function payQuestion(steady=data.steady){
- if(steady===true)return ['Когда будет следующая выплата?','Выбери дату ближайшей зарплаты или аванса.']
- if(steady===false)return ['Когда примерно ждёшь следующую выплату?','Укажи примерную дату. Если пока не знаешь, этот шаг можно пропустить.']
- return ['Когда будет следующая выплата?','Можно выбрать примерную дату или нажать «Пока не знаю».']
+ if(steady===true)return ['Какого числа следующая выплата?','Выбери число ближайшей зарплаты или аванса.']
+ if(steady===false)return ['Какого числа ждёшь выплату?','Выбери примерное число или пропусти этот шаг.']
+ return ['Какого числа следующая выплата?','Можно выбрать число или нажать «Пока не знаю».']
 }
 function stability(){
  const pick=(yes,title,sub,icon)=>btn('steady:'+Number(yes),`${pic(icon)}<div class="grow"><h3>${title}</h3><small>${sub}</small></div>${data.steady===yes?ic('tick',22):ic('next',20)}`,'row choice '+(data.steady===yes?'sel':''))
@@ -208,7 +222,7 @@ function wording(t=tone,s=step){
  if(s===incomeStep)return ['У тебя есть стабильный заработок?','']
  if(s===2)return payQuestion()
  if(s===expectedStep)return ['Сумма ожидаемой выплаты', 'Укажи примерную сумму следующей зарплаты или выплаты. Эти деньги пока не входят в доступный баланс.']
- const d=days()?dateText(data.date):''
+ const d=data.date?dateText(data.date):''
  const copy=[
  ['Сколько денег есть сейчас?','Только деньги, которые уже у тебя на руках или на картах. Не включай будущую зарплату и накопления.'],
  ['Сколько уже в копилке?','Только отдельные накопления. Деньги на руках и будущую зарплату сюда не добавляй. Если накоплений нет, пропусти этот шаг.'],
@@ -251,7 +265,7 @@ function ask(){
  if(step===expectedStep)return frame(`${figure('50% 50%')}${promptText()}${field('expected')}${keys()}`)
  if(step===0)return frame(`${figure()}${promptText()}${field('cash')}${keys()}`)
  if(step===1)return frame(`${figure('0% 0%')}${promptText()}${field('saved')}${keys()}`)
- if(step===2)return calendar()
+ if(step===2)return payDayPicker()
  if(step===3)return frame(`${figure('100% 50%')}${promptText()}${field('due')}${keys()}`)
  return plan()
 }
@@ -263,16 +277,13 @@ const btn=(a,t,c='',label='')=>`<button type="button" class="${c}" data-act="${a
 const num=v=>v.toLocaleString('ru-RU',{maximumFractionDigits:2})
 const rub=v=>num(v)+' р.'
 const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-let step=6, sheet=null, focus=null,monthOffset=0
+let step=6, sheet=null, focus=null
 const data={steady:null,cash:'',date:'',expected:'',saved:'',confirmed:0,due:''}
-const stamp=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
-const now=new Date(),today=stamp(now)
+const now=new Date()
 const dateText=d=>d?new Date(d+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long'}):'Пока не знаю'
-const days=()=>data.date?Math.round((Date.parse(data.date)-Date.parse(today))/86400000):0
 const cents=k=>Math.round(Number(String(data[k]).replace(',','.'))*100)
 const money=k=>rub(cents(k)/100)
 
-const gap=n=>`${n} ${n%10===1&&n%100!==11?'день':n%10>=2&&n%10<=4&&!(n%100>=12&&n%100<=14)?'дня':'дней'}`
 const labels={cash:'Деньги на картах и наличными',saved:'Копилка',due:'Сумма предстоящих платежей',expected:'Ожидаемая сумма следующей выплаты'}
 function figure(which='pig'){
  return `<div class="hero">${which==='pig'?pic('pig','mascot'):`<div class="pose" style="background-image:url(${art.reactions});background-position:${which}"></div>`}${pic('coin','coin')}${pic('coin','coin right')}<span class="spark s1">✦</span><span class="spark s2">✦</span></div>`
@@ -282,15 +293,12 @@ function field(key){
  return `<label class="cashbox ${focus===key?'current':''}"><input type="text" autocomplete="off" inputmode="none" data-key="${key}" maxlength="11" aria-label="${labels[key]}" value="${v}" placeholder="0"><b>BYN</b></label>`
 }
 const keys=()=>`<div class="pad">${[1,2,3,4,5,6,7,8,9,',',0,'erase'].map(x=>btn('key:'+x,x==='erase'?'<svg width="28" height="23" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M10 3H24Q26 3 26 5V19Q26 21 24 21H10L2 12ZM13 9L19 15M13 15L19 9"/></svg>':x,'key',x==='erase'?'Стереть':String(x))).join('')}</div>`
-function calendar(){
- const at=d=>new Date(now.getFullYear(),now.getMonth()+monthOffset,d,12)
- const first=at(1),title=first.toLocaleDateString('ru-RU',{month:'long',year:'numeric'}).replace(' г.','')
- const cells=Array.from({length:new Date(now.getFullYear(),now.getMonth()+monthOffset+1,0).getDate()},(_,k)=>{
- let d=stamp(at(k+1))
- return d<=today?`<span class="${d===today?'today':''}">${k+1}</span>`:btn('day:'+d,k+1,d===data.date?'chosen':'',dateText(d))
- }).join('')
- return frame(`${promptText()}<div class="calendar"><div class="between">${monthOffset?btn('month:-1',ic('back',24),'text','Предыдущий месяц'):'<span style="width:24px"></span>'}<h3>${title}</h3>${btn('month:1',ic('next',24),'text','Следующий месяц')}</div><div class="dates">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<small>${d}</small>`).join('')}${'<i></i>'.repeat((first.getDay()+6)%7)}${cells}</div></div>`,data.date?'next':'unknown',data.date?cta():'Пока не знаю',data.date?btn('unknown','Пока не знаю','text later'):'')
+function payDayPicker(){
+ const selected=data.date?Number(data.date.slice(-2)):0
+ const options=Array.from({length:31},(_,i)=>`<option value="${i+1}"${selected===i+1?' selected':''}>${i+1}</option>`).join('')
+ return frame(`${figure('50% 50%')}${promptText()}<label class="payday-picker"><span>Число месяца</span><div class="payday-choice"><select data-payday aria-label="Число следующей выплаты"><option value="" disabled${selected?'':' selected'}>Выбрать</option>${options}</select>${ic('next',22)}</div><small>${data.date?'Ближайшая выплата: '+esc(dateText(data.date)):'Покажем ближайшую дату'}</small></label>`,data.date?'next':'unknown',data.date?cta():'Пока не знаю',data.date?btn('unknown','Пока не знаю','text later'):'')
 }
+
 function plan(){
  const lines=[['cash','wallet','Деньги сейчас',0],['due','book','Предстоит оплатить',3],['saved','coin','В копилке',1],['date','clock','Дата выплаты',2],['expected','wallet','Ожидаемая выплата',expectedStep]]
  const rows=lines.filter(([k])=>k!=='saved'||!shortage()||!cents(k)).map(([k,img,label,i])=>btn('edit:'+i,`${k==='date'?ic('date',23):pic(img)}<span class="grow">${label}</span><b>${k==='date'?(data.date?dateText(data.date):'Не указана'):(k==='expected'&&!data.expected?'Не указана':money(k))}</b>${ic('next',16)}`,'row')).join('')
@@ -324,20 +332,15 @@ function confirmMoney(){
  ${btn('confirmMoney','Взять '+rub(amount/100),'primary')}${btn('close','Оставить в копилке','text decline')}`
 }
 function result(){
- const n=days(), free=left(),perDay=n?Math.floor(free/n)/100:0
- let title='На повседневные расходы', amount=rub(free/100),hint=''
+ const free=left()
+ let title=data.date?'Свободно до выплаты':'Доступно сейчас',amount=rub(free/100),hint=data.date?'До '+dateText(data.date):'После обязательных платежей.'
  if(free<0){
   title=allocated()?'На платежи ещё не хватает':'На платежи не хватает'; amount=rub(-free/100)
   hint=`Нужно ${money('due')}, есть ${rub((cents('cash')+allocated())/100)}`
- }else if(!free&&allocated()){
-  title='На все платежи хватает';amount=money('due')
-  hint=`${money('cash')} на руках и ${rub(allocated()/100)} из копилки. После оплаты останется ${rub(0)}`
  }else if(!free){
-  title=cents('cash')?'После платежей останется':'На расходы сейчас'
-  hint=cents('cash')?'Весь остаток понадобится на оплату счетов.':'Когда получишь деньги, нажми «Доход» на главной.'
- }else if(n){
-  title='Бюджет на день';amount=rub(perDay);hint=`${rub(free/100)} на ${gap(n)} · до ${dateText(data.date)}`
- }else hint='Это вся доступная сумма до следующего дохода.'
+  title=cents('cash')||allocated()?'После платежей останется':'Доступно сейчас'
+  hint=cents('cash')||allocated()?'Весь остаток понадобится на оплату счетов.':'Когда получишь деньги, нажми «Доход» на главной.'
+ }
  return `<div class="sum"><div class="between"><b>${title}</b>${ic('clock')}</div><div class="big ${free<0?'gold':allocated()?'grn':'pink'}">${amount}</div><p>${hint}</p>${savingsPanel()}</div>`
 }
 
@@ -399,15 +402,13 @@ function enterKey(x){
  update(el,x==='erase'?s.slice(0,-1):s+x)
 }
 function go(i){
- if(i===2){
- const picked=data.date?new Date(data.date+'T12:00:00'):now
- monthOffset=Math.max(0,12*(picked.getFullYear()-now.getFullYear())+picked.getMonth()-now.getMonth())
- }
+
  step=i
  focus=({0:'cash',1:'saved',3:'due',[expectedStep]:'expected'})[i]??null
 }
 main.addEventListener('focusin',e=>{if(e.target.dataset.key)selectField(e.target)})
 main.addEventListener('input',e=>{if(e.target.dataset.key)update(e.target,e.target.value)})
+main.addEventListener('change',e=>{if(e.target.hasAttribute('data-payday')){data.date=nextPayDateForDay(e.target.value,now);render();}})
 main.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&sheet){sheet=null;render(true);return}
  if(busy||sheet||e.ctrlKey||e.metaKey||e.altKey||!focus)return
@@ -427,8 +428,6 @@ main.addEventListener('click',e=>{
  case 'leave':finishFirstPlan(true);return
  case 'key':enterKey(x);return
  case 'steady':data.steady=!!i;go(2);break
- case 'month':monthOffset=Math.max(0,monthOffset+i);break
- case 'day':data.date=x;break
  case 'unknown':data.date=''; // continue without a daily estimate
  case 'next':go(forward());endEdit();break
  case 'previous':go(previous());endEdit(true);break

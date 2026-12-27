@@ -701,6 +701,7 @@ export function purchaseAvailable(state,cost){return savingsBalanceUsd(state)>=N
 export function monthlySavingsRows(state){
   const map=new Map();
   for(const t of state.savings){
+    if(t.opening===true)continue;
     const key=t.date.slice(0,7),row=map.get(key)||{period:key,deposited:0,withdrawn:0,depositedByn:0,withdrawnByn:0,notes:[]};
     if(t.type==='deposit'){
       row.deposited=roundMoney(row.deposited+savingUsdAmount(t));

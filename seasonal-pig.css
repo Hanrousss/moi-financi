@@ -10,8 +10,69 @@
 .seasonal-pig-breaking .seasonal-pig-burst{animation:seasonalPigReveal .01s linear .6s both}
 .seasonal-pig-breaking .seasonal-pig-shard{animation:seasonalPigShard .51s cubic-bezier(.14,.55,.44,1) .6s both}
 .seasonal-pig-breaking .seasonal-pig-coin{animation:seasonalPigCoin .46s cubic-bezier(.15,.55,.4,1) calc(.61s + var(--delay,0ms)) both}
-@keyframes seasonalPigShake{0%{transform:scale(.97) rotate(0)}12%{transform:scale(1.02) rotate(-6deg)}27%{transform:scale(1.045) rotate(6deg)}42%{transform:scale(1.06) rotate(-7deg)}57%{transform:scale(1.09) rotate(5deg)}73%{transform:scale(1.13) rotate(-3deg)}96%{transform:scale(1.18) rotate(0);opacity:1}100%{transform:scale(1.18);opacity:0;visibility:hidden}}
+@keyframes seasonalPigShake{0%{transform:scale(1.09) rotate(0)}12%{transform:scale(1.11) rotate(-6deg)}27%{transform:scale(1.12) rotate(6deg)}42%{transform:scale(1.13) rotate(-7deg)}57%{transform:scale(1.14) rotate(5deg)}73%{transform:scale(1.16) rotate(-3deg)}96%{transform:scale(1.18) rotate(0);opacity:1}100%{transform:scale(1.18);opacity:0;visibility:hidden}}
 @keyframes seasonalPigReveal{from{visibility:hidden}to{visibility:visible}}
 @keyframes seasonalPigShard{0%{opacity:1;transform:scale(1.18)}65%{opacity:.9}100%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(var(--rot)) scale(.72)}}
 @keyframes seasonalPigCoin{0%{opacity:0;transform:scale(.2)}14%{opacity:1}60%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(var(--rot)) scale(.92)}}
 @media(prefers-reduced-motion:reduce){.seasonal-pig-breaking .seasonal-pig-whole,.seasonal-pig-breaking .seasonal-pig-burst,.seasonal-pig-breaking .seasonal-pig-shard,.seasonal-pig-breaking .seasonal-pig-coin{animation:none!important}}
+
+/* Each impact leaves another visible ceramic fracture until the pig heals. */
+.seasonal-pig{--pig-pressure:1}
+.seasonal-pig[data-pig-stage="1"]{--pig-pressure:1.025}
+.seasonal-pig[data-pig-stage="2"]{--pig-pressure:1.045}
+.seasonal-pig[data-pig-stage="3"]{--pig-pressure:1.065}
+.seasonal-pig[data-pig-stage="4"],.seasonal-pig[data-pig-stage="5"]{--pig-pressure:1.09}
+.seasonal-pig-whole{transform:scale(var(--pig-pressure));transition:transform .65s cubic-bezier(.22,.8,.25,1)}
+.seasonal-pig-crack{opacity:0;transition:opacity .65s ease}
+.seasonal-pig[data-pig-stage] .seasonal-pig-crack[data-crack="1"],
+.seasonal-pig:is([data-pig-stage="2"],[data-pig-stage="3"],[data-pig-stage="4"],[data-pig-stage="5"]) .seasonal-pig-crack[data-crack="2"],
+.seasonal-pig:is([data-pig-stage="3"],[data-pig-stage="4"],[data-pig-stage="5"]) .seasonal-pig-crack[data-crack="3"],
+.seasonal-pig:is([data-pig-stage="4"],[data-pig-stage="5"]) .seasonal-pig-crack[data-crack="4"]{opacity:1;transition:opacity .12s ease}
+.seasonal-pig-hit:not(.seasonal-pig-breaking) .seasonal-pig-whole{animation:seasonalPigImpact .4s cubic-bezier(.2,.8,.3,1)}
+@keyframes seasonalPigImpact{
+  0%{transform:scale(calc(var(--pig-pressure) * .94))}
+  23%{transform:scale(calc(var(--pig-pressure) * 1.035)) rotate(-5deg)}
+  45%{transform:scale(var(--pig-pressure)) rotate(4deg)}
+  70%{transform:scale(var(--pig-pressure)) rotate(-2deg)}
+  100%{transform:scale(var(--pig-pressure)) rotate(0)}
+}
+.seasonal-pig:not([data-pig-stage]) .seasonal-pig-whole{transition:transform .65s cubic-bezier(.22,.8,.25,1)}
+#seasonalPigHint:not([hidden]){display:flex;align-items:center;gap:8px;padding:5px 5px 0 8px;color:var(--plum-soft,#c4b4cc);font:500 12px/1.35 var(--plum-font);margin:0}
+#seasonalPigHint span{flex:1}
+#seasonalPigHint button{flex:none;padding:0;width:30px;height:30px;border:0;background:transparent;color:inherit;font-size:20px;line-height:1;border-radius:12px}
+#seasonalPigHint button:focus-visible{outline:2px solid currentColor}
+@media(prefers-reduced-motion:reduce){.seasonal-pig-whole,.seasonal-pig-crack{animation:none!important;transition:none!important}}
+#pigTutorialDialog{box-sizing:border-box;width:min(92%,390px);max-height:calc(90dvh / var(--app-ui-zoom,1));padding:20px;border-radius:26px;border:1px solid #6c536e;background:#2c2334;color:#fff4fb;box-shadow:0 12px 40px #10071a88;font:500 15px/1.35 var(--plum-font,system-ui);overflow:auto}
+#pigTutorialDialog::backdrop{background:#100817c0}
+#pigTutorialDialog .pig-tutorial-header{display:flex;justify-content:space-between;align-items:center;color:#ddc8de;gap:8px}
+#pigTutorialDialog .pig-tutorial-header button{background:transparent;color:inherit;width:36px;height:36px;flex:none;border:0;font:400 27px/1 system-ui}
+#pigTutorialDialog h2{margin:18px 0;font:680 23px/1.2 var(--plum-font,system-ui);letter-spacing:-.4px}
+.pig-tutorial-progress{display:flex;gap:5px;margin:6px 0}
+.pig-tutorial-progress i{height:4px;flex:1;background:#faadd6;border-radius:6px}
+.pig-tutorial-progress i:nth-child(2):not(.on){background:#65516b}
+.pig-tutorial-receipt,.pig-tutorial-result{position:relative;padding:16px;border-radius:20px;background:#1f1826;border:1px solid #5b4864;min-height:180px;display:grid;align-content:center;gap:12px}
+.pig-tutorial-receipt{overflow:hidden}
+.pig-tutorial-receipt-head{font-weight:700;color:#e5ccdf}
+.pig-tutorial-row{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:14px}
+.pig-tutorial-row strong{white-space:nowrap;font-size:17px}
+.pig-tutorial-receipt .pig-tutorial-row{animation:pigTutorialReceipt .48s ease both}
+.pig-tutorial-receipt .pig-tutorial-row:nth-child(3){animation-delay:.45s;color:#ffb6d8}
+.pig-tutorial-confused{font-size:30px;font-weight:750;color:#ffb6d8;text-align:center;animation:pigTutorialReceipt .45s .9s both}
+.pig-tutorial-demo{min-height:206px;display:grid;align-items:center}
+.pig-tutorial-demo-pig{position:relative;display:grid;place-items:center;min-height:206px;overflow:hidden}
+#pigTutorialDialog #tutorialPigBtn{display:grid;place-items:center;border:0;padding:0;background:transparent;touch-action:manipulation;width:min(210px,90%);height:184px}
+#pigTutorialDialog #tutorialPigBtn svg{display:block;width:100%;height:160px;overflow:visible;pointer-events:none}
+.pig-tutorial-pulse{pointer-events:none;position:absolute;top:50%;left:58%;border:2px solid #fff4fb;border-radius:50%;width:30px;height:30px;opacity:0}
+.pig-tutorial-pulse.on{animation:pigTutorialPulse .42s ease-out}
+.pig-tutorial-result{animation:pigTutorialReceipt .45s ease both}
+.pig-tutorial-result[hidden],.pig-tutorial-demo-pig[hidden]{display:none}
+.pig-tutorial-result>b{color:#ffb6dc;font-size:17px}
+.pig-tutorial-free{border-top:1px solid #634e69;padding-top:10px;color:#ffb6dc}
+.pig-tutorial-result small,.pig-tutorial-caption{color:#d8c6df;font-size:12px;text-align:center}
+.pig-tutorial-caption{display:block;margin:10px 0 16px}
+#pigTutorialDialog footer{display:flex;gap:6px}
+#pigTutorialDialog footer button{flex:1;min-width:0;min-height:44px;background:#493a52;color:#fff4fb;border:0;border-radius:14px;font:650 13px/1.2 var(--plum-font,system-ui);padding:10px 4px}
+#pigTutorialDialog footer .pig-tutorial-primary{background:#ffb6dc;color:#321b33;flex:1.2}
+@keyframes pigTutorialReceipt{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pigTutorialPulse{from{opacity:.9;transform:translate(-50%,-50%) scale(.6)}to{opacity:0;transform:translate(-50%,-50%) scale(2)}}
+@media(prefers-reduced-motion:reduce){.pig-tutorial-receipt .pig-tutorial-row,.pig-tutorial-confused,.pig-tutorial-result,.pig-tutorial-pulse.on{animation:none!important}}

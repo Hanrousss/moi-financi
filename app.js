@@ -1,5 +1,5 @@
 import { mountWelcome } from './welcome.js';
-import { seasonalPigHtml, bindSeasonalPig } from './seasonal-pig.js';
+import { seasonalPigHtml, bindSeasonalPig, openSeasonalPigTutorial } from './seasonal-pig.js';
 import { mountBudgetRescue } from './budget-rescue.js';
 import {
   financialForecast, financialMonthForecast, applyBudgetRescue, rescueActualCash, savingsMonthPlan, setSavingsMonthPlan, categoryEnvelope, mandatoryBudget, giftPeriod, giftItems, birthdayItems, DEFAULT_CATEGORIES, giftCredit, periodExpenses, confirmPeriodCarryover,
@@ -21,7 +21,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.8';
+const APP_BUILD='1.12.9';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -1062,19 +1062,54 @@ function renderGardenShell(){
   if(activeScreen==='dashboard')$('#gardenHome').innerHTML=diaryDashboardHtml(diaryDashboardSummary());
 }
 
-let seasonalPigCleanup=null,seasonalPigMonth=0,seasonalPigSound=false;
+let seasonalPigCleanup=null,seasonalPigMonth=0,seasonalPigSound=false,seasonalPigHintDismissed=false;
+const seasonalPigHintKey='delishki-pig-rescue-hint-v1';
+function hideSeasonalPigHint(){
+ seasonalPigHintDismissed=true;
+ if(DEMO_STAGE===null)try{localStorage.setItem(seasonalPigHintKey,'1')}catch{}
+ const hint=$('#seasonalPigHint');if(hint)hint.hidden=true;
+}
+function renderSeasonalPigHint(){
+ const hint=$('#seasonalPigHint');if(!hint)return;
+ let learned=seasonalPigHintDismissed;
+ if(DEMO_STAGE===null)try{learned=learned||localStorage.getItem(seasonalPigHintKey)==='1'}catch{}
+ hint.hidden=activeScreen!=='home'||learned;
+ const close=hint.querySelector?.('button');if(close)close.onclick=hideSeasonalPigHint;
+}
 const interfaceSoundKey='delishki-interface-sound-v1';
 function interfaceSoundEnabled(){try{return localStorage.getItem(interfaceSoundKey)==='1';}catch{return false;}}
 function setInterfaceSound(enabled){try{localStorage.setItem(interfaceSoundKey,enabled?'1':'0');}catch{} $('#interfaceSoundSwitch')?.setAttribute('aria-checked',String(enabled));}
 let interfaceAudio=null;
-function playInterfaceTap(){
+const interfaceAnimations=new WeakMap();
+function interfaceBounce(button){
+ if(!button?.animate||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||button.classList?.contains('seasonal-pig'))return;
+ try{
+  interfaceAnimations.get(button)?.cancel();
+  const animation=button.animate([
+   {scale:'0.92',offset:0},
+   {scale:'1.045',offset:.43},
+   {scale:'0.985',offset:.72},
+   {scale:'1',offset:1}
+  ],{duration:320,easing:'cubic-bezier(.22,.75,.3,1)'});
+  interfaceAnimations.set(button,animation);
+ }catch{}
+}
+function playInterfaceTap(button){
  if(!interfaceSoundEnabled())return;
  try{
   const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;
   interfaceAudio=interfaceAudio||new Audio();const ctx=interfaceAudio;ctx.resume?.().catch(()=>{});
-  const t=ctx.currentTime,osc=ctx.createOscillator(),gain=ctx.createGain();
-  osc.type='sine';osc.frequency.setValueAtTime(420,t);osc.frequency.exponentialRampToValueAtTime(190,t+.07);
-  gain.gain.setValueAtTime(.001,t);gain.gain.exponentialRampToValueAtTime(.055,t+.006);gain.gain.exponentialRampToValueAtTime(.001,t+.09);osc.connect(gain);gain.connect(ctx.destination);osc.start(t);osc.stop(t+.1);
+  const t=ctx.currentTime;
+  const key=button?.dataset?.rescueAct?.startsWith('key:'),close=button?.getAttribute?.('aria-label')?.toLowerCase().includes('закрыть');
+  const tone=(frequency,end,dur,volume,delay=0,type='sine')=>{
+   const start=t+delay,o=ctx.createOscillator(),g=ctx.createGain();o.type=type;
+   o.frequency.setValueAtTime(frequency,start);o.frequency.exponentialRampToValueAtTime(end,start+dur);
+   g.gain.setValueAtTime(.001,start);g.gain.exponentialRampToValueAtTime(volume,start+.007);g.gain.exponentialRampToValueAtTime(.001,start+dur);
+   o.connect(g);g.connect(ctx.destination);o.start(start);o.stop(start+dur+.01);
+  };
+  if(key){tone(680,330,.065,.044);tone(1350,660,.037,.014,.006);}
+  else if(close){tone(440,205,.105,.055);tone(760,360,.065,.018,.009);}
+  else{tone(530,245,.13,.075);tone(920,540,.065,.026,.008);tone(660,970,.09,.028,.055);}
  }catch{}
 }
 function nextRescueDate(period){
@@ -1102,12 +1137,13 @@ async function stopBudgetRescue(){
 }
 function renderSeasonalPig(cover,month){
  if(!cover?.querySelector||!cover.insertAdjacentHTML)return;
+ renderSeasonalPigHint();
  const existing=cover.querySelector('#seasonalPigBtn'),sound=interfaceSoundEnabled();
  if(activeScreen!=='home'){seasonalPigCleanup?.();seasonalPigCleanup=null;existing?.remove();seasonalPigMonth=0;return;}
  if(existing&&seasonalPigMonth===month&&seasonalPigSound===sound)return;
  seasonalPigCleanup?.();existing?.remove();cover.insertAdjacentHTML('beforeend',seasonalPigHtml(month));
  seasonalPigMonth=month;seasonalPigSound=sound;
- seasonalPigCleanup=bindSeasonalPig(cover.querySelector('#seasonalPigBtn'),openBudgetRescue,{soundEnabled:sound});
+ seasonalPigCleanup=bindSeasonalPig(cover.querySelector('#seasonalPigBtn'),()=>{hideSeasonalPigHint();openBudgetRescue();},{soundEnabled:sound});
 }
 function renderRescueSummary(period){
  const panel=$('#budgetRescueSummary'),home=$('#home');if(!panel?.classList||!home?.classList)return;
@@ -2827,8 +2863,9 @@ function bindStaticEvents(){
   $('#calendarSwitch').addEventListener('click',toggleCalendar);
   for(const id of ['pet','personal'])$('#'+id+'Switch').addEventListener('click',()=>toggleMenuTab(id));
   $('#openWelcome').addEventListener('click',()=>startWelcome(false));
+  $('#openPigTutorial')?.addEventListener('click',()=>openSeasonalPigTutorial($('#pigTutorialDialog'),new Date().getMonth()+1));
   $('#interfaceSoundSwitch')?.addEventListener('click',()=>setInterfaceSound(!interfaceSoundEnabled()));
-  document.addEventListener?.('click',e=>{const b=e.target.closest?.('button');if(b&&!b.disabled&&b.id!=='seasonalPigBtn'&&b.id!=='interfaceSoundSwitch'&&!b.closest('[data-silent]'))playInterfaceTap();});
+  document.addEventListener?.('click',e=>{const b=e.target.closest?.('button');if(!b||b.disabled||b.classList?.contains('seasonal-pig')||b.closest('[data-silent]'))return;interfaceBounce(b);if(b.id!=='interfaceSoundSwitch')playInterfaceTap(b);},true);
   $$('[data-birthdays]').forEach(button=>button.addEventListener('click',birthdayList));
   $('#topupGifts').addEventListener('click',()=>giftTransactionModal('topup'));$('#spendGifts').addEventListener('click',()=>giftTransactionModal('spend'));$('#addGiftPlan').addEventListener('click',()=>giftModal());
   $('#addPurchaseBtn').addEventListener('click',()=>purchaseModal());$('#addPaymentBtn').addEventListener('click',()=>paymentModal());$('#editGeneralBtn').addEventListener('click',generalModal);$('#editAppearanceBtn').addEventListener('click',appearanceModal);
@@ -3886,7 +3923,7 @@ function registerServiceWorker(){
   if(!('serviceWorker' in navigator))return;
   let reloading=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{
-    if(reloading||$('#welcome'))return;
+    if(reloading||$('#welcome')||$('#pigTutorialDialog')?.open)return;
     reloading=true;
     location.reload();
   });

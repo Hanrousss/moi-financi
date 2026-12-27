@@ -9,6 +9,27 @@
     }
   </style>
   <script>
+    // A reduced site zoom may leave a compact handset with a virtual viewport
+    // wider than its screen. Match its logical width without reducing zoom-in.
+    const viewport = document.querySelector('meta[name="viewport"]');
+    const defaultViewport = viewport.content;
+    const normalizeCompactViewport = () => {
+      const width = window.screen.width;
+      const ratio = window.innerWidth / width;
+      if (matchMedia('(pointer: coarse) and (orientation: portrait)').matches &&
+          width >= 320 && width <= 401 && ratio > 1.06 && ratio <= 1.55 && window.visualViewport?.scale === 1) {
+        viewport.content = `width=${width},initial-scale=${ratio},minimum-scale=${ratio},maximum-scale=${ratio},user-scalable=no,viewport-fit=cover`;
+      }
+    };
+    normalizeCompactViewport();
+    window.addEventListener('load', () => {
+      if (viewport.content === defaultViewport) normalizeCompactViewport();
+    }, { once: true });
+    const orientationQuery = matchMedia('(orientation: portrait)');
+    orientationQuery.addEventListener('change', () => {
+      if (viewport.content !== defaultViewport) viewport.content = defaultViewport;
+      if (orientationQuery.matches) requestAnimationFrame(() => requestAnimationFrame(normalizeCompactViewport));
+    });
     // Mobile Safari may ignore viewport scale limits. Cancel only zoom gestures.
     if (matchMedia('(pointer: coarse)').matches) {
       const cancelZoom = event => { if (event.cancelable) event.preventDefault(); };
@@ -29,10 +50,10 @@
   <link rel="manifest" href="./manifest-kopilochka.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/lifie-pig-180.png">
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/lifie-pig-32.png">
-  <link rel="stylesheet" href="./styles.css?v=1.12.0">
-  <link rel="stylesheet" href="./diary.css?v=1.12.0">
-  <link rel="stylesheet" href="./months.css?v=1.12.0">
-  <link rel="stylesheet" href="./board.css?v=1.12.0">
+  <link rel="stylesheet" href="./styles.css?v=1.12.1">
+  <link rel="stylesheet" href="./diary.css?v=1.12.1">
+  <link rel="stylesheet" href="./months.css?v=1.12.1">
+  <link rel="stylesheet" href="./board.css?v=1.12.1">
   <title>Делишки</title>
 </head>
 <body>
@@ -157,6 +178,6 @@
       setTimeout(()=>unavailable('Приложение загружается дольше обычного. Можно попробовать открыть снова, не удаляя данные.'),12000);
     })();
   </script>
-  <script id="finansiBundle" src="./app.bundle.js?v=1.12.0"></script>
+  <script id="finansiBundle" src="./app.bundle.js?v=1.12.1"></script>
 </body>
 </html>

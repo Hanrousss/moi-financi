@@ -204,6 +204,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 @media(prefers-reduced-motion:reduce){#deli-hello .dh-film[data-intro] .dh-play::before{display:none}}
 @media(max-height:740px){#deli-hello .dh-film svg.dh-film-art{max-height:46svh}#deli-hello .dh-captioning{min-height:32cqw}}
 #deli-hello .dh-film .dh-skipfilm{font-size:14px;font-weight:680}
+#deli-hello .dh-film .dh-exitfilm{font-size:14px;font-weight:750;margin-left:12px;padding-inline:8px;white-space:nowrap;border:1px solid currentColor;border-radius:22px;min-height:44px}
 #deli-hello .dh-film[data-intro] [data-take="0"],#deli-hello .dh-film[data-intro] [data-take="0"] *{animation:none}
 #deli-hello .dh-film[data-intro] [data-take="0"] :is(.dh-toss,.dh-fall,.dh-payday-alert){visibility:hidden}
 #deli-hello .dh-payday-alert{transform-origin:98px 40px;animation:dh-payday-arrives .38s cubic-bezier(.15,.83,.3,1.25) both}
@@ -240,7 +241,7 @@ shadow.innerHTML=String.raw`<div id="deli-hello" lang="ru">
 </style>
 <section class="dh-film" data-scene="0" data-intro aria-label="Мультик о зарплате">
 <div class="dh-stripe" aria-hidden="true"></div>
-<div class="dh-top"><span class="dh-logo">делишки</span><button class="dh-skipfilm" data-go="skipfilm">Сразу к вопросам ›</button></div>
+<div class="dh-top"><span class="dh-logo">делишки</span><button class="dh-skipfilm" data-go="skipfilm">Сразу к вопросам ›</button><button class="dh-exitfilm" data-go="exitfilm" hidden>Выйти</button></div>
 <div class="dh-cut">
 <svg class="dh-film-art" viewBox="0 0 380 354" aria-hidden="true">
 <defs>
@@ -923,6 +924,7 @@ fullBleed.addEventListener('change',refreshBackdrop,{signal:events.signal});
 let saving=false;
 async function exit(plan){
  if(saving)return;
+ if(readOnly){dispose();return;}
  saving=true;
  pausePlanMusic();
  try{
@@ -1140,8 +1142,8 @@ all('.dh-shot').forEach(el=>el.style.display=el===shot?'':'none');
 q('.dh-check').style.display='none';
 back.hidden=n===0;q('.dh-replay').hidden=n!==0&&n!==2;
 q('.dh-replay').setAttribute('aria-label',n===2?'Ещё раз про конверты':'Ещё раз посмотреть мультик');
-q('.dh-skip').hidden=n===6;
-q('.dh-skip').textContent=readOnly&&n===0?'К главной':n>=2?'Выйти':'Позже';
+q('.dh-skip').hidden=!readOnly&&n===6;
+q('.dh-skip').textContent=readOnly?'Выйти':n>=2?'Выйти':'Позже';
 const a=calc();
 if(!n){
  const greeting='Давай сделаем так, чтобы на суши хватало даже за день до зарплаты.';
@@ -1468,6 +1470,7 @@ function filmUI(){
  play.innerHTML='<svg aria-hidden="true" width="'+(onTitle?42:28)+'" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20h27m-12-12 12 12-12 12"/></svg>';
  q('.dh-prev').hidden=onTitle||scene===firstScene;
  q('.dh-skipfilm').hidden=scene===lastScene;
+ q('.dh-exitfilm').hidden=!readOnly;
  bars.forEach((v,i)=>v.style.setProperty('--part',!onTitle&&i<=scene?1:0));
  updateSpeaker();
 }
@@ -1519,6 +1522,7 @@ film.addEventListener('click',e=>{
    return;
  }
  e.stopPropagation();
+ if(action==='exitfilm'&&readOnly){dispose();return}
  if(action==='skipfilm'){stopFilm();return}
  if(action==='music'){
    sound=!sound;

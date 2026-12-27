@@ -241,7 +241,7 @@ function cta(){
 function frame(content,action='next',title=cta(),extra=''){
  const progress=step===3||(!data.cash&&orders[tone].indexOf(step)<=orders[tone].indexOf(0))?orders[tone]:activeOrder()
  const index=(step<4||step===incomeStep)&&!editOnly?`<div class="step">${progress.map((s,i)=>`<i class="${i<=progress.indexOf(step)?'on':''}"></i>`).join('')}</div>`:''
- return `<div class="top">${previous()!=null?btn('previous',ic('back',23)+'Назад','back'):btn('name',ic('back',23)+'Назад','back')}${index}${btn('leave','Позже','text leave')}</div><div class="content flow f${step}">${content}</div>${action?`<div class="foot">${extra}${btn(action,title,'primary')}</div>`:''}`
+ return `<div class="top">${previous()!=null?btn('previous',ic('back',23)+'Назад','back'):btn('name',ic('back',23)+'Назад','back')}${index}${btn('leave',readOnly?'Выйти':'Позже','text leave')}</div><div class="content flow f${step}">${content}</div>${action?`<div class="foot">${extra}${btn(action,title,'primary')}</div>`:''}`
 }
 function ask(){
  if(step===incomeStep)return stability()

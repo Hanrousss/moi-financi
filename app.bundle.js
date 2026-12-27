@@ -499,7 +499,7 @@ function legacySafetyOutflow(state,period){
 }
 function savingsMonthPlan(state,key){
   const period=state.periods[key],override=state.savingsPlanning?.monthly?.[key];
-  const deposits=state.savings.filter(t=>t.type==='deposit'&&!t.exchangeId&&savingsTransactionPeriodKey(state,t)===key);
+  const deposits=state.savings.filter(t=>t.type==='deposit'&&!t.exchangeId&&!t.reconciliation&&savingsTransactionPeriodKey(state,t)===key);
   const actualUsd=roundMoney(deposits.reduce((sum,t)=>sum+savingUsdAmount(t),0));
   const actualByn=roundMoney(deposits.reduce((sum,t)=>sum+(t.currency==='byn'?Number(t.amountByn||0):0),0));
   const actualCost=roundMoney(deposits.reduce((sum,t)=>sum+Number(t.accountAmountByn??savingAmountByn(state,t)),0));
@@ -535,6 +535,37 @@ function confirmPeriodCarryover(state,period,amount){
   period.carryoverConfirmed=true;period.carryoverAmountByn=value;
   return true;
 }
+// A rescue plan is temporary. It replaces only the remaining allocations used
+// for the current period's available-money calculation, never the saved plan.
+function rescueMandatoryTransaction(t){
+  return t.type==='expense'&&Number(t.deltaByn)<0&&(t.categoryId==='mandatory:housing'||t.categoryId==='mandatory:payment'||String(t.linkedId||'').startsWith('payment:'));
+}
+function rescueRemainingDue(state,period){
+  const plan=period?.rescuePlan;
+  if(!plan||!Number.isFinite(plan.dueByn))return null;
+  const prior=new Set(plan.priorMandatoryIds||[]);
+  const paid=(state.account?.transactions||[]).filter(t=>accountTransactionPeriodKey(state,t)===period.key&&t.date>=plan.startedOn&&!prior.has(t.id)&&rescueMandatoryTransaction(t)).reduce((sum,t)=>sum-Number(t.deltaByn||0),0);
+  return Math.max(0,roundMoney(plan.dueByn-paid));
+}
+function rescueActualCash(state,period,now=new Date()){
+  const row=financialForecast(state,period.key,period.key,now).at(-1);
+  return roundMoney(row.availableNow-(row.income-row.received));
+}
+function applyBudgetRescue(state,key,{cash,due,savedByn=null,nextDate=''},now=new Date()){
+  const today=toISODate(now);
+  if(key!==periodKeyForDate(now,state.settings))throw new Error('Период изменился. Открой пересчёт заново.');
+  const nonnegative=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=99999999;
+  if(!nonnegative(cash)||!nonnegative(due)||savedByn!==null&&!nonnegative(savedByn)||nextDate&&(!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)||toISODate(parseISODate(nextDate))!==nextDate))throw new Error('Проверь введённые суммы и дату.');
+  const period=ensurePeriod(state,key),current=rescueActualCash(state,period,now),delta=roundMoney(cash-current);
+  if(delta)addAccountTransaction(state,{deltaByn:delta,type:'adjustment',date:today,periodKey:key,note:'Уточнение остатка'});
+  if(savedByn!==null){
+    const difference=roundMoney(savedByn-savingsBalanceByn(state));
+    if(difference)state.savings.push({id:uid(),type:difference>0?'deposit':'withdraw',currency:'byn',amountUsd:0,amountByn:Math.abs(difference),accountAmountByn:0,periodKey:key,date:today,note:'Уточнение накоплений',reconciliation:true});
+  }
+  period.rescuePlan={dueByn:roundMoney(due),startedOn:today,nextDate,
+    priorMandatoryIds:(state.account?.transactions||[]).filter(t=>accountTransactionPeriodKey(state,t)===key&&rescueMandatoryTransaction(t)).map(t=>t.id)};
+  return period.rescuePlan;
+}
 function financialForecast(state,throughKey,fromKey=throughKey,now=new Date()){
   const currentKey=periodKeyForDate(now,state.settings),today=toISODate(now);
   const keys=Object.keys(state.periods).filter(key=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&key<=throughKey).sort();
@@ -553,9 +584,11 @@ function financialForecast(state,throughKey,fromKey=throughKey,now=new Date()){
     const availableNow=roundMoney(carry+raw-booked);
     const savings=savingsMonthPlan(state,key);
     const settled=key<currentKey;
-    const pending=settled?0:amounts.pending;
+    const rescueDue=key===currentKey?rescueRemainingDue(state,period):null;
+    const rescueActive=rescueDue!==null;
+    const pending=settled?0:rescueActive?rescueDue:amounts.pending;
     const afterExpenses=roundMoney(availableNow-pending);
-    const wanted=settled?0:savings.remainingByn;
+    const wanted=settled||rescueActive?0:savings.remainingByn;
     const funded=roundMoney(Math.min(wanted,Math.max(0,afterExpenses)));
     const savingsShortfall=roundMoney(wanted-funded);
     const remaining=roundMoney(pending+funded);
@@ -572,7 +605,7 @@ function financialForecast(state,throughKey,fromKey=throughKey,now=new Date()){
     const goalShortfall=goal?Math.max(0,roundMoney(goal-Math.max(0,growth))):0;
     previous={key,carry,adjustments,carryStatus:confirmed?'confirmed':'forecast',income:periodIncome(period),expenses,
       free:closing,closing,spendable,beforeSavings,wanted,received:roundMoney(periodIncome(period)-expected),availableNow,remaining,savingsPlan:savings,funded,savingsShortfall,goalShortfall,
-      deficit:Math.max(0,-afterExpenses),debtPayment};
+      deficit:Math.max(0,-(rescueActive?beforeSavings:afterExpenses)),debtPayment,rescueActive,rescueDue};
     rows.push(previous);
     if(key===throughKey)break;
   }
@@ -707,7 +740,7 @@ function purchaseAvailable(state,cost){return savingsBalanceUsd(state)>=Number(c
 function monthlySavingsRows(state){
   const map=new Map();
   for(const t of state.savings){
-    if(t.opening===true)continue;
+    if(t.opening===true||t.reconciliation===true)continue;
     const key=t.date.slice(0,7),row=map.get(key)||{period:key,deposited:0,withdrawn:0,depositedByn:0,withdrawnByn:0,notes:[]};
     if(t.type==='deposit'){
       row.deposited=roundMoney(row.deposited+savingUsdAmount(t));
@@ -754,6 +787,7 @@ function validateState(v){
   if(v.settings.undatedGiftPeriod!=null&&!month(v.settings.undatedGiftPeriod))return false;
   if(Object.values(v.periods).some(p=>p.envelopeClosedOn!=null&&(!object(p.envelopeClosedOn)||!Object.values(p.envelopeClosedOn).every(date))))return false;
   if(Object.values(v.periods).some(p=>p.piggyGoalByn!=null&&!nonnegative(p.piggyGoalByn)||p.reserveTargetByn!=null&&!nonnegative(p.reserveTargetByn)||p.carryoverAmountByn!=null&&!nonnegative(p.carryoverAmountByn)||p.carryoverReserveByn!=null&&!nonnegative(p.carryoverReserveByn)))return false;
+  if(Object.values(v.periods).some(p=>p.rescuePlan!=null&&(!object(p.rescuePlan)||!nonnegative(p.rescuePlan.dueByn)||!date(p.rescuePlan.startedOn)||(p.rescuePlan.nextDate!==''&&!date(p.rescuePlan.nextDate))||!Array.isArray(p.rescuePlan.priorMandatoryIds)||!p.rescuePlan.priorMandatoryIds.every(id=>typeof id==='string'))))return false;
   if(v.savingsPlanning!=null){
     const p=v.savingsPlanning;
     if(!object(p)||!['byn','usd'].includes(p.currency)||!nonnegative(p.targetAmount)||typeof p.targetDate!=='string'||p.targetDate!==''&&!date(p.targetDate)||!object(p.monthly)||!Object.entries(p.monthly).every(([key,row])=>month(key)&&object(row)&&['byn','usd'].includes(row.currency)&&nonnegative(row.amount)&&(row.budgetByn==null||nonnegative(row.budgetByn))&&(row.rate==null||typeof row.rate==='number'&&Number.isFinite(row.rate)&&row.rate>0)))return false;
@@ -2815,6 +2849,136 @@ render()
 }
 
 
+const SEASONAL_PIG_SHEET='./assets/months/seasonal-pigs.webp';
+const SEASONAL_PIG_CROPS=[[46,14,353,363],[401,66,701,362],[753,67,1062,364],[47,399,352,695],[398,400,706,696],[751,401,1062,696],[43,734,354,1033],[397,734,706,1033],[753,735,1063,1033],[40,1078,356,1384],[393,1076,721,1408],[747,1076,1063,1386]];
+const SEASONAL_PIG_FRAGMENTS=[
+  ['0,0 51,0 45,35 53,48 26,61 0,48',-43,-20,-62],
+  ['51,0 100,0 100,48 67,39 53,48 45,35',36,-39,61],
+  ['0,48 26,61 53,48 40,75 37,100 0,100',-40,25,-105],
+  ['53,48 67,39 100,48 100,100 70,100 63,73',40,24,106],
+  ['53,48 63,73 70,100 37,100 40,75',5,46,54]
+];
+function seasonalPigHtml(month){
+  const i=Math.max(0,Math.min(11,Math.floor(Number(month)||1)-1));
+  const [x,y,right,bottom]=SEASONAL_PIG_CROPS[i], pad=4,w=right-x+2*pad,h=bottom-y+2*pad;
+  const cropId='seasonalPigCrop'+i, picId='seasonalPigImage'+i;
+  const fragments=SEASONAL_PIG_FRAGMENTS.map(([points],j)=>'<clipPath id="seasonalPigShard'+i+'-'+j+'"><polygon points="'+points+'"/></clipPath>').join('');
+  const pieces=SEASONAL_PIG_FRAGMENTS.map(([,dx,dy,rot],j)=>'<g class="seasonal-pig-shard" style="--dx:'+dx+'px;--dy:'+dy+'px;--rot:'+rot+'deg"><g clip-path="url(#seasonalPigShard'+i+'-'+j+')"><use href="#'+picId+'"/></g></g>').join('');
+  const coins=[[-43,-34,-75],[35,-43,80],[4,-42,54],[-34,28,-95],[32,29,100],[7,40,-45]].map(([dx,dy,rot],j)=>'<g class="seasonal-pig-coin" style="--dx:'+dx+'px;--dy:'+dy+'px;--rot:'+rot+'deg;--delay:'+j*12+'ms"><circle cx="50" cy="50" r="6" fill="url(#seasonalPigGold'+i+')" stroke="#edb75f" stroke-width=".6"/><circle cx="50" cy="50" r="4.3" fill="none" stroke="#fff1b1" stroke-width=".55"/><path d="M50 47v6m-2.5-3h5" stroke="#c48b37" stroke-width=".8" stroke-linecap="round"/></g>').join('');
+  return '<button type="button" class="seasonal-pig" id="seasonalPigBtn" aria-label="Пересчитать бюджет"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><clipPath id="'+cropId+'" clipPathUnits="userSpaceOnUse"><rect x="'+(x-pad)+'" y="'+(y-pad)+'" width="'+w+'" height="'+h+'"/></clipPath><g id="'+picId+'"><svg x="0" y="0" width="100" height="100" viewBox="'+(x-pad)+' '+(y-pad)+' '+w+' '+h+'" overflow="hidden"><image href="'+SEASONAL_PIG_SHEET+'" width="1086" height="1448" clip-path="url(#'+cropId+')"/></svg></g>'+fragments+'<radialGradient id="seasonalPigGold'+i+'" cx="30%" cy="20%" r="80%"><stop stop-color="#fffad0"/><stop offset=".55" stop-color="#f8cb6a"/><stop offset="1" stop-color="#ba8133"/></radialGradient></defs><g class="seasonal-pig-whole"><use href="#'+picId+'"/></g><g class="seasonal-pig-burst">'+pieces+coins+'</g></svg></button>';
+}
+
+const seasonalPigBindings=new WeakMap();
+function seasonalPigSfx(win){
+  try{
+    const Ctx=win.AudioContext||win.webkitAudioContext;if(!Ctx)return;
+    const c=new Ctx(),t=c.currentTime;c.resume?.().catch(()=>{});
+    const master=c.createGain();master.gain.value=.18;master.connect(c.destination);
+    const tone=(when,f,d)=>{
+      const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.setValueAtTime(f,when);o.frequency.exponentialRampToValueAtTime(f*.64,when+d);g.gain.setValueAtTime(.32,when);g.gain.exponentialRampToValueAtTime(.001,when+d);o.connect(g);g.connect(master);o.start(when);o.stop(when+d);
+    };
+    tone(t+.015,310,.06);
+    const burst=t+.6,len=Math.floor(c.sampleRate*.13),buf=c.createBuffer(1,len,c.sampleRate),samples=buf.getChannelData(0);
+    for(let i=0;i<len;i++)samples[i]=(Math.random()*2-1)*Math.pow(1-i/len,3);
+    const n=c.createBufferSource(),bp=c.createBiquadFilter(),ng=c.createGain();n.buffer=buf;bp.type='bandpass';bp.frequency.value=1850;bp.Q.value=1.5;ng.gain.value=.45;n.connect(bp);bp.connect(ng);ng.connect(master);n.start(burst);
+    [970,1460,1840].forEach((f,i)=>tone(burst+.045+i*.055,f,.13));
+    win.setTimeout(()=>{c.close().catch(()=>{})},1600);
+  }catch{} // sound is optional; cannot block reset UI
+}
+function bindSeasonalPig(button,onOpen,{soundEnabled=false}={}){
+  if(!button||typeof onOpen!=='function')return ()=>{};
+  seasonalPigBindings.get(button)?.();
+  const win=button.ownerDocument?.defaultView||globalThis;
+  let timer=0,running=false,disposed=false;
+  const finish=()=>{
+    if(!running||disposed)return;
+    running=false;timer=0;button.classList.remove('seasonal-pig-breaking');button.removeAttribute('aria-busy');
+    if(button.isConnected!==false)onOpen();
+  };
+  const click=()=>{
+    if(disposed||running)return;
+    running=true;
+    if(win.matchMedia?.('(prefers-reduced-motion: reduce)').matches){finish();return;}
+    button.setAttribute('aria-busy','true');button.classList.add('seasonal-pig-breaking');
+    if(soundEnabled)seasonalPigSfx(win);
+    timer=win.setTimeout(finish,1150);
+  };
+  button.addEventListener('click',click);
+  const destroy=()=>{
+    if(disposed)return;disposed=true;running=false;win.clearTimeout(timer);button.removeEventListener('click',click);
+    button.classList.remove('seasonal-pig-breaking');button.removeAttribute('aria-busy');
+    if(seasonalPigBindings.get(button)===destroy)seasonalPigBindings.delete(button);
+  };
+  seasonalPigBindings.set(button,destroy);return destroy;
+}
+
+
+const rescueIcon=(name,size=21)=>`<img class="rescue-icon" src="./assets/board/${name}.png" width="${size}" height="${size}" alt="">`;
+const rescueSvg=(path,size=22)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+const rescueEsc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const rescueDateLabel=date=>date?new Date(date+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long'}):'Не указана';
+const rescueMoney=value=>{const amount=parseMoney(value);return Number.isFinite(amount)&&amount>=0&&amount<=99999999?amount:null;};
+
+function mountBudgetRescue({cashEstimate,dueEstimate=null,savingsByn=0,nextDate='',onSave,onClose}){
+ if(document.getElementById('budgetRescue'))return;
+ const app=document.getElementById('app'),origin=document.activeElement,wasInert=app.inert;
+ const host=document.createElement('section');host.id='budgetRescue';host.setAttribute('role','dialog');host.setAttribute('aria-modal','true');host.setAttribute('aria-labelledby','rescueHeading');
+ const steps=['cash','due',...(savingsByn>0?['saved']:[]),...(!nextDate?['date']:[]),'review'];
+ const data={cash:'',due:dueEstimate==null?'':String(dueEstimate).replace('.',','),saved:savingsByn>0?String(savingsByn).replace('.',','):null,date:nextDate||''};
+ let step=0,editing=false,busy=false,error='';
+ const close=()=>{if(busy)return;host.remove();app.inert=wasInert;document.body.classList.remove('rescue-open');origin?.focus?.({preventScroll:true});onClose?.();};
+ const current=()=>steps[step];
+ const valid=()=>current()==='date'||current()==='review'||rescueMoney(data[current()])!==null;
+ const jump=value=>{step=steps.indexOf(value);if(step>=0){editing=true;render();}};
+ const move=()=>{if(!valid())return;step=editing?steps.length-1:Math.min(step+1,steps.length-1);editing=false;error='';render();};
+ const button=(act,content,cl='',attrs='')=>`<button type="button" class="${cl}" data-rescue-act="${act}" ${attrs}>${content}</button>`;
+ const keypad=()=>`<div class="rescue-pad">${[1,2,3,4,5,6,7,8,9,',',0,'erase'].map(k=>button('key:'+k,k==='erase'?rescueSvg('M4 5h16v14H4l-3-7 3-7m5 4 6 6m0-6-6 6',24):k,'',k==='erase'?'aria-label="Стереть"':'')).join('')}</div>`;
+ const pig=pose=>`<div class="rescue-pose ${pose}" aria-hidden="true"></div>`;
+ function questions(key){
+  const copy={cash:['Выдохнем. Сколько денег осталось?','Только деньги на картах и наличными. Копилку пока не считаем.','rest'],due:['Что ещё нужно оплатить?','Только обязательные платежи до следующей выплаты. Можно указать общую сумму.','task'],saved:['Сколько осталось в копилке?','Только накопления в BYN. Мы не будем брать их на расходы без твоего согласия.','saving']};
+  const [title,hint,pose]=copy[key];
+  const extra=key==='cash'?`<small>По приложению: ${formatByn(cashEstimate)}</small>`:key==='saved'?`<small>Было в копилке: ${formatByn(savingsByn)}</small>`:'';
+  return `<div class="rescue-flow"><span class="rescue-pill">${data.date?'План до '+rescueEsc(rescueDateLabel(data.date)):'План Б'}</span>${pig(pose)}<h1 id="rescueHeading">${title}</h1><p>${hint}</p>${extra}<label class="rescue-money"><input aria-label="${rescueEsc(title)}" inputmode="none" autocomplete="off" type="text" placeholder="0" value="${rescueEsc(data[key]??'')}"><b>BYN</b></label>${keypad()}</div><div class="rescue-buttons">${button('next','Дальше','rescue-primary',valid()?'':'disabled')}${key==='due'?button('zero','Обязательных платежей нет','rescue-text'):key==='saved'?button('unchanged','Оставить как есть','rescue-text'):''}</div>`;
+ }
+ function dateQuestion(){
+  const day=data.date?Number(data.date.slice(-2)):0;
+  return `<div class="rescue-flow">${pig('task')}<h1 id="rescueHeading">Какого числа следующая выплата?</h1><p>Если известно, выбери число месяца.</p><label class="rescue-select">Число месяца <select aria-label="Число следующей выплаты"><option disabled value="" ${!day?'selected':''}>Выбрать</option>${Array.from({length:31},(_,i)=>`<option value="${i+1}" ${day===i+1?'selected':''}>${i+1}</option>`).join('')}</select><small>${data.date?'Ближайшая выплата: '+rescueEsc(rescueDateLabel(data.date)):'Можно пропустить'}</small></label></div><div class="rescue-buttons">${button('next',data.date?'Дальше':'Пока не знаю','rescue-primary')}</div>`;
+ }
+ function review(){
+  const cash=rescueMoney(data.cash)??0,due=rescueMoney(data.due)??0,saved=data.saved===null?null:rescueMoney(data.saved),free=Math.round((cash-due)*100)/100;
+  const row=(key,name,icon,value)=>button('edit:'+key,`${rescueIcon(icon,26)}<span>${name}</span><b>${rescueEsc(value)}</b>${rescueSvg('m9 6 6 6-6 6',18)}`,'rescue-summary-row');
+  return `<div class="rescue-review">${pig(free<0?'rest':'goal')}<h1 id="rescueHeading">${free<0?'Сначала разберёмся с платежами':'Снова под контролем'}</h1><p>${data.date?'Новый план до '+rescueEsc(rescueDateLabel(data.date)):'Новый план'}</p><div class="rescue-total"><b>${free<0?'Не хватает на платежи':data.date?'Свободно до выплаты':'Доступно сейчас'}</b><strong class="${free<0?'rescue-deficit':''}">${formatByn(Math.abs(free))}</strong></div><div class="rescue-rows">${row('cash','Деньги сейчас','wallet',formatByn(cash))}${row('due','Обязательные платежи','book',formatByn(due))}${saved!==null?row('saved','В копилке отдельно','coin',formatByn(saved)):''}${steps.includes('date')?row('date','Дата выплаты','card',data.date?rescueDateLabel(data.date):'Не указана'):''}</div><div class="rescue-note"><b>История расходов останется.</b><br>Уточним остатки и временно пересчитаем бюджет. Обычный план сохранится.</div>${error?`<p class="rescue-error" role="alert">${rescueEsc(error)}</p>`:''}</div><div class="rescue-buttons">${button('save','Обновить план','rescue-primary',busy?'disabled':'')}</div>`;
+ }
+ function render(){
+  const key=current();
+  host.innerHTML=`<div class="rescue-shell"><div class="rescue-top">${step>0?button('back',rescueSvg('m15 6-6 6 6 6',18)+'Назад','rescue-text'):'<span></span>'}<div class="rescue-progress" aria-label="Шаг ${step+1} из ${steps.length}">${steps.map((_,i)=>`<i class="${i<=step?'on':''}"></i>`).join('')}</div>${button('close',rescueSvg('M6 6l12 12M6 18 18 6'),'rescue-close','aria-label="Закрыть пересчёт"')}</div>${key==='review'?review():key==='date'?dateQuestion():questions(key)}</div>`;
+  const input=host.querySelector('input');if(input)input.style.width=Math.max(2,Math.min(11,input.value.length+.3))+'ch';
+ }
+ function setValue(value){const key=current();if(!['cash','due','saved'].includes(key))return;let v=String(value).replace('.',',').replace(/^,/,'0,').replace(/^0+(?=\d)/,'');if(!/^\d{0,8}(,\d{0,2})?$/.test(v))return;data[key]=v;const input=host.querySelector('input');if(input){input.value=v;input.style.width=Math.max(2,Math.min(11,v.length+.3))+'ch';}const next=host.querySelector('[data-rescue-act="next"]');if(next)next.disabled=!valid();}
+ host.addEventListener('input',e=>{if(e.target.matches('input'))setValue(e.target.value);});
+ host.addEventListener('change',e=>{if(e.target.matches('select')){data.date=nextPayDateForDay(e.target.value);render();}});
+ host.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}});
+ host.addEventListener('click',async e=>{
+  const target=e.target.closest('button[data-rescue-act]');if(!target||target.disabled||busy)return;
+  const [act,arg]=target.dataset.rescueAct.split(':');
+  if(act==='close')close();
+  else if(act==='back'){step=editing?steps.length-1:Math.max(0,step-1);editing=false;render();}
+  else if(act==='key'){const v=data[current()]??'';setValue(arg==='erase'?v.slice(0,-1):v+arg);}
+  else if(act==='zero'){data.due='0';move();}
+  else if(act==='unchanged'){data.saved=String(savingsByn);move();}
+  else if(act==='next')move();
+  else if(act==='edit')jump(arg);
+  else if(act==='save'){
+   busy=true;render();
+   try{await onSave({cash:rescueMoney(data.cash),due:rescueMoney(data.due),savedByn:data.saved===null?null:rescueMoney(data.saved),nextDate:data.date});busy=false;close();}
+   catch(e){busy=false;error=e?.message||'Не удалось сохранить план.';render();}
+  }
+ });
+ app.inert=true;document.body.classList.add('rescue-open');document.body.append(host);render();host.querySelector('[data-rescue-act="close"]')?.focus({preventScroll:true});
+ return close;
+}
+
+
 // Preview and save use the same instalments. Only the next 12 months are planned.
 // For a bank schedule both figures come from the user, including any interest.
 function welcomePayments(d,months){
@@ -4478,7 +4642,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.7';
+const APP_BUILD='1.12.8';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -5438,11 +5602,11 @@ function boardWidget(id,info,variant=boardState().views?.[id]||0){
     const month=Number(period.key.slice(5,7));
     const loc=['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'][month-1];
     return `<button class="db-wallet ${variant?'db-compact':''}" type="button" data-garden-open="finance" aria-label="Финансы · ${MONTHS_RU[month-1]} · ${esc(info.free)}">
-      <span><small>Свободно в ${loc}</small><strong>${esc(info.free)}</strong></span><img src="./assets/months/${month}.png" alt="">
+      <span><small>${info.rescueActive?'Свободно до выплаты':'Свободно в '+loc}</small><strong>${esc(info.free)}</strong></span><img src="./assets/months/${month}.png" alt="">
     </button>
     ${info.firstPlanNote?`<small style="display:block;text-align:center;padding:6px 0">${esc(info.firstPlanNote)}</small>`:''}
     ${info.shortfall||''}<div class="db-pay"><button type="button" data-expense-picker>${gardenLineIcon('minus')}Расход</button><button type="button" data-diary-income>${gardenLineIcon('plus')}Доход</button></div>
-    ${variant?'':`<div class="db-stats">${[[info.spent,'Потрачено'],[info.remaining,'Ещё по плану'],[info.income,'Доходы']].map(([value,label])=>`<div><b>${esc(value)}</b><small>${label}</small></div>`).join('')}</div>`}`;
+    ${variant?'':`<div class="db-stats">${[[info.spent,'Потрачено'],[info.remaining,info.rescueActive?'Обязательные платежи':'Ещё по плану'],[info.income,'Доходы']].map(([value,label])=>`<div><b>${esc(value)}</b><small>${label}</small></div>`).join('')}</div>`}`;
   }
   if(id==='activity'){
     const dates=sportWeek();
@@ -5508,6 +5672,7 @@ function renderGardenShell(){
     $('#'+id+'Switch').setAttribute('aria-checked',String(board.menu.includes(id)));
   }
   $('#calendarSwitch').setAttribute('aria-checked',String(showCalendar));
+  $('#interfaceSoundSwitch')?.setAttribute('aria-checked',String(interfaceSoundEnabled()));
   $('#calendarSetup').hidden=!showCalendar;
   const directory=$('#settingsDirectory');
   if(directory)directory.hidden=board.menu.includes('personal');
@@ -5516,6 +5681,65 @@ function renderGardenShell(){
   const tab=finance.querySelector?.('[aria-current]');
   if(tab)finance.scrollLeft=Math.max(0,tab.offsetLeft-finance.offsetLeft+tab.offsetWidth-finance.clientWidth+6);
   if(activeScreen==='dashboard')$('#gardenHome').innerHTML=diaryDashboardHtml(diaryDashboardSummary());
+}
+
+let seasonalPigCleanup=null,seasonalPigMonth=0,seasonalPigSound=false;
+const interfaceSoundKey='delishki-interface-sound-v1';
+function interfaceSoundEnabled(){try{return localStorage.getItem(interfaceSoundKey)==='1';}catch{return false;}}
+function setInterfaceSound(enabled){try{localStorage.setItem(interfaceSoundKey,enabled?'1':'0');}catch{} $('#interfaceSoundSwitch')?.setAttribute('aria-checked',String(enabled));}
+let interfaceAudio=null;
+function playInterfaceTap(){
+ if(!interfaceSoundEnabled())return;
+ try{
+  const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;
+  interfaceAudio=interfaceAudio||new Audio();const ctx=interfaceAudio;ctx.resume?.().catch(()=>{});
+  const t=ctx.currentTime,osc=ctx.createOscillator(),gain=ctx.createGain();
+  osc.type='sine';osc.frequency.setValueAtTime(420,t);osc.frequency.exponentialRampToValueAtTime(190,t+.07);
+  gain.gain.setValueAtTime(.001,t);gain.gain.exponentialRampToValueAtTime(.055,t+.006);gain.gain.exponentialRampToValueAtTime(.001,t+.09);osc.connect(gain);gain.connect(ctx.destination);osc.start(t);osc.stop(t+.1);
+ }catch{}
+}
+function nextRescueDate(period){
+ const today=todayISO(),saved=period.rescuePlan?.nextDate||period.firstPlan?.nextDate;
+ if(saved&&saved>=today)return saved;
+ if(state.settings.salaryMode==='manual')return '';
+ const date=toISODate(periodStart(shiftPeriodKey(period.key,1),state.settings));return date>=today?date:'';
+}
+function openBudgetRescue(){
+ if(document.getElementById('budgetRescue'))return;
+ const period=currentPeriod(),key=period.key,forecast=financialMonthForecast(state,key);
+ if(activeScreen==='home'&&selectedPeriodKey!==key){selectedPeriodKey=key;renderAll();}
+ mountBudgetRescue({cashEstimate:rescueActualCash(state,period),dueEstimate:forecast.rescueActive?forecast.rescueDue:null,savingsByn:Math.max(0,savingsBalanceByn(state)),nextDate:nextRescueDate(period),onSave:async answers=>{
+  const before=cloneState(state);
+  try{applyBudgetRescue(state,key,answers);await commit(true,{petReaction:false,deferWelcome:!!state.settings.welcomeDeferred});toast('План обновлён');}
+  catch(error){state=before;renderAll();throw error;}
+ }});
+}
+async function stopBudgetRescue(){
+ const period=currentPeriod();if(!period.rescuePlan)return;
+ if(!confirm('Вернуться к обычному плану? Уточнённые остатки и история останутся.'))return;
+ const before=cloneState(state);delete period.rescuePlan;
+ try{await commit(true,{petReaction:false,deferWelcome:!!state.settings.welcomeDeferred});}
+ catch(error){state=before;renderAll();throw error;}
+}
+function renderSeasonalPig(cover,month){
+ if(!cover?.querySelector||!cover.insertAdjacentHTML)return;
+ const existing=cover.querySelector('#seasonalPigBtn'),sound=interfaceSoundEnabled();
+ if(activeScreen!=='home'){seasonalPigCleanup?.();seasonalPigCleanup=null;existing?.remove();seasonalPigMonth=0;return;}
+ if(existing&&seasonalPigMonth===month&&seasonalPigSound===sound)return;
+ seasonalPigCleanup?.();existing?.remove();cover.insertAdjacentHTML('beforeend',seasonalPigHtml(month));
+ seasonalPigMonth=month;seasonalPigSound=sound;
+ seasonalPigCleanup=bindSeasonalPig(cover.querySelector('#seasonalPigBtn'),openBudgetRescue,{soundEnabled:sound});
+}
+function renderRescueSummary(period){
+ const panel=$('#budgetRescueSummary'),home=$('#home');if(!panel?.classList||!home?.classList)return;
+ const row=financialMonthForecast(state,period.key),active=!!row.rescueActive;
+ home.classList.toggle('rescue-active',active);panel.hidden=!active;
+ if(!active){panel.innerHTML='';return;}
+ if($('#weekCard'))$('#weekCard').hidden=true;
+ const date=period.rescuePlan.nextDate,when=date?'До '+dateLabel(date):'До следующей выплаты';
+ panel.innerHTML=`<div class="rescue-summary-head"><b>План Б</b><span>${esc(when)}</span></div><strong>${row.spendable<0?'Не хватает '+formatByn(-row.spendable):formatByn(row.spendable)+' свободно'}</strong><small>Деньги сейчас ${formatByn(rescueActualCash(state,period))} · обязательные платежи ${formatByn(row.rescueDue)}</small><div class="rescue-summary-actions"><button type="button" data-rescue-edit>Уточнить план</button><button type="button" data-rescue-stop>Вернуться к обычному плану</button></div>`;
+ panel.querySelector('[data-rescue-edit]').onclick=openBudgetRescue;
+ panel.querySelector('[data-rescue-stop]').onclick=stopBudgetRescue;
 }
 
 function firstPlanNote(period){
@@ -5530,7 +5754,7 @@ function diaryDashboardSummary(){
  const period=currentPeriod(),next=state.payments.filter(p=>p.periodKey>=period.key&&num(p.planned)>num(p.paid)).sort((a,b)=>a.periodKey.localeCompare(b.periodKey)||String(a.dueDate||'').localeCompare(String(b.dueDate||'')))[0];
  const spent=periodExpenses(state,period),forecast=financialMonthForecast(state,period.key);
  const usd=savingsBalanceUsd(state),byn=savingsBalanceByn(state);
- return {firstPlanNote:firstPlanNote(period),income:formatByn(forecast.received),free:formatByn(forecast.spendable),spent:formatByn(spent),remaining:formatByn(forecast.remaining),shortfall:shortfallHtml(forecast),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(paymentDue(next))}:null};
+ return {rescueActive:forecast.rescueActive,firstPlanNote:forecast.rescueActive?'План Б · '+(period.rescuePlan.nextDate?'до '+dateLabel(period.rescuePlan.nextDate):'до выплаты'):firstPlanNote(period),income:formatByn(forecast.received),free:formatByn(forecast.spendable),spent:formatByn(spent),remaining:formatByn(forecast.remaining),shortfall:forecast.rescueActive?'':shortfallHtml(forecast),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(paymentDue(next))}:null};
 }
 function diaryIncomeModal(){
  openModal('Новый доход',[{name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true},{name:'date',label:'Дата',type:'date',required:true,value:todayISO()},{name:'note',label:'Комментарий'}],async v=>{
@@ -6178,6 +6402,7 @@ function renderMonth(){
   cover.hidden=activeScreen!=='home';
   cover.setAttribute?.('data-month',String(month));
   $('#monthTitle').innerHTML=MONTHS_RU[month-1]+' <small>'+year+'</small>';
+  renderSeasonalPig(cover,month);renderRescueSummary(p);
   $('#categoryList').innerHTML=monthRows(p,sections);
   // Quick utility-payment checkbox is temporarily hidden. The monthly plan and its saved payment data remain unchanged.
   $('#utilityAction').innerHTML='';
@@ -7223,6 +7448,8 @@ function bindStaticEvents(){
   $('#calendarSwitch').addEventListener('click',toggleCalendar);
   for(const id of ['pet','personal'])$('#'+id+'Switch').addEventListener('click',()=>toggleMenuTab(id));
   $('#openWelcome').addEventListener('click',()=>startWelcome(false));
+  $('#interfaceSoundSwitch')?.addEventListener('click',()=>setInterfaceSound(!interfaceSoundEnabled()));
+  document.addEventListener?.('click',e=>{const b=e.target.closest?.('button');if(b&&!b.disabled&&b.id!=='seasonalPigBtn'&&b.id!=='interfaceSoundSwitch'&&!b.closest('[data-silent]'))playInterfaceTap();});
   $$('[data-birthdays]').forEach(button=>button.addEventListener('click',birthdayList));
   $('#topupGifts').addEventListener('click',()=>giftTransactionModal('topup'));$('#spendGifts').addEventListener('click',()=>giftTransactionModal('spend'));$('#addGiftPlan').addEventListener('click',()=>giftModal());
   $('#addPurchaseBtn').addEventListener('click',()=>purchaseModal());$('#addPaymentBtn').addEventListener('click',()=>paymentModal());$('#editGeneralBtn').addEventListener('click',generalModal);$('#editAppearanceBtn').addEventListener('click',appearanceModal);

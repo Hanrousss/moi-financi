@@ -1,6 +1,8 @@
 import { mountWelcome } from './welcome.js';
+import { seasonalPigHtml, bindSeasonalPig } from './seasonal-pig.js';
+import { mountBudgetRescue } from './budget-rescue.js';
 import {
-  financialForecast, financialMonthForecast, savingsMonthPlan, setSavingsMonthPlan, categoryEnvelope, mandatoryBudget, giftPeriod, giftItems, birthdayItems, DEFAULT_CATEGORIES, giftCredit, periodExpenses, confirmPeriodCarryover,
+  financialForecast, financialMonthForecast, applyBudgetRescue, rescueActualCash, savingsMonthPlan, setSavingsMonthPlan, categoryEnvelope, mandatoryBudget, giftPeriod, giftItems, birthdayItems, DEFAULT_CATEGORIES, giftCredit, periodExpenses, confirmPeriodCarryover,
   VERSION, MONTHS_RU, uid, roundMoney, parseMoney, formatByn, formatUsd,
   periodKeyForDate, shiftPeriodKey, periodTitle, formatPeriodRange,
   periodStart, periodEnd, currentWeekIndex, daysToNextSalary,
@@ -19,7 +21,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.7';
+const APP_BUILD='1.12.8';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -979,11 +981,11 @@ function boardWidget(id,info,variant=boardState().views?.[id]||0){
     const month=Number(period.key.slice(5,7));
     const loc=['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'][month-1];
     return `<button class="db-wallet ${variant?'db-compact':''}" type="button" data-garden-open="finance" aria-label="Финансы · ${MONTHS_RU[month-1]} · ${esc(info.free)}">
-      <span><small>Свободно в ${loc}</small><strong>${esc(info.free)}</strong></span><img src="./assets/months/${month}.png" alt="">
+      <span><small>${info.rescueActive?'Свободно до выплаты':'Свободно в '+loc}</small><strong>${esc(info.free)}</strong></span><img src="./assets/months/${month}.png" alt="">
     </button>
     ${info.firstPlanNote?`<small style="display:block;text-align:center;padding:6px 0">${esc(info.firstPlanNote)}</small>`:''}
     ${info.shortfall||''}<div class="db-pay"><button type="button" data-expense-picker>${gardenLineIcon('minus')}Расход</button><button type="button" data-diary-income>${gardenLineIcon('plus')}Доход</button></div>
-    ${variant?'':`<div class="db-stats">${[[info.spent,'Потрачено'],[info.remaining,'Ещё по плану'],[info.income,'Доходы']].map(([value,label])=>`<div><b>${esc(value)}</b><small>${label}</small></div>`).join('')}</div>`}`;
+    ${variant?'':`<div class="db-stats">${[[info.spent,'Потрачено'],[info.remaining,info.rescueActive?'Обязательные платежи':'Ещё по плану'],[info.income,'Доходы']].map(([value,label])=>`<div><b>${esc(value)}</b><small>${label}</small></div>`).join('')}</div>`}`;
   }
   if(id==='activity'){
     const dates=sportWeek();
@@ -1049,6 +1051,7 @@ function renderGardenShell(){
     $('#'+id+'Switch').setAttribute('aria-checked',String(board.menu.includes(id)));
   }
   $('#calendarSwitch').setAttribute('aria-checked',String(showCalendar));
+  $('#interfaceSoundSwitch')?.setAttribute('aria-checked',String(interfaceSoundEnabled()));
   $('#calendarSetup').hidden=!showCalendar;
   const directory=$('#settingsDirectory');
   if(directory)directory.hidden=board.menu.includes('personal');
@@ -1057,6 +1060,65 @@ function renderGardenShell(){
   const tab=finance.querySelector?.('[aria-current]');
   if(tab)finance.scrollLeft=Math.max(0,tab.offsetLeft-finance.offsetLeft+tab.offsetWidth-finance.clientWidth+6);
   if(activeScreen==='dashboard')$('#gardenHome').innerHTML=diaryDashboardHtml(diaryDashboardSummary());
+}
+
+let seasonalPigCleanup=null,seasonalPigMonth=0,seasonalPigSound=false;
+const interfaceSoundKey='delishki-interface-sound-v1';
+function interfaceSoundEnabled(){try{return localStorage.getItem(interfaceSoundKey)==='1';}catch{return false;}}
+function setInterfaceSound(enabled){try{localStorage.setItem(interfaceSoundKey,enabled?'1':'0');}catch{} $('#interfaceSoundSwitch')?.setAttribute('aria-checked',String(enabled));}
+let interfaceAudio=null;
+function playInterfaceTap(){
+ if(!interfaceSoundEnabled())return;
+ try{
+  const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;
+  interfaceAudio=interfaceAudio||new Audio();const ctx=interfaceAudio;ctx.resume?.().catch(()=>{});
+  const t=ctx.currentTime,osc=ctx.createOscillator(),gain=ctx.createGain();
+  osc.type='sine';osc.frequency.setValueAtTime(420,t);osc.frequency.exponentialRampToValueAtTime(190,t+.07);
+  gain.gain.setValueAtTime(.001,t);gain.gain.exponentialRampToValueAtTime(.055,t+.006);gain.gain.exponentialRampToValueAtTime(.001,t+.09);osc.connect(gain);gain.connect(ctx.destination);osc.start(t);osc.stop(t+.1);
+ }catch{}
+}
+function nextRescueDate(period){
+ const today=todayISO(),saved=period.rescuePlan?.nextDate||period.firstPlan?.nextDate;
+ if(saved&&saved>=today)return saved;
+ if(state.settings.salaryMode==='manual')return '';
+ const date=toISODate(periodStart(shiftPeriodKey(period.key,1),state.settings));return date>=today?date:'';
+}
+function openBudgetRescue(){
+ if(document.getElementById('budgetRescue'))return;
+ const period=currentPeriod(),key=period.key,forecast=financialMonthForecast(state,key);
+ if(activeScreen==='home'&&selectedPeriodKey!==key){selectedPeriodKey=key;renderAll();}
+ mountBudgetRescue({cashEstimate:rescueActualCash(state,period),dueEstimate:forecast.rescueActive?forecast.rescueDue:null,savingsByn:Math.max(0,savingsBalanceByn(state)),nextDate:nextRescueDate(period),onSave:async answers=>{
+  const before=cloneState(state);
+  try{applyBudgetRescue(state,key,answers);await commit(true,{petReaction:false,deferWelcome:!!state.settings.welcomeDeferred});toast('План обновлён');}
+  catch(error){state=before;renderAll();throw error;}
+ }});
+}
+async function stopBudgetRescue(){
+ const period=currentPeriod();if(!period.rescuePlan)return;
+ if(!confirm('Вернуться к обычному плану? Уточнённые остатки и история останутся.'))return;
+ const before=cloneState(state);delete period.rescuePlan;
+ try{await commit(true,{petReaction:false,deferWelcome:!!state.settings.welcomeDeferred});}
+ catch(error){state=before;renderAll();throw error;}
+}
+function renderSeasonalPig(cover,month){
+ if(!cover?.querySelector||!cover.insertAdjacentHTML)return;
+ const existing=cover.querySelector('#seasonalPigBtn'),sound=interfaceSoundEnabled();
+ if(activeScreen!=='home'){seasonalPigCleanup?.();seasonalPigCleanup=null;existing?.remove();seasonalPigMonth=0;return;}
+ if(existing&&seasonalPigMonth===month&&seasonalPigSound===sound)return;
+ seasonalPigCleanup?.();existing?.remove();cover.insertAdjacentHTML('beforeend',seasonalPigHtml(month));
+ seasonalPigMonth=month;seasonalPigSound=sound;
+ seasonalPigCleanup=bindSeasonalPig(cover.querySelector('#seasonalPigBtn'),openBudgetRescue,{soundEnabled:sound});
+}
+function renderRescueSummary(period){
+ const panel=$('#budgetRescueSummary'),home=$('#home');if(!panel?.classList||!home?.classList)return;
+ const row=financialMonthForecast(state,period.key),active=!!row.rescueActive;
+ home.classList.toggle('rescue-active',active);panel.hidden=!active;
+ if(!active){panel.innerHTML='';return;}
+ if($('#weekCard'))$('#weekCard').hidden=true;
+ const date=period.rescuePlan.nextDate,when=date?'До '+dateLabel(date):'До следующей выплаты';
+ panel.innerHTML=`<div class="rescue-summary-head"><b>План Б</b><span>${esc(when)}</span></div><strong>${row.spendable<0?'Не хватает '+formatByn(-row.spendable):formatByn(row.spendable)+' свободно'}</strong><small>Деньги сейчас ${formatByn(rescueActualCash(state,period))} · обязательные платежи ${formatByn(row.rescueDue)}</small><div class="rescue-summary-actions"><button type="button" data-rescue-edit>Уточнить план</button><button type="button" data-rescue-stop>Вернуться к обычному плану</button></div>`;
+ panel.querySelector('[data-rescue-edit]').onclick=openBudgetRescue;
+ panel.querySelector('[data-rescue-stop]').onclick=stopBudgetRescue;
 }
 
 function firstPlanNote(period){
@@ -1071,7 +1133,7 @@ function diaryDashboardSummary(){
  const period=currentPeriod(),next=state.payments.filter(p=>p.periodKey>=period.key&&num(p.planned)>num(p.paid)).sort((a,b)=>a.periodKey.localeCompare(b.periodKey)||String(a.dueDate||'').localeCompare(String(b.dueDate||'')))[0];
  const spent=periodExpenses(state,period),forecast=financialMonthForecast(state,period.key);
  const usd=savingsBalanceUsd(state),byn=savingsBalanceByn(state);
- return {firstPlanNote:firstPlanNote(period),income:formatByn(forecast.received),free:formatByn(forecast.spendable),spent:formatByn(spent),remaining:formatByn(forecast.remaining),shortfall:shortfallHtml(forecast),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(paymentDue(next))}:null};
+ return {rescueActive:forecast.rescueActive,firstPlanNote:forecast.rescueActive?'План Б · '+(period.rescuePlan.nextDate?'до '+dateLabel(period.rescuePlan.nextDate):'до выплаты'):firstPlanNote(period),income:formatByn(forecast.received),free:formatByn(forecast.spendable),spent:formatByn(spent),remaining:formatByn(forecast.remaining),shortfall:forecast.rescueActive?'':shortfallHtml(forecast),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(paymentDue(next))}:null};
 }
 function diaryIncomeModal(){
  openModal('Новый доход',[{name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true},{name:'date',label:'Дата',type:'date',required:true,value:todayISO()},{name:'note',label:'Комментарий'}],async v=>{
@@ -1719,6 +1781,7 @@ function renderMonth(){
   cover.hidden=activeScreen!=='home';
   cover.setAttribute?.('data-month',String(month));
   $('#monthTitle').innerHTML=MONTHS_RU[month-1]+' <small>'+year+'</small>';
+  renderSeasonalPig(cover,month);renderRescueSummary(p);
   $('#categoryList').innerHTML=monthRows(p,sections);
   // Quick utility-payment checkbox is temporarily hidden. The monthly plan and its saved payment data remain unchanged.
   $('#utilityAction').innerHTML='';
@@ -2764,6 +2827,8 @@ function bindStaticEvents(){
   $('#calendarSwitch').addEventListener('click',toggleCalendar);
   for(const id of ['pet','personal'])$('#'+id+'Switch').addEventListener('click',()=>toggleMenuTab(id));
   $('#openWelcome').addEventListener('click',()=>startWelcome(false));
+  $('#interfaceSoundSwitch')?.addEventListener('click',()=>setInterfaceSound(!interfaceSoundEnabled()));
+  document.addEventListener?.('click',e=>{const b=e.target.closest?.('button');if(b&&!b.disabled&&b.id!=='seasonalPigBtn'&&b.id!=='interfaceSoundSwitch'&&!b.closest('[data-silent]'))playInterfaceTap();});
   $$('[data-birthdays]').forEach(button=>button.addEventListener('click',birthdayList));
   $('#topupGifts').addEventListener('click',()=>giftTransactionModal('topup'));$('#spendGifts').addEventListener('click',()=>giftTransactionModal('spend'));$('#addGiftPlan').addEventListener('click',()=>giftModal());
   $('#addPurchaseBtn').addEventListener('click',()=>purchaseModal());$('#addPaymentBtn').addEventListener('click',()=>paymentModal());$('#editGeneralBtn').addEventListener('click',generalModal);$('#editAppearanceBtn').addEventListener('click',appearanceModal);

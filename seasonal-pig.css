@@ -1,0 +1,17 @@
+#monthCover:has(#seasonalPigBtn)::after{display:none!important}
+#monthCover button#seasonalPigBtn:not(#monthTitle){position:absolute;inset:0 4px auto auto;width:min(165px,43%);height:132px;border:0;border-radius:0;padding:0;background:transparent;z-index:1;display:grid;place-items:center;touch-action:manipulation;cursor:pointer}
+#monthCover button#seasonalPigBtn:not(#monthTitle)::before{display:none!important}
+#monthCover button#seasonalPigBtn:not(#monthTitle) svg{display:block;width:100%;height:124px;max-width:151px;overflow:visible;filter:drop-shadow(0 3px 4px #32173048);pointer-events:none}
+#monthCover button#seasonalPigBtn:focus-visible{outline:2px solid #fff4fb;outline-offset:-3px;border-radius:16px}
+#monthCover #prevMonth,#monthCover #nextMonth,#monthCover #monthTitle{z-index:2}
+.seasonal-pig-whole,.seasonal-pig-shard,.seasonal-pig-coin{transform-box:view-box;transform-origin:50% 50%}
+.seasonal-pig-burst{visibility:hidden}
+.seasonal-pig-breaking .seasonal-pig-whole{animation:seasonalPigShake .61s cubic-bezier(.36,.1,.4,1) both}
+.seasonal-pig-breaking .seasonal-pig-burst{animation:seasonalPigReveal .01s linear .6s both}
+.seasonal-pig-breaking .seasonal-pig-shard{animation:seasonalPigShard .51s cubic-bezier(.14,.55,.44,1) .6s both}
+.seasonal-pig-breaking .seasonal-pig-coin{animation:seasonalPigCoin .46s cubic-bezier(.15,.55,.4,1) calc(.61s + var(--delay,0ms)) both}
+@keyframes seasonalPigShake{0%{transform:scale(.97) rotate(0)}12%{transform:scale(1.02) rotate(-6deg)}27%{transform:scale(1.045) rotate(6deg)}42%{transform:scale(1.06) rotate(-7deg)}57%{transform:scale(1.09) rotate(5deg)}73%{transform:scale(1.13) rotate(-3deg)}96%{transform:scale(1.18) rotate(0);opacity:1}100%{transform:scale(1.18);opacity:0;visibility:hidden}}
+@keyframes seasonalPigReveal{from{visibility:hidden}to{visibility:visible}}
+@keyframes seasonalPigShard{0%{opacity:1;transform:scale(1.18)}65%{opacity:.9}100%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(var(--rot)) scale(.72)}}
+@keyframes seasonalPigCoin{0%{opacity:0;transform:scale(.2)}14%{opacity:1}60%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(var(--rot)) scale(.92)}}
+@media(prefers-reduced-motion:reduce){.seasonal-pig-breaking .seasonal-pig-whole,.seasonal-pig-breaking .seasonal-pig-burst,.seasonal-pig-breaking .seasonal-pig-shard,.seasonal-pig-breaking .seasonal-pig-coin{animation:none!important}}

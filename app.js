@@ -19,7 +19,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.6';
+const APP_BUILD='1.12.7';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -1720,7 +1720,8 @@ function renderMonth(){
   cover.setAttribute?.('data-month',String(month));
   $('#monthTitle').innerHTML=MONTHS_RU[month-1]+' <small>'+year+'</small>';
   $('#categoryList').innerHTML=monthRows(p,sections);
-  $('#utilityAction').innerHTML=renderUtilityEnvelope(p);
+  // Quick utility-payment checkbox is temporarily hidden. The monthly plan and its saved payment data remain unchanged.
+  $('#utilityAction').innerHTML='';
   const timeline=$('#freeTimeline');
   const keepOpen=timeline.getAttribute?.('data-period')===p.key&&timeline.querySelector('details[open]');
   timeline.setAttribute?.('data-period',p.key);

@@ -114,10 +114,10 @@
   <link rel="manifest" href="./manifest-kopilochka.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/lifie-pig-180.png">
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/lifie-pig-32.png">
-  <link rel="stylesheet" href="./styles.css?v=1.12.6">
-  <link rel="stylesheet" href="./diary.css?v=1.12.6">
-  <link rel="stylesheet" href="./months.css?v=1.12.6">
-  <link rel="stylesheet" href="./board.css?v=1.12.6">
+  <link rel="stylesheet" href="./styles.css?v=1.12.7">
+  <link rel="stylesheet" href="./diary.css?v=1.12.7">
+  <link rel="stylesheet" href="./months.css?v=1.12.7">
+  <link rel="stylesheet" href="./board.css?v=1.12.7">
   <title>Делишки</title>
 </head>
 <body>
@@ -149,7 +149,7 @@
             <button id="editBalanceBtn" type="button" aria-label="Копилочка · изменить свободный остаток">Копилочка</button>
             <div id="freeTimeline" aria-live="polite"></div>
           </section>
-          <div class="month-tools"><button type="button" class="text-button" id="editPeriodBtn" aria-label="Параметры выбранного месяца">План</button><div id="utilityAction"></div></div>
+          <div class="month-tools"><button type="button" class="text-button" id="editPeriodBtn" aria-label="Параметры выбранного месяца">План</button><div id="utilityAction" hidden></div></div>
           <button id="carryoverBtn" type="button" class="text-button" hidden>Перенос остатка с прошлого месяца</button>
           <p id="receiptSalaryNote" class="receipt-salary-note"></p>
         </div>
@@ -214,7 +214,7 @@
         <details class="settings-group settings-fold" hidden><summary>Нижнее меню</summary><div id="settingsNavIcons" class="settings-stack"></div></details>
         <details class="settings-group settings-fold"><summary>Категории</summary><div class="section-row"><button id="settingsAddCategory" class="text-button"></button></div><button type="button" class="settings-row" data-settings-category-pins><span><b>Закрепление в бюджете</b><small>Выбрать, какие категории будут сверху</small></span></button><div id="settingsCategories" class="settings-stack"></div></details>
         <details class="settings-group settings-fold"><summary>Данные</summary><div class="settings-stack"><button id="exportBtn" class="settings-row"></button><label class="settings-row file-row" id="importLabel"><input id="importInput" type="file" accept=".json,application/json"><span id="importContent"></span></label><button id="resetBtn" class="settings-row danger-row"></button></div></details>
-        <p class="version-note">Данные хранятся локально на этом устройстве. · Версия 1.12.6</p>
+        <p class="version-note">Данные хранятся локально на этом устройстве. · Версия 1.12.7</p>
       </section>
     </main>
 
@@ -243,6 +243,6 @@
     })();
   </script>
   <dialog id="interfaceScaleDialog" aria-labelledby="interfaceScaleTitle"><h2 id="interfaceScaleTitle">Размер интерфейса</h2><p>Выбери удобный размер. Он применяется сразу, включая туториал.</p><p id="interfaceScaleStatus" aria-live="polite">Автоматический масштаб</p><div class="scale-options"><button type="button" data-interface-scale="0">Авто</button><button type="button" data-interface-scale="100">100%</button><button type="button" data-interface-scale="110">110%</button><button type="button" data-interface-scale="120">120%</button><button type="button" data-interface-scale="130">130%</button><button type="button" data-interface-scale="140">140%</button><button type="button" data-interface-scale="150">150%</button></div><button type="button" data-close-scale>Готово</button></dialog>
-  <script id="finansiBundle" src="./app.bundle.js?v=1.12.6"></script>
+  <script id="finansiBundle" src="./app.bundle.js?v=1.12.7"></script>
 </body>
 </html>

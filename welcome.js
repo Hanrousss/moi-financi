@@ -888,7 +888,7 @@ ${envelopeFilmArt()}
  #deli-hello .dh-film,#deli-hello .dh-film:before,#deli-hello .dh-story{background:none}
 }
 #deli-hello .dh-phone{border-radius:0;width:min(100%,430px);container-type:normal;overflow:clip;overflow-wrap:anywhere}
-#deli-hello .dh-story,#deli-hello .dh-film{container-type:inline-size;min-height:100vh;min-height:100dvh;padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+#deli-hello .dh-story,#deli-hello .dh-film{container-type:inline-size;min-height:calc(100vh / var(--app-ui-zoom,1));min-height:calc(100dvh / var(--app-ui-zoom,1));padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 #deli-hello .dh-info-layer{position:fixed;overflow:auto;justify-content:flex-start;padding:24px 12px}
 #deli-hello .dh-info{margin:auto;width:min(100%,390px)}
 #deli-hello .dh-info label{display:block;margin-top:18px}
@@ -901,7 +901,7 @@ ${envelopeFilmArt()}
 #deli-hello .dh-tour p{margin:9px 0 12px;color:#39213d}
 #deli-hello .dh-tour>p>span{display:grid;grid-template-columns:6em 1fr;gap:7px;align-items:baseline;margin-top:10px;font-size:15px}
 #deli-hello .dh-tour>p>span b{color:#28162f;font-weight:850}
-#deli-hello .dh-tour.dh-rollover{inset:0;height:fit-content;max-height:calc(100dvh - 60px);margin:auto;padding:21px 22px 18px}
+#deli-hello .dh-tour.dh-rollover{inset:0;height:fit-content;max-height:calc(100dvh / var(--app-ui-zoom,1) - 60px);margin:auto;padding:21px 22px 18px}
 #deli-hello .dh-rollover h2{color:#28162f;font-size:21px}
 #deli-hello .dh-rollover p{margin:8px 0 17px}
 #deli-hello .dh-rollover .dh-on{width:100%;margin-top:3px}

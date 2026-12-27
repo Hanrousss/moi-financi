@@ -4,7 +4,7 @@ const root=container.attachShadow({mode:'open'});
 const style=document.createElement('style');
 style.textContent=`*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :host{--pink:#ffb6de;--txt:#fff8ff;--muted:#c9bdd0;--card:#2d2436;--edge:#48384f;--bg:#19131f;--green:#a4e7ca;--gold:#ffdb91;--dark:#391f33}
-main{margin:0;color:#362739;background:#f4eff4;font:16px/1.26 ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.25px;height:100dvh;background-image:radial-gradient(#e2dce4 .8px,transparent 1px);background-size:18px 18px}
+main{margin:0;color:#362739;background:#f4eff4;font:16px/1.26 ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.25px;height:calc(100dvh / var(--app-ui-zoom,1));background-image:radial-gradient(#e2dce4 .8px,transparent 1px);background-size:18px 18px}
 button,input{color:inherit;letter-spacing:inherit;font:inherit;border:0;background:none;margin:0;padding:0;min-width:0}
 button{cursor:pointer;transition:filter .15s,transform .15s;display:flex;align-items:center;justify-content:center;gap:7px}
 button:hover{filter:brightness(1.09)}button:active{transform:scale(.975)}

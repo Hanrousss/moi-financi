@@ -19,7 +19,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.4';
+const APP_BUILD='1.12.5';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -3824,7 +3824,7 @@ function registerServiceWorker(){
     reloading=true;
     location.reload();
   });
-  navigator.serviceWorker.register(`./sw.js?v=${APP_BUILD}`).then(registration=>{
+  navigator.serviceWorker.register(`./sw.js?v=${APP_BUILD}`,{updateViaCache:'none'}).then(registration=>{
     const activate=worker=>worker?.postMessage?.({type:'SKIP_WAITING'});
     if(registration.waiting)activate(registration.waiting);
     registration.update().catch(()=>{});

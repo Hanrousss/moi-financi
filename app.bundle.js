@@ -2372,7 +2372,7 @@ const root=container.attachShadow({mode:'open'});
 const style=document.createElement('style');
 style.textContent=`*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :host{--pink:#ffb6de;--txt:#fff8ff;--muted:#c9bdd0;--card:#2d2436;--edge:#48384f;--bg:#19131f;--green:#a4e7ca;--gold:#ffdb91;--dark:#391f33}
-main{margin:0;color:#362739;background:#f4eff4;font:16px/1.26 ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.25px;height:100dvh;background-image:radial-gradient(#e2dce4 .8px,transparent 1px);background-size:18px 18px}
+main{margin:0;color:#362739;background:#f4eff4;font:16px/1.26 ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.25px;height:calc(100dvh / var(--app-ui-zoom,1));background-image:radial-gradient(#e2dce4 .8px,transparent 1px);background-size:18px 18px}
 button,input{color:inherit;letter-spacing:inherit;font:inherit;border:0;background:none;margin:0;padding:0;min-width:0}
 button{cursor:pointer;transition:filter .15s,transform .15s;display:flex;align-items:center;justify-content:center;gap:7px}
 button:hover{filter:brightness(1.09)}button:active{transform:scale(.975)}
@@ -3701,7 +3701,7 @@ ${envelopeFilmArt()}
  #deli-hello .dh-film,#deli-hello .dh-film:before,#deli-hello .dh-story{background:none}
 }
 #deli-hello .dh-phone{border-radius:0;width:min(100%,430px);container-type:normal;overflow:clip;overflow-wrap:anywhere}
-#deli-hello .dh-story,#deli-hello .dh-film{container-type:inline-size;min-height:100vh;min-height:100dvh;padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+#deli-hello .dh-story,#deli-hello .dh-film{container-type:inline-size;min-height:calc(100vh / var(--app-ui-zoom,1));min-height:calc(100dvh / var(--app-ui-zoom,1));padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 #deli-hello .dh-info-layer{position:fixed;overflow:auto;justify-content:flex-start;padding:24px 12px}
 #deli-hello .dh-info{margin:auto;width:min(100%,390px)}
 #deli-hello .dh-info label{display:block;margin-top:18px}
@@ -3714,7 +3714,7 @@ ${envelopeFilmArt()}
 #deli-hello .dh-tour p{margin:9px 0 12px;color:#39213d}
 #deli-hello .dh-tour>p>span{display:grid;grid-template-columns:6em 1fr;gap:7px;align-items:baseline;margin-top:10px;font-size:15px}
 #deli-hello .dh-tour>p>span b{color:#28162f;font-weight:850}
-#deli-hello .dh-tour.dh-rollover{inset:0;height:fit-content;max-height:calc(100dvh - 60px);margin:auto;padding:21px 22px 18px}
+#deli-hello .dh-tour.dh-rollover{inset:0;height:fit-content;max-height:calc(100dvh / var(--app-ui-zoom,1) - 60px);margin:auto;padding:21px 22px 18px}
 #deli-hello .dh-rollover h2{color:#28162f;font-size:21px}
 #deli-hello .dh-rollover p{margin:8px 0 17px}
 #deli-hello .dh-rollover .dh-on{width:100%;margin-top:3px}
@@ -4478,7 +4478,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.4';
+const APP_BUILD='1.12.5';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -8283,7 +8283,7 @@ function registerServiceWorker(){
     reloading=true;
     location.reload();
   });
-  navigator.serviceWorker.register(`./sw.js?v=${APP_BUILD}`).then(registration=>{
+  navigator.serviceWorker.register(`./sw.js?v=${APP_BUILD}`,{updateViaCache:'none'}).then(registration=>{
     const activate=worker=>worker?.postMessage?.({type:'SKIP_WAITING'});
     if(registration.waiting)activate(registration.waiting);
     registration.update().catch(()=>{});

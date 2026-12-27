@@ -2215,3 +2215,33 @@ test('initial balances are not displayed as recorded transactions and remain ava
  assert.equal(a.value('state.account.transactions.length'),2);
  assert.equal(a.value('accountBalanceByn(state)'),615);
 });
+
+test('deferred PWA reload regards all open input surfaces, queued writes and conflicts as busy',async()=>{
+ const a=app();
+ a.run(`globalThis.activeInputs={};
+ globalThis.document={querySelector:s=>activeInputs[s]??null,activeElement:null};
+ saveState=async()=>new Promise(resolve=>globalThis.finishWrite=resolve);`);
+ assert.equal(a.value('hasActiveInput()'),false);
+ for(const [selector,element] of [['#welcome',{}],['#budgetRescue',{}],['#modalBackdrop',{hidden:false}],['#categoryLayer',{hidden:false}],['dialog[open]',{}]]){
+  a.context.testSelector=selector;a.context.testElement=element;
+  a.run('activeInputs[testSelector]=testElement');assert.equal(a.value('hasActiveInput()'),true);
+  a.run('delete activeInputs[testSelector]');
+ }
+ const pending=a.run('commit(false,{petReaction:false})');
+ assert.equal(a.value('hasActiveInput()'),true);
+ while(!a.context.finishWrite)await new Promise(resolve=>setTimeout(resolve,1));
+ a.run('finishWrite()');await pending;
+ assert.equal(a.value('hasActiveInput()'),false);
+ a.run('storageConflictDraft=cloneState(state)');
+ assert.equal(a.value('hasActiveInput()'),true);
+});
+
+test('a failed revision check preserves the exact attempted snapshot for comparison, even if caller rolls back',async()=>{
+ const a=app();
+ a.run('globalThis.sessionStorage={setItem:(key,value)=>globalThis.conflictFile=JSON.parse(value)};saveState=async()=>{throw Object.assign(new Error("conflict"),{code:"storage-conflict"})};state.settings.profileName="Несохранённый черновик";');
+ await assert.rejects(a.run('commit(false,{petReaction:false})'),error=>error.code==='storage-conflict');
+ assert.equal(a.value('storageConflictDraft.settings.profileName'),'Несохранённый черновик');
+ a.run('state=cloneState(committedState)');
+ assert.equal(a.value('conflictFile.settings.profileName'),'Несохранённый черновик');
+ assert.notEqual(a.value('state.settings.profileName'),'Несохранённый черновик');
+});

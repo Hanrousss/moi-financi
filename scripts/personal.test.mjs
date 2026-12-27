@@ -75,3 +75,19 @@ test('archive preserves completed plans, reopening restores steps, suggestions a
   assert.equal(validPersonal(state.life.personal),true);
  }finally{globalThis.document=original;}
 });
+
+test('an earlier victory is shown as historical when an edited completed plan is open again',async()=>{
+ const previous=globalThis.document;
+ const {data,plan}=fixture();
+ for(const step of plan.steps)personalStepDone(data,plan,step.id,day);
+ personalSteps(plan,'Блокнот\nЦветок\nПодпись\nКонверт',()=> 'new-step');
+ const state={life:{personal:data}},root={classList:{add(){}},innerHTML:''};
+ let click;
+ globalThis.document={addEventListener:(_,handler)=>{click=handler}};
+ try{
+  const c=createPersonalController({state:()=>state,save:async()=>{},render:()=>c.render(),container:()=>root,active:()=>true,esc:String,icon:()=>'',uid:()=> 'u',today:()=>day,modal(){},closeModal(){},toast(){}});
+  c.bind();await click({target:{closest:()=>({dataset:{personalTab:'wins'},hasAttribute:()=>false})}});
+  assert.equal(plan.done,false);assert.equal(data.wins.filter(w=>w.id==='plan:p').length,1);
+  assert.match(root.innerHTML,/План снова в работе/);
+ }finally{globalThis.document=previous}
+});

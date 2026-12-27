@@ -21,12 +21,19 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.11';
+const APP_BUILD='1.12.12';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
 function loadState(){return DEMO_STAGE===null?loadPersistentState():Promise.resolve(null);}
-function saveState(value){if(deletingProfile)return Promise.reject(new Error('Profile cleared'));return DEMO_STAGE===null?savePersistentState(value):Promise.resolve();}
+let pendingStorageWrites=0;
+async function saveState(value){
+  if(deletingProfile)throw new Error('Profile cleared');
+  if(storageConflictDraft)throw Object.assign(new Error('Сначала открой свежую версию.'),{code:'storage-conflict'});
+  pendingStorageWrites++;
+  try{return DEMO_STAGE===null?await savePersistentState(value):undefined;}
+  finally{pendingStorageWrites--;}
+}
 function clearState(){return DEMO_STAGE===null?clearPersistentState():Promise.resolve();}
 const RECEIPT_IMPORT_ENABLED=true;
 const ICON_CENTER_VERSION=2;
@@ -266,7 +273,9 @@ let selectedPeriodKey=periodKeyForDate(new Date(),5);
 let foodPeriodKey=selectedPeriodKey;
 let observedCurrentPeriodKey='';
 let purchaseTab='required';
-let saveQueue=Promise.resolve();
+let saveQueue=Promise.resolve(),pendingCommits=0;
+let storageConflictDraft=null;
+const CONFLICT_DRAFT_KEY='delishki-conflict-draft-v1';
 let committedState=null;
 let undoState=null;
 let undoing=false;
@@ -696,6 +705,7 @@ async function commit(render=true,{undoable=true,petReaction=undoable,deferWelco
   if(deferWelcome)state.settings.welcomeDeferred=true;
   else delete state.settings.welcomeDeferred;
   const snapshot=cloneState(state);
+  pendingCommits++;
   const pending=saveQueue.then(async()=>{
     await saveState(snapshot);
     const previous=committedState;
@@ -711,7 +721,12 @@ async function commit(render=true,{undoable=true,petReaction=undoable,deferWelco
     }
   });
   saveQueue=pending.catch(()=>{});
-  try{await pending;}catch(error){toast('Не удалось сохранить изменения. Скачай резервную копию в настройках.');throw error;}
+  try{await pending;}catch(error){
+    if(error?.code==='storage-conflict'&&!storageConflictDraft)showStorageConflict(snapshot,error.message);
+    else if(error?.code==='storage-conflict')showStorageConflict(snapshot);
+    else toast('Не удалось сохранить изменения. Скачай резервную копию в настройках.');
+    throw error;
+  }finally{pendingCommits--;}
 }
 async function undoLastAction(){
   if(undoing)return;
@@ -730,6 +745,52 @@ async function undoLastAction(){
   }finally{undoing=false;}
 }
 function toast(message){const el=$('#toast');el.textContent=message;el.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>{el.hidden=true},2600);}
+function warnUnsavedConflict(event){
+  if(storageConflictDraft){event.preventDefault();event.returnValue='';}
+}
+function showStorageConflict(snapshot,reason='Данные изменились в другом окне.'){
+  storageConflictDraft=cloneState(snapshot);
+  try{
+    sessionStorage.setItem(CONFLICT_DRAFT_KEY,JSON.stringify(storageConflictDraft));
+    window.removeEventListener('beforeunload',warnUnsavedConflict);
+  }catch{if(typeof window!=='undefined')window.addEventListener('beforeunload',warnUnsavedConflict);}
+
+  if(typeof document==='undefined'||typeof document.createElement!=='function')return;
+  let dialog=$('#storageConflictDialog');
+  if(!dialog){
+    dialog=document.createElement('dialog');dialog.id='storageConflictDialog';
+    dialog.style.cssText='max-width:min(90vw,360px);padding:20px;border-radius:20px;border:1px solid #55415e;background:#2c2334;color:#fff4fb;margin:auto';
+    dialog.setAttribute('aria-labelledby','storageConflictTitle');
+    dialog.innerHTML='<h2 id="storageConflictTitle">Данные изменились в другом окне</h2><p>Несохранённые изменения не перезаписали новые данные. Скачай их отдельным файлом перед открытием свежей версии.</p><div style="display:grid;gap:8px"><button type="button" class="primary-button" data-conflict-download>Скачать черновик</button><button type="button" class="secondary-button" data-conflict-reload>Открыть свежую версию</button></div><p style="font-size:13px">Черновик нужен для сравнения; он не заменяет свежую копию.</p>';
+    dialog.dataset.downloaded='false';
+    dialog.addEventListener('cancel',event=>event.preventDefault());
+    dialog.querySelector('[data-conflict-download]').addEventListener('click',()=>{
+      const payload=cloneState(storageConflictDraft),blob=new Blob([JSON.stringify({kind:'delishki-conflict-draft',exportedAt:new Date().toISOString(),payload},null,2)],{type:'application/json'});
+      const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='delishki-unsaved-draft-'+todayISO()+'.json';a.click();URL.revokeObjectURL(url);
+      dialog.dataset.downloaded='true';
+    });
+    dialog.querySelector('[data-conflict-reload]').addEventListener('click',()=>{
+      // Keep local draft until user explicitly chooses to proceed. No merge or
+      // replacing the newer profile is performed in this window.
+      if(dialog.dataset.downloaded!=='true'&&!confirm('Открыть свежую версию без скачивания черновика?'))return;
+      try{sessionStorage.removeItem(CONFLICT_DRAFT_KEY);}catch{}
+      storageConflictDraft=null;
+      window.removeEventListener('beforeunload',warnUnsavedConflict);
+      location.reload();
+    });
+    document.body.append(dialog);
+  }
+  dialog.dataset.downloaded='false';
+  dialog.querySelector('#storageConflictTitle').textContent=reason;
+  if(!dialog.open)dialog.showModal();
+}
+function restoreStorageConflictDraft(){
+  try{
+    const draft=JSON.parse(sessionStorage.getItem(CONFLICT_DRAFT_KEY)||'null');
+    if(draft)showStorageConflict(draft);
+  }catch{}
+}
+
 
 let paymentViewPeriod='';
 let gardenReturnScreen='dashboard';
@@ -981,7 +1042,7 @@ function boardWidget(id,info,variant=boardState().views?.[id]||0){
     const month=Number(period.key.slice(5,7));
     const loc=['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'][month-1];
     return `<button class="db-wallet ${variant?'db-compact':''}" type="button" data-garden-open="finance" aria-label="Финансы · ${MONTHS_RU[month-1]} · ${esc(info.free)}">
-      <span><small>${info.rescueActive?'Свободно до выплаты':'Свободно в '+loc}</small><strong>${esc(info.free)}</strong></span><img src="./assets/months/${month}.png" alt="">
+      <span><small>${info.rescueActive?'Свободно до выплаты':'Свободно в '+loc}</small><strong class="${info.freeNegative?'negative-number':''}">${esc(info.free)}</strong></span><img src="./assets/months/${month}.png" alt="">
     </button>
     ${info.firstPlanNote?`<small style="display:block;text-align:center;padding:6px 0">${esc(info.firstPlanNote)}</small>`:''}
     ${info.shortfall||''}<div class="db-pay"><button type="button" data-expense-picker>${gardenLineIcon('minus')}Расход</button><button type="button" data-diary-income>${gardenLineIcon('plus')}Доход</button></div>
@@ -1170,7 +1231,7 @@ function diaryDashboardSummary(){
  const period=currentPeriod(),next=state.payments.filter(p=>p.periodKey>=period.key&&num(p.planned)>num(p.paid)).sort((a,b)=>a.periodKey.localeCompare(b.periodKey)||String(a.dueDate||'').localeCompare(String(b.dueDate||'')))[0];
  const spent=periodExpenses(state,period),forecast=financialMonthForecast(state,period.key);
  const usd=savingsBalanceUsd(state),byn=savingsBalanceByn(state);
- return {rescueActive:forecast.rescueActive,firstPlanNote:forecast.rescueActive?'План Б · '+(period.rescuePlan.nextDate?'до '+dateLabel(period.rescuePlan.nextDate):'до выплаты'):firstPlanNote(period),income:formatByn(forecast.received),free:formatByn(forecast.spendable),spent:formatByn(spent),remaining:formatByn(forecast.remaining),shortfall:forecast.rescueActive?'':shortfallHtml(forecast),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(paymentDue(next))}:null};
+ return {rescueActive:forecast.rescueActive,firstPlanNote:forecast.rescueActive?'План Б · '+(period.rescuePlan.nextDate?'до '+dateLabel(period.rescuePlan.nextDate):'до выплаты'):firstPlanNote(period),income:formatByn(forecast.received),free:formatByn(forecast.spendable),freeNegative:forecast.spendable<0,spent:formatByn(spent),remaining:formatByn(forecast.remaining),shortfall:forecast.rescueActive?'':shortfallHtml(forecast),periodTitle:periodTitle(period.key),date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),savings:usd?`${formatByn(byn)} · ${formatUsd(usd)}`:formatByn(byn),next:next?{title:next.title||'Платёж',date:next.dueDate?dateLabel(next.dueDate):periodTitle(next.periodKey),amount:formatByn(paymentDue(next))}:null};
 }
 function diaryIncomeModal(){
  openModal('Новый доход',[{name:'amount',label:'Сумма, BYN',type:'money',min:0.01,required:true},{name:'date',label:'Дата',type:'date',required:true,value:todayISO()},{name:'note',label:'Комментарий'}],async v=>{
@@ -1339,6 +1400,7 @@ function mandatoryEnvelope(period,kind){
 }
 function shortfallHtml(row){
   const notes=[];
+  if(row.paymentShortfall)notes.push('Не выделено на платежи '+formatByn(row.paymentShortfall));
   if(row.savingsShortfall)notes.push('До плана накоплений '+formatByn(row.savingsShortfall));
   if(row.goalShortfall)notes.push('До цели Копилочки '+formatByn(row.goalShortfall));
   return notes.length?`<small class="goal-gap">${notes.join(' · ')}</small>`:'';
@@ -1347,7 +1409,7 @@ function monthFreePath(data,currentKey,selectedKey){
   const first=selectedKey<currentKey?selectedKey:currentKey;
   const rows=financialForecast(data,selectedKey,first);
   const start=rows.findIndex(row=>row.key===first);
-  const opening=selectedKey<currentKey?rows[start].carry:Math.max(0,rows[start].spendable);
+  const opening=selectedKey<currentKey?rows[start].carry:rows[start].spendable;
   const steps=rows.slice(start).map((row,i)=>({
     key:row.key,change:roundMoney(row.free-(i?rows[start+i-1].free:opening))
   }));
@@ -1364,7 +1426,7 @@ function freeTimelineHtml(period,currentKey){
   const plural={one:'месяц',few:'месяца',many:'месяцев'}[new Intl.PluralRules('ru').select(count)];
   const label=count===1?'за '+month:'за '+count+' '+plural;
   const note=shortfallHtml(financialMonthForecast(state,period.key));
-  const summary=`<span class="point"><b>${amount(opening)}</b>${past?'В начале':'Сейчас'}</span>
+  const summary=`<span class="point"><b class="${opening<0?'deficit':''}">${amount(opening)}</b>${past?'В начале':'Сейчас'}</span>
     <span class="increase"><b>${signed(change)}</b><i aria-hidden="true"></i><span>${label}${count>1?'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>':''}</span></span>
     <span class="point goal"><b class="${final<0?'deficit':''}">${amount(final)}</b>${past?'Итог':'Прогноз'}</span>`;
   if(count===1)return `<div class="free-line">${summary}</div>${note}`;
@@ -1884,10 +1946,10 @@ function renderSavings(){
   const balance=savingsBalanceUsd(state), balanceByn=savingsBalanceByn(state);
   $('#savingsBalance').textContent=formatSavingsTotal(balance,balanceByn);
   $('#savingsEquivalent').innerHTML=balanceByn>0?`<button class="savings-alert" data-exchange-savings-byn>Обменять ${formatByn(balanceByn)} в USD</button>`:'Все накопления в USD';
-  $('#safetyCard').innerHTML=`<button class="safe-icon" data-edit-safety aria-label="Изменить подушку безопасности">${safetyIconHtml()}</button><div><span>Подушка безопасности</span><strong>${safetyProgressText()}</strong><small>Отдельно от Копилочки и накоплений</small></div><button class="mini-icon" data-edit-safety>${icon('edit',16)}</button>`;
+  $('#safetyCard').innerHTML=`<button class="safe-icon" data-edit-safety aria-label="Изменить подушку безопасности">${safetyIconHtml()}</button><div><span>Подушка безопасности</span><strong>${safetyProgressText()}</strong><small>Отдельно от Копилочки и накоплений</small></div><button class="mini-icon" data-edit-safety aria-label="Изменить подушку безопасности">${icon('edit',16)}</button>`;
   renderSavingsPlanning();
   const rows=monthlySavingsRows(state);
-  $('#monthlySavings').innerHTML=rows.length?rows.map(row=>{const net=roundMoney(row.deposited-row.withdrawn), netByn=roundMoney(row.depositedByn-row.withdrawnByn);return `<article class="monthly-row"><div><b>${periodTitle(row.period)}</b><small>${row.notes.slice(0,2).map(esc).join(' · ')||'Без комментария'}</small></div><div><span>Отложила ${formatSavingsTotal(row.deposited,row.depositedByn)}</span><span>Взяла ${formatSavingsTotal(row.withdrawn,row.withdrawnByn)}</span><strong class="${net<0||netByn<0?'negative-number':''}">${formatSavingsTotal(net,netByn)}</strong></div></article>`}).join(''):'<div class="empty-state">В этом разделе пока нет данных</div>';
+  $('#monthlySavings').innerHTML=rows.length?rows.map(row=>{const net=roundMoney(row.deposited-row.withdrawn), netByn=roundMoney(row.depositedByn-row.withdrawnByn);return `<article class="monthly-row"><div><b>${periodTitle(row.period)}</b><small>${row.notes.slice(0,2).map(esc).join(' · ')||'Без комментария'}</small></div><div><span>Отложила ${formatSavingsTotal(row.deposited,row.depositedByn)}</span><span>Взяла ${formatSavingsTotal(row.withdrawn,row.withdrawnByn)}</span><strong class="${net<0||netByn<0?'negative-number':''}">${formatSavingsTotal(net,netByn)}</strong>${row.exchangedByn||row.exchangedUsd?'<small>Обменено '+formatByn(row.exchangedByn)+' → '+formatUsd(row.exchangedUsd)+'</small>':''}</div></article>`}).join(''):'<div class="empty-state">В этом разделе пока нет данных</div>';
   const visibleSavings=state.savings.filter(t=>t.opening!==true);
   $('#savingsHistory').innerHTML=visibleSavings.length?[...visibleSavings].sort((a,b)=>b.date.localeCompare(a.date)).map(t=>`<article class="history-row"><span class="history-icon ${t.type==='deposit'?'green':'red'}">${icon(t.type==='deposit'?'arrowDown':'arrowUp',18)}</span><div><b class="${t.type==='withdraw'?'negative-number':''}">${t.type==='deposit'?'+':'−'} ${formatSavingTx(t)}</b><small>${esc(t.note||'Без комментария')} · ${dateLabel(t.date)} · бюджет ${esc(periodTitle(savingsTransactionPeriodKey(state,t)))}${num(t.exchangeRate)>0&&txSavingCurrency(t)==='usd'?` · курс ${num(t.exchangeRate).toLocaleString('ru-RU')} BYN`:''}</small></div>${t.accountTransactionId||state.account.transactions.some(entry=>entry.linkedId===`savings:${t.id}`)?`<button class="mini-icon" data-saving-period="${esc(t.id)}" aria-label="Изменить месяц перевода">${icon('edit',17)}</button>`:''}<button class="mini-icon" data-delete-saving="${t.id}" aria-label="Удалить">${icon('trash',17)}</button></article>`).join(''):'<div class="empty-state">История пока пустая</div>';
 }
@@ -2117,10 +2179,98 @@ function fieldHtml(field){
   return `<label class="form-field"><span>${esc(field.label)}</span><input ${common} type="${field.type||'text'}" value="${esc(value)}" placeholder="${esc(field.placeholder||'')}" ${field.min!=null?`min="${field.min}"`:''} ${field.step!=null?`step="${field.step}"`:''} ${field.inputmode?`inputmode="${field.inputmode}"`:''}>${field.help?`<small>${esc(field.help)}</small>`:''}</label>`;
 }
 let modalSubmitHandler=null, modalExtraHandler=null, modalSubmitting=false;
+let modalFocusSession=null,modalFocusTimer=null;
+const MODAL_FOCUS_SELECTOR='button, input, select, textarea, a[href], summary, [contenteditable="true"], [tabindex]';
+function modalDeepActive(){
+  let target=document.activeElement;
+  while(target?.shadowRoot?.activeElement)target=target.shadowRoot.activeElement;
+  return target;
+}
+function modalCanFocus(target){
+  if(!target?.isConnected||typeof target.focus!=='function'||target.disabled||target.matches?.(':disabled')||!target.getClientRects().length)return false;
+  // contenteditable is a native tab stop even when its DOM tabIndex is -1.
+  if(target.tabIndex<0&&!(target.isContentEditable&&!target.hasAttribute?.('tabindex')))return false;
+  for(let parent=target;parent;parent=parent.parentElement||parent.getRootNode()?.host){
+    if(parent.hidden||parent.inert)return false;
+  }
+  const visibility=target.ownerDocument.defaultView.getComputedStyle(target).visibility;
+  return visibility!=='hidden'&&visibility!=='collapse';
+}
+function modalTabStops(){
+  return [...$('#modalBackdrop').querySelectorAll(MODAL_FOCUS_SELECTOR)].filter(modalCanFocus);
+}
+function focusInModal(target){
+  if(modalCanFocus(target))target.focus({preventScroll:true});
+  else modalTabStops()[0]?.focus({preventScroll:true});
+}
+function captureModalFocus(){
+  if(modalFocusSession)return;
+  const target=modalDeepActive(),id=target?.id||'';
+  const data=[...(target?.attributes||[])].filter(a=>a.name.startsWith('data-')).map(a=>[a.name,a.value]);
+  const backgrounds=['#app','#categoryLayer','#welcome'].map(sel=>$(sel)).filter(Boolean).map(el=>[el,el.inert]);
+  modalFocusSession={target,id,data,backgrounds};
+  for(const [el] of backgrounds)el.inert=true;
+}
+function restoreModalFocus(){
+  const session=modalFocusSession;modalFocusSession=null;
+  if(!session)return;
+  for(const [el,previous] of session.backgrounds)if(el.isConnected)el.inert=previous;
+  function restore(){
+    if(!$('#modalBackdrop').hidden)return;
+    const candidate=modalCanFocus(session.target)?session.target:session.id&&document.getElementById(session.id);
+    if(modalCanFocus(candidate)){candidate.focus({preventScroll:true});return;}
+    // Many successful saves replace the opener DOM. Find the same visible
+    // action by its data attributes, without moving to any hidden duplicate.
+    if(session.data.length){
+      const replacement=[...document.querySelectorAll(MODAL_FOCUS_SELECTOR)].find(el=>session.data.every(([name,value])=>el.getAttribute(name)===value)&&modalCanFocus(el));
+      if(replacement){replacement.focus({preventScroll:true});return;}
+    }
+    const fallback=[$('#categoryLayerClose'),$('#closeOverlayBtn'),$('#primaryNav [aria-current="page"]'),$('#settingsBtn')].find(modalCanFocus);
+    fallback?.focus({preventScroll:true});
+  }
+  restore();
+  // A caller can synchronously navigate/rerender immediately after closing.
+  // Don't steal a deliberately moved focus or reopen a now-hidden modal.
+  requestAnimationFrame(()=>{if(!modalCanFocus(modalDeepActive()))restore();});
+}
+function bindModalKeyboard(){
+  document.addEventListener?.('keydown',e=>{
+    if($('#modalBackdrop').hidden)return;
+    if(e.key==='Escape'){
+      e.preventDefault();e.stopImmediatePropagation();
+      if(!modalSubmitting)closeModal();
+      return;
+    }
+    if(e.key!=='Tab')return;
+    const stops=modalTabStops(),active=modalDeepActive(),first=stops[0],last=stops.at(-1);
+    if(!first){e.preventDefault();return;}
+    if(!stops.includes(active)||(!e.shiftKey&&active===last)||(e.shiftKey&&active===first)){
+      e.preventDefault();focusInModal(e.shiftKey?last:first);
+    }
+  },true);
+  document.addEventListener?.('focusin',e=>{
+    const backdrop=$('#modalBackdrop');
+    if(!backdrop.hidden&&!backdrop.contains(e.target))focusInModal();
+  },true);
+}
 function openModal(title,fields,onSubmit,{submitLabel='Сохранить',extraAction=null}={}){
+  captureModalFocus();
   $('#modalBackdrop').classList.remove('expense-picker-modal');$('#modalBody').onclick=null;$('#modalBody').onchange=null;$('#modalBody').oninput=null;$('#modalSubmit').hidden=false;$('#modalSubmit').disabled=false;
-  $('#modalTitle').textContent=title;$('#modalBody').innerHTML=fields.map(fieldHtml).join('')+(extraAction?`<button type="button" id="modalExtra" class="danger-button">${esc(extraAction.label)}</button>`:'');$('#modalSubmit').textContent=submitLabel;$('#modalBackdrop').hidden=false;document.body.classList.add('modal-open');modalSubmitHandler=onSubmit;modalExtraHandler=extraAction?.handler||null;setTimeout(()=>{if(!$('#modalBackdrop').classList.contains('nutrition-picker-modal'))$('#modalBody input:not([type="checkbox"]), #modalBody select')?.focus();},40);}
-function closeModal(){if(diaryDirty&&!confirm('Закрыть запись без сохранения изменений?'))return;diaryDirty=false;$('#modalBackdrop').classList.remove('diary-modal','expense-picker-modal');$('#modalBackdrop').hidden=true;document.body.classList.remove('modal-open');modalSubmitHandler=null;modalExtraHandler=null;}
+  $('#modalTitle').textContent=title;$('#modalBody').innerHTML=fields.map(fieldHtml).join('')+(extraAction?`<button type="button" id="modalExtra" class="danger-button">${esc(extraAction.label)}</button>`:'');$('#modalSubmit').textContent=submitLabel;$('#modalBackdrop').hidden=false;document.body.classList.add('modal-open');modalSubmitHandler=onSubmit;modalExtraHandler=extraAction?.handler||null;
+  clearTimeout(modalFocusTimer);
+  // Retain forms' existing initial input focus; a modal with no first field
+  // still needs a keyboard entry point. Explicit focus by callers wins.
+  modalFocusTimer=setTimeout(()=>{
+    const backdrop=$('#modalBackdrop');
+    if(backdrop.hidden||backdrop.contains(modalDeepActive()))return;
+    focusInModal(backdrop.classList.contains('nutrition-picker-modal')?null:$('#modalBody input:not([type="checkbox"]), #modalBody select'));
+  },40);
+}
+function closeModal(){
+  if(diaryDirty&&!confirm('Закрыть запись без сохранения изменений?'))return;
+  clearTimeout(modalFocusTimer);diaryDirty=false;$('#modalBackdrop').classList.remove('diary-modal','expense-picker-modal');$('#modalBackdrop').hidden=true;document.body.classList.remove('modal-open');modalSubmitHandler=null;modalExtraHandler=null;
+  restoreModalFocus();
+}
 function formValues(form){const result={};form.querySelectorAll('[name]').forEach(el=>{if(el.type==='radio'){if(el.checked)result[el.name]=el.value;return;}result[el.name]=el.hasAttribute('data-money-optional')&&!el.value.trim()?null:el.hasAttribute('data-money')?parseMoney(el.value):el.type==='checkbox'?el.checked:el.type==='file'?el.files?.[0]||null:el.value;});form.querySelectorAll('[data-rich-editor]').forEach(el=>{result[el.dataset.richEditor]=cleanDiaryHtml(el.innerHTML);});return result;}
 async function updateCropPreview(root,name){
   const preview=root.querySelector(`[data-crop-preview="${name}"]`);
@@ -2313,6 +2463,10 @@ function savingsModal(type){
   const currency=v.currency==='byn'?'byn':'usd',amount=num(v.amount),accountAmount=currency==='byn'?amount:num(v.accountByn);
   if(amount<=0){toast('Введи сумму');return;}
   if(accountAmount<=0){toast('Введи изменение обычного счета в BYN');return;}
+  if(type==='withdraw'){
+    const available=currency==='byn'?savingsBalanceByn(state):savingsBalanceUsd(state);
+    if(amount>available){toast('В накоплениях доступно '+(currency==='byn'?formatByn(Math.max(0,available)):formatUsd(Math.max(0,available)))+'. Введи меньшую сумму.');return;}
+  }
   const key=v.period??period.key;
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)){toast('Выбери месяц бюджета');return;}
   ensurePeriod(state,key);
@@ -2480,6 +2634,12 @@ async function resetSelectedMonth(){
   const removedAccount=state.account.transactions.filter(t=>accountTransactionPeriodKey(state,t)===key);
   const purchaseIds=new Set(removedAccount.filter(t=>String(t.linkedId||'').startsWith('purchase:')).map(t=>t.linkedId.slice(9)));
   const removedSavings=state.savings.filter(t=>savingsTransactionPeriodKey(state,t)===key);
+  const removedSavingsIds=new Set(removedSavings.map(t=>t.id));
+  const removedExchangeIds=new Set(removedSavings.filter(t=>t.exchangeId).map(t=>t.exchangeId));
+  if(state.savings.some(t=>t.exchangeId&&removedExchangeIds.has(t.exchangeId)&&!removedSavingsIds.has(t.id))){
+    toast('Сброс невозможен: часть связанного обмена находится в другом месяце. Сначала отмени обмен.');return;
+  }
+  if(!canRemoveSavings([...removedSavingsIds]))return;
   removedSavings.forEach(t=>{if(t.purchaseId)purchaseIds.add(t.purchaseId);});
   state.savings=state.savings.filter(t=>!removedSavings.includes(t));
   for(const owner of ['pet','gifts','safety']){
@@ -2498,7 +2658,7 @@ async function resetSelectedMonth(){
     state=before;toast('Сброс невозможен: переводы этого месяца уже потрачены в другом месяце. Сначала отмени связанные траты.');return;
   }
   state.purchases.forEach(item=>{if(purchaseIds.has(item.id)){item.completed=false;delete item.completedAt;delete item.paidFrom;}});
-  state.account.balanceByn=roundMoney(num(state.account.balanceByn)-removedAccount.reduce((sum,t)=>sum+num(t.deltaByn),0));
+  state.account.balanceByn=roundMoney(num(state.account.balanceByn)-removedAccount.filter(t=>t.affectsAccountBalance!==false).reduce((sum,t)=>sum+num(t.deltaByn),0));
   state.account.transactions=state.account.transactions.filter(t=>!removedAccount.includes(t));
   state.payments=state.payments.filter(p=>p.periodKey!==key);
   const clearedPlans={...state.periods[key]};resetEnvelopePlans(clearedPlans);
@@ -2508,7 +2668,9 @@ async function resetSelectedMonth(){
   state.periods[key].resetAt=new Date().toISOString();
   state.periods[key].selectedCategoryIds=[];
   state.periods[key].foodAllocated=0;
-  state.periods[key].envelopeAllocations={housing:0,payment:0};
+  // No payment allocation is necessary when the schedule is empty. A new
+  // payment added later will reserve its own scheduled amount by default.
+  state.periods[key].envelopeAllocations={housing:0};
   state.periods[key].carryoverConfirmed=true;
   ensurePeriod(state,key);
   try{await commit();toast('Месяц полностью сброшен. Действие можно отменить на главной.');}
@@ -2720,9 +2882,10 @@ async function importBackup(file){
     const exportedAt=isFullBackup&&parsed.exportedAt?`\nДата копии: ${new Date(parsed.exportedAt).toLocaleString('ru-RU')}`:'';
     if(!confirm(`Восстановить эту резервную копию?${exportedAt}\n\n${backupSummaryText(summary)}\n\nТекущие данные на этом устройстве будут заменены.`))return;
     await saveQueue;
-    state=restored;normalizeState();const iconsCentered=await centerStoredIconImages();if(iconsCentered)await saveState(state);
+    state=restored;normalizeState();await centerStoredIconImages();
     await commit(true,{petReaction:false});toast('Данные полностью восстановлены');setScreen('home');
   }catch(error){
+    if(error?.code==='storage-conflict')return;
     toast(error?.message==='checksum'?'Резервная копия повреждена':error?.message==='newer-version'?'Обнови приложение перед восстановлением':'Не удалось прочитать резервную копию');
   }
 }
@@ -2740,9 +2903,10 @@ async function deleteLocalProfile(){
  try{
    await saveQueue;
    await clearState();
- }catch{
+ }catch(error){
    deletingProfile=false;
-   toast('Не удалось удалить профиль. Попробуй ещё раз.');
+   if(error?.code==='storage-conflict')showStorageConflict(state,error.message);
+   else toast('Не удалось удалить профиль. Попробуй ещё раз.');
    return;
  }
  undoState=null;
@@ -2871,7 +3035,9 @@ function bindStaticEvents(){
   $('#topupGifts').addEventListener('click',()=>giftTransactionModal('topup'));$('#spendGifts').addEventListener('click',()=>giftTransactionModal('spend'));$('#addGiftPlan').addEventListener('click',()=>giftModal());
   $('#addPurchaseBtn').addEventListener('click',()=>purchaseModal());$('#addPaymentBtn').addEventListener('click',()=>paymentModal());$('#editGeneralBtn').addEventListener('click',generalModal);$('#editAppearanceBtn').addEventListener('click',appearanceModal);
   $('#exportBtn').addEventListener('click',exportBackup);$('#importInput').addEventListener('change',async e=>{const input=e.target,file=input.files?.[0];try{if(file)await importBackup(file);}finally{input.value='';}});$('#resetBtn').addEventListener('click',askDeleteProfile);
-  $('#modalClose').addEventListener('click',closeModal);$('#modalCancel').addEventListener('click',closeModal);$('#modalBackdrop').addEventListener('click',e=>{if(e.target===e.currentTarget)closeModal()});
+  bindModalKeyboard();
+  const closeFromUser=()=>{if(!modalSubmitting)closeModal();};
+  $('#modalClose').addEventListener('click',closeFromUser);$('#modalCancel').addEventListener('click',closeFromUser);$('#modalBackdrop').addEventListener('click',e=>{if(e.target===e.currentTarget)closeFromUser()});
   $('#modalForm').addEventListener('submit',async e=>{
     e.preventDefault();if(modalSubmitting)return;
     const invalid=[...e.currentTarget.querySelectorAll('[data-money]')].find(input=>!validateMoneyInput(input));
@@ -2879,7 +3045,7 @@ function bindStaticEvents(){
     if(!modalSubmitHandler)return;
     const handler=modalSubmitHandler,values=formValues(e.currentTarget);
     modalSubmitting=true;$('#modalSubmit').disabled=true;
-    try{await handler(values);}catch{closeModal();}finally{modalSubmitting=false;if(modalSubmitHandler===handler)$('#modalSubmit').disabled=false;}
+    try{await handler(values);}catch(error){if(error?.code!=='storage-conflict')closeModal();}finally{modalSubmitting=false;if(modalSubmitHandler===handler)$('#modalSubmit').disabled=false;}
   });
   $('#modalBody').addEventListener('click',async e=>{if(e.target.closest('#modalExtra')&&modalExtraHandler)await modalExtraHandler()});
   $('#modalBody').addEventListener('input',e=>{if(e.target.matches('[data-crop-slider]'))updateCropPreview($('#modalBody'),e.target.dataset.cropSlider)});
@@ -2996,17 +3162,27 @@ function validPlannerProfile(p){
     &&vector(p.count,12,v=>typeof v==='boolean')&&typeof p.bigger==='boolean'&&typeof p.show==='boolean'
     &&(p.week===null||vector(p.week,7,row=>typeof row==='string'&&vector(row.split(' '),4,plannerRowKey)));
 }
-function validMealPlan(p){
-  if(!validPlannerProfile(p))return false;
+function validMealWeek(p){
   const int=(v,lo,hi)=>Number.isInteger(v)&&v>=lo&&v<=hi;
   const map=(v,check)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.entries(v).every(([k,x])=>/^[a-z][a-z0-9]*$/i.test(k)&&check(x));
   const portion=(x,i)=>x&&plannerRowKey(x.k,i)&&int(x.n,1,8)&&int(x.w,70,150)
     &&['pro','rich','side','veg'].every(k=>x[k]===undefined||Number.isFinite(x[k])&&x[k]>0&&x[k]<=3)
     &&['fixed','more'].every(k=>x[k]===undefined||typeof x[k]==='boolean')&&(x.extraEgg===undefined||int(x.extraEgg,0,1));
-  return int(p.current,0,p.week?3:2)&&typeof p.monday==='string'&&/^\d{4}-\d\d-\d\d$/.test(p.monday)&&new Date(p.monday+'T12:00:00').getDay()===1
+  return !!p&&(p.week===null||Array.isArray(p.week)&&p.week.length===7&&p.week.every(row=>typeof row==='string'&&row.split(' ').length===4&&row.split(' ').every(plannerRowKey)))
+    &&int(p.current,0,p.week?3:2)
     &&Array.isArray(p.days)&&p.days.length>0&&p.days.every((d,i)=>int(d,0,6)&&(!i||d>p.days[i-1]))
     &&Array.isArray(p.meals)&&p.meals.length===7&&p.meals.every(row=>Array.isArray(row)&&row.length===4&&row.every(portion))
-    &&[p.bought,p.home].every(items=>map(items,n=>int(n,0,1000000)))&&map(p.skipped,x=>typeof x==='boolean')&&map(p.moved,d=>int(d,-2,6));
+    &&map(p.bought,n=>int(n,0,1000000))&&map(p.skipped,x=>typeof x==='boolean')&&map(p.moved,d=>int(d,-2,6));
+}
+function validMealMonday(value){
+  if(typeof value!=='string'||!/^\d{4}-\d\d-\d\d$/.test(value))return false;
+  const date=new Date(value+'T12:00:00');
+  return date.getDay()===1&&toISODate(date)===value;
+}
+function validMealPlan(p){
+  if(!validPlannerProfile(p)||!validMealWeek(p)||!validMealMonday(p.monday))return false;
+  if(!p.home||typeof p.home!=='object'||Array.isArray(p.home)||!Object.entries(p.home).every(([k,n])=>/^[a-z][a-z0-9]*$/i.test(k)&&Number.isInteger(n)&&n>=0&&n<=1000000))return false;
+  return p.weeks===undefined||(!!p.weeks&&typeof p.weeks==='object'&&!Array.isArray(p.weeks)&&Object.entries(p.weeks).every(([monday,week])=>validMealMonday(monday)&&validMealWeek(week)));
 }
 function openMealPlanner(preferences=false,importedProfile=null){
   if(document.getElementById('mealWindow'))return;
@@ -3802,6 +3978,7 @@ function applyFirstPlan(d){
   if(d.due){
     const c={id:uid(),name:'Ближайшие платежи',kind:'monthly',icon:'wallet',color:'#e5edf8',visible:true,order:state.categories.length};
     state.categories.push(c);
+    p.firstPlan.paymentCategoryId=c.id;
     p.selectedCategoryIds=[...new Set([...(p.selectedCategoryIds||['food']),c.id])];
     setEnvelopeAllocation(p,c,d.due);
   }
@@ -3885,7 +4062,10 @@ async function init(){
     clearRetiredCloudSession();
     window.addEventListener('storage',e=>{
       if(e.key!=='personal-budget-private-v1-state'||!e.newValue||deletingProfile)return;
-      try{if(JSON.parse(e.newValue).__storageDeleted===true){deletingProfile=true;restartWithoutProfile();}}catch{}
+      try{if(JSON.parse(e.newValue).__storageDeleted===true){
+        if(hasActiveInput()){toast('Профиль удалён в другом окне. Не сохраняй старые данные.');return;}
+        deletingProfile=true;restartWithoutProfile();
+      }}catch{}
     });
   }
   const saved=await loadState();
@@ -3916,17 +4096,33 @@ async function init(){
     if(DEMO_STAGE!=='home')startWelcome(true,DEMO_STAGE==='intro'?null:DEMO_STAGE==='rollover'?'rollover':Number(DEMO_STAGE));
   }else if(!saved)startWelcome(true);
   if(route==='menu'||route==='nutrition')openMealPlanner(route==='nutrition');
+  if(DEMO_STAGE===null)restoreStorageConflictDraft();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCurrentPeriod();});
   window.addEventListener('focus',()=>refreshCurrentPeriod());
   setInterval(()=>{if(!document.hidden&&(periodKeyForDate(new Date(),state.settings)!==observedCurrentPeriodKey||gardenPetLastDay!==todayISO()))refreshCurrentPeriod();},60000);
 }
+function hasActiveInput(){
+  return pendingCommits>0||pendingStorageWrites>0||modalSubmitting||!!storageConflictDraft
+    || !!$('#welcome')||!!$('#budgetRescue')||$('#modalBackdrop')?.hidden===false
+    || $('#categoryLayer')?.hidden===false||!!document.querySelector('dialog[open]')
+    || !!document.activeElement?.matches?.('input,textarea,select,[contenteditable="true"]');
+}
 function registerServiceWorker(){
   if(!('serviceWorker' in navigator))return;
-  let reloading=false;
+  let reloading=false,refreshPending=false,refreshTimer=0,hadController=!!navigator.serviceWorker.controller;
+  function refreshWhenIdle(){
+    if(reloading||!refreshPending)return;
+    if(document.hidden||hasActiveInput()){
+      refreshTimer=setTimeout(refreshWhenIdle,350);
+      return;
+    }
+    clearTimeout(refreshTimer);reloading=true;location.reload();
+  }
   navigator.serviceWorker.addEventListener('controllerchange',()=>{
-    if(reloading||$('#welcome')||$('#pigTutorialDialog')?.open)return;
-    reloading=true;
-    location.reload();
+    if(!hadController){hadController=true;return;}
+    if(reloading||refreshPending)return;
+    refreshPending=true;
+    refreshWhenIdle();
   });
   navigator.serviceWorker.register(`./sw.js?v=${APP_BUILD}`,{updateViaCache:'none'}).then(registration=>{
     const activate=worker=>worker?.postMessage?.({type:'SKIP_WAITING'});

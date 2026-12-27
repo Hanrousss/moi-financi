@@ -102,7 +102,7 @@ export function createPersonalController(api){
       <div class="dp-tools"><span>Идеи для записи</span></div>
       <div class="dp-prompts">${prompts.map(([emoji,title],i)=>`<button type="button" data-personal-prompt="${i}"><span aria-hidden="true">${emoji}</span>${title}</button>`).join('')}</div>
       ${p.wins.length?'<h3 class="dp-collection">Моя коллекция</h3>':''}
-      ${p.wins.map(w=>`<article class="diary-win-row"><span aria-hidden="true">${esc(w.emoji)}</span><div><b>${esc(w.title)}</b><small>${esc(w.date)}</small></div></article>`).join('')}`;
+      ${p.wins.map(w=>{const plan=w.id.startsWith('plan:')?planById(w.id.slice(5)):null;return `<article class="diary-win-row"><span aria-hidden="true">${esc(w.emoji)}</span><div><b>${esc(w.title)}</b><small>${esc(w.date)}${plan&&!plan.done?' · План снова в работе':''}</small></div></article>`}).join('')}`;
   }
   function reopenPlan(p,plan){
     const wish=p.wishes.find(w=>w.planId===plan.id);

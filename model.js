@@ -465,9 +465,10 @@ export function categoryEnvelope(state,period,category,currentKey=periodKeyForDa
 }
 function monthAmounts(state,period,currentKey){
   const housing=mandatoryBudget(state,period,'housing'),payment=mandatoryBudget(state,period,'payment');
-  const sections=period.mandatory.sections??['payment'];
+  // Displaying/removing a payments row must not remove recorded obligations.
+  // mandatoryBudget still respects a deliberately entered monthly allocation.
   let spent=housing.spent+payment.spent,debited=spent;
-  let pending=Math.max(0,housing.remaining)+(sections.includes('payment')?Math.max(0,payment.remaining):0);
+  let pending=Math.max(0,housing.remaining)+Math.max(0,payment.remaining);
   const active=new Set(['food']);
   for(const c of state.categories){
     active.add(c.id);
@@ -493,7 +494,7 @@ function legacySafetyOutflow(state,period){
 }
 export function savingsMonthPlan(state,key){
   const period=state.periods[key],override=state.savingsPlanning?.monthly?.[key];
-  const deposits=state.savings.filter(t=>t.type==='deposit'&&!t.exchangeId&&!t.reconciliation&&savingsTransactionPeriodKey(state,t)===key);
+  const deposits=state.savings.filter(t=>t.type==='deposit'&&!t.exchangeId&&!t.reconciliation&&!t.opening&&savingsTransactionPeriodKey(state,t)===key);
   const actualUsd=roundMoney(deposits.reduce((sum,t)=>sum+savingUsdAmount(t),0));
   const actualByn=roundMoney(deposits.reduce((sum,t)=>sum+(t.currency==='byn'?Number(t.amountByn||0):0),0));
   const actualCost=roundMoney(deposits.reduce((sum,t)=>sum+Number(t.accountAmountByn??savingAmountByn(state,t)),0));
@@ -531,14 +532,21 @@ export function confirmPeriodCarryover(state,period,amount){
 }
 // A rescue plan is temporary. It replaces only the remaining allocations used
 // for the current period's available-money calculation, never the saved plan.
-function rescueMandatoryTransaction(t){
-  return t.type==='expense'&&Number(t.deltaByn)<0&&(t.categoryId==='mandatory:housing'||t.categoryId==='mandatory:payment'||String(t.linkedId||'').startsWith('payment:'));
+function rescueMandatoryTransaction(t,period){
+  // The first-run bill envelope has an explicit stable ID when created by
+  // new builds. Older untagged categories and all ordinary expenses remain
+  // unassigned: never infer a bill from a user's category name.
+  const firstPlanPaymentId=period?.firstPlan?.paymentCategoryId;
+  return t.type==='expense'&&Number(t.deltaByn)!==0&&(t.categoryId==='mandatory:housing'||t.categoryId==='mandatory:payment'||String(t.linkedId||'').startsWith('payment:')||(typeof firstPlanPaymentId==='string'&&firstPlanPaymentId.length>0&&t.categoryId===firstPlanPaymentId));
 }
 export function rescueRemainingDue(state,period){
   const plan=period?.rescuePlan;
   if(!plan||!Number.isFinite(plan.dueByn))return null;
   const prior=new Set(plan.priorMandatoryIds||[]);
-  const paid=(state.account?.transactions||[]).filter(t=>accountTransactionPeriodKey(state,t)===period.key&&t.date>=plan.startedOn&&!prior.has(t.id)&&rescueMandatoryTransaction(t)).reduce((sum,t)=>sum-Number(t.deltaByn||0),0);
+  // Older rescue plans saved only the negative IDs; same-day positive entries
+  // cannot be dated relative to that initial confirmation. Keep them unchanged
+  // until the user explicitly confirms a fresh plan, whose baseline is complete.
+  const paid=(state.account?.transactions||[]).filter(t=>accountTransactionPeriodKey(state,t)===period.key&&t.date>=plan.startedOn&&!prior.has(t.id)&&rescueMandatoryTransaction(t,period)&&(plan.signedMandatoryV1===true||Number(t.deltaByn)<0)).reduce((sum,t)=>sum-Number(t.deltaByn||0),0);
   return Math.max(0,roundMoney(plan.dueByn-paid));
 }
 export function rescueActualCash(state,period,now=new Date()){
@@ -556,8 +564,8 @@ export function applyBudgetRescue(state,key,{cash,due,savedByn=null,nextDate=''}
     const difference=roundMoney(savedByn-savingsBalanceByn(state));
     if(difference)state.savings.push({id:uid(),type:difference>0?'deposit':'withdraw',currency:'byn',amountUsd:0,amountByn:Math.abs(difference),accountAmountByn:0,periodKey:key,date:today,note:'Уточнение накоплений',reconciliation:true});
   }
-  period.rescuePlan={dueByn:roundMoney(due),startedOn:today,nextDate,
-    priorMandatoryIds:(state.account?.transactions||[]).filter(t=>accountTransactionPeriodKey(state,t)===key&&rescueMandatoryTransaction(t)).map(t=>t.id)};
+  period.rescuePlan={dueByn:roundMoney(due),startedOn:today,nextDate,signedMandatoryV1:true,
+    priorMandatoryIds:(state.account?.transactions||[]).filter(t=>accountTransactionPeriodKey(state,t)===key&&rescueMandatoryTransaction(t,period)).map(t=>t.id)};
   return period.rescuePlan;
 }
 export function financialForecast(state,throughKey,fromKey=throughKey,now=new Date()){
@@ -588,7 +596,12 @@ export function financialForecast(state,throughKey,fromKey=throughKey,now=new Da
     const remaining=roundMoney(pending+funded);
     const closing=roundMoney(afterExpenses-funded);
     const expenses=roundMoney(amounts.spent+pending);
-    const debtPayment=roundMoney(state.payments.filter(p=>p.periodKey===key).reduce((sum,p)=>sum+Number(p.paid||0)+(settled?0:paymentDue(p)),0));
+    const scheduledDue=state.payments.filter(p=>p.periodKey===key).reduce((sum,p)=>sum+paymentDue(p),0);
+    // Forecast only the scheduled amount actually reserved. Plan B's aggregate
+    // reserve is unassigned, so do not promise a particular debt repayment from it.
+    const reservedPayment=settled||rescueActive?0:Math.min(scheduledDue,Math.max(0,amounts.payment.remaining));
+    const paymentShortfall=settled||rescueActive?0:Math.max(0,roundMoney(scheduledDue-reservedPayment));
+    const debtPayment=roundMoney(periodPaymentsPaid(state,key)+reservedPayment);
     const adjustments=roundMoney(closing-carry-periodIncome(period)+expenses+savings.actualCost+funded);
     const expected=key!==currentKey?0:roundMoney(state.account.transactions.reduce((sum,t)=>
       t.linkedId==='income:'+key&&(t.extraIncomeDate||t.date)>today?sum+Number(t.extraIncomeDelta??t.deltaByn):sum,0));
@@ -599,7 +612,9 @@ export function financialForecast(state,throughKey,fromKey=throughKey,now=new Da
     const goalShortfall=goal?Math.max(0,roundMoney(goal-Math.max(0,growth))):0;
     previous={key,carry,adjustments,carryStatus:confirmed?'confirmed':'forecast',income:periodIncome(period),expenses,
       free:closing,closing,spendable,beforeSavings,wanted,received:roundMoney(periodIncome(period)-expected),availableNow,remaining,savingsPlan:savings,funded,savingsShortfall,goalShortfall,
-      deficit:Math.max(0,-(rescueActive?beforeSavings:afterExpenses)),debtPayment,rescueActive,rescueDue};
+      deficit:Math.max(0,-(key===currentKey?beforeSavings:afterExpenses)),
+      currentDeficit:key===currentKey?Math.max(0,-beforeSavings):0,
+      forecastDeficit:Math.max(0,-afterExpenses),debtPayment,paymentShortfall,rescueActive,rescueDue};
     rows.push(previous);
     if(key===throughKey)break;
   }
@@ -735,8 +750,11 @@ export function monthlySavingsRows(state){
   const map=new Map();
   for(const t of state.savings){
     if(t.opening===true||t.reconciliation===true)continue;
-    const key=t.date.slice(0,7),row=map.get(key)||{period:key,deposited:0,withdrawn:0,depositedByn:0,withdrawnByn:0,notes:[]};
-    if(t.type==='deposit'){
+    const key=savingsTransactionPeriodKey(state,t),row=map.get(key)||{period:key,deposited:0,withdrawn:0,depositedByn:0,withdrawnByn:0,exchangedByn:0,exchangedUsd:0,notes:[]};
+    if(t.exchangeId){
+      if(t.type==='withdraw'&&savingCurrency(t)==='byn')row.exchangedByn=roundMoney(row.exchangedByn+savingAmountByn(state,t));
+      if(t.type==='deposit'&&savingCurrency(t)==='usd')row.exchangedUsd=roundMoney(row.exchangedUsd+savingUsdAmount(t));
+    }else if(t.type==='deposit'){
       row.deposited=roundMoney(row.deposited+savingUsdAmount(t));
       row.depositedByn=roundMoney(row.depositedByn+savingAmountByn(state,t));
     }else{
@@ -781,7 +799,7 @@ export function validateState(v){
   if(v.settings.undatedGiftPeriod!=null&&!month(v.settings.undatedGiftPeriod))return false;
   if(Object.values(v.periods).some(p=>p.envelopeClosedOn!=null&&(!object(p.envelopeClosedOn)||!Object.values(p.envelopeClosedOn).every(date))))return false;
   if(Object.values(v.periods).some(p=>p.piggyGoalByn!=null&&!nonnegative(p.piggyGoalByn)||p.reserveTargetByn!=null&&!nonnegative(p.reserveTargetByn)||p.carryoverAmountByn!=null&&!nonnegative(p.carryoverAmountByn)||p.carryoverReserveByn!=null&&!nonnegative(p.carryoverReserveByn)))return false;
-  if(Object.values(v.periods).some(p=>p.rescuePlan!=null&&(!object(p.rescuePlan)||!nonnegative(p.rescuePlan.dueByn)||!date(p.rescuePlan.startedOn)||(p.rescuePlan.nextDate!==''&&!date(p.rescuePlan.nextDate))||!Array.isArray(p.rescuePlan.priorMandatoryIds)||!p.rescuePlan.priorMandatoryIds.every(id=>typeof id==='string'))))return false;
+  if(Object.values(v.periods).some(p=>p.rescuePlan!=null&&(!object(p.rescuePlan)||!nonnegative(p.rescuePlan.dueByn)||!date(p.rescuePlan.startedOn)||(p.rescuePlan.signedMandatoryV1!=null&&typeof p.rescuePlan.signedMandatoryV1!=='boolean')||(p.rescuePlan.nextDate!==''&&!date(p.rescuePlan.nextDate))||!Array.isArray(p.rescuePlan.priorMandatoryIds)||!p.rescuePlan.priorMandatoryIds.every(id=>typeof id==='string'))))return false;
   if(v.savingsPlanning!=null){
     const p=v.savingsPlanning;
     if(!object(p)||!['byn','usd'].includes(p.currency)||!nonnegative(p.targetAmount)||typeof p.targetDate!=='string'||p.targetDate!==''&&!date(p.targetDate)||!object(p.monthly)||!Object.entries(p.monthly).every(([key,row])=>month(key)&&object(row)&&['byn','usd'].includes(row.currency)&&nonnegative(row.amount)&&(row.budgetByn==null||nonnegative(row.budgetByn))&&(row.rate==null||typeof row.rate==='number'&&Number.isFinite(row.rate)&&row.rate>0)))return false;

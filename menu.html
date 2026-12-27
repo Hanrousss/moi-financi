@@ -587,7 +587,7 @@ function icon(i,n=18){return '<svg aria-hidden="true" width="'+n+'" height="'+n+
 const bt=(s,fn,cl='text',attrs='')=>'<button class="'+cl+'" onclick="'+fn+'" '+attrs+'>'+s+'</button>',gap='<div class="vspace"></div>',cap=s=>'<div class="caption">'+s+'</div>',note=s=>'<div class="note">'+s+'</div>',sub=s=>'<div class="sub">'+s+'</div>',plate=k=>'<div class="plate"><img alt="" src="'+R[k].img+'"></div>',round=(i,fn,title)=>bt(icon(i),fn,'round','aria-label="'+title+'"')
 const week=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'],full=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'],names=['Завтрак','Обед','Ужин','Перекус'],tabs=['По дням','Покупки','Заготовки'],initial=['b3 l12 d12 s2','b9 l12 d14 snack','b13 l9 d15 s5','b2 d15 d6 s2','b8 l3 d11 snack','b16 l9 d13 s6','b5 l16 d1 s5'],all=[0,1,2,3,4,5,6],mths='января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ')
 let hiddenDone=false,offset,days,meals,bought,home,tab,targets,show,skipped,moved,mode,pick,delta,draft,di,mi,stock,session
-let weekStart,customWeek=null,bigger=false,lastSaved='',pending=Promise.resolve(),inPrefs=false
+let weekStart,customWeek=null,bigger=false,lastSaved='',pending=Promise.resolve(),inPrefs=false,storedWeeks={}
 const api=window.frameElement?.mealAPI
 function nextMonday(){
  const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+(8-d.getDay())%7);return d
@@ -597,8 +597,20 @@ function dayKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'
 function profile(){
  return {targets,bigger,show,week:customWeek,count:vegGroups.map(([ids])=>!excluded.has(ids.split(' ')[0]))}
 }
+const copyMenuState=value=>JSON.parse(JSON.stringify(value))
+function weekRecord(){
+ return copyMenuState({week:customWeek,days,current,meals,bought,skipped,moved})
+}
+function rememberWeek(){
+ const monday=dayKey(dateAt(0))
+ storedWeeks[monday]=weekRecord()
+ return monday
+}
 function snapshot(){
- return JSON.stringify({...profile(),monday:dayKey(dateAt(0)),days,current,meals,bought,home,skipped,moved})
+ const monday=rememberWeek()
+ // Keep the active week's original fields for older backups/builds; the
+ // preserved map addresses each distinct Monday. Pantry/settings stay shared.
+ return JSON.stringify({...profile(),monday,days,current,meals,bought,home,skipped,moved,weeks:storedWeeks})
 }
 function persist(){
  const value=snapshot()
@@ -614,17 +626,19 @@ async function leave(){
  await pending
  if(lastSaved===snapshot()||confirm('Изменения не сохранены. Всё равно выйти?'))api.close()
 }
-function restore(p){
- current=p?.current??0;preview=null;cache=null;hiddenDone=false;offset=0;days=p?.days??[...all]
- weekStart=p?.monday?new Date(p.monday+'T12:00:00'):nextMonday()
- customWeek=p?.week??null
+function restore(p,{initialLoad=false}={}){
+ const safe=p?copyMenuState(p):null
+ storedWeeks=safe?.weeks??{}
+ current=safe?.current??0;preview=null;cache=null;hiddenDone=false;offset=0;days=safe?.days??[...all]
+ weekStart=safe?.monday?new Date(safe.monday+'T12:00:00'):nextMonday()
+ customWeek=safe?.week??null
  if(plans.length===4)plans.shift()
  if(customWeek)plans.unshift({title:'Моё меню',k:customWeek[0].split(' ')[2],note:'Моя сохранённая неделя',rows:customWeek})
- meals=p?.meals??plans[current].rows.map(row=>row.split(' ').map(k=>({k,n:1,w:100})))
- bought=p?.bought??{};home=p?.home??{};skipped=p?.skipped??{};moved=p?.moved??{}
- excluded=excludedFrom(p?.count??vegGroups.map(()=>true));targets=p?.targets??[0,0,0,0];bigger=p?.bigger??false;show=p?.show??false
- if(!p?.meals)fitRows(meals)
- if(!lastSaved)lastSaved=snapshot()
+ meals=safe?.meals??plans[current].rows.map(row=>row.split(' ').map(k=>({k,n:1,w:100})))
+ bought=safe?.bought??{};home=safe?.home??{};skipped=safe?.skipped??{};moved=safe?.moved??{}
+ excluded=excludedFrom(safe?.count??vegGroups.map(()=>true));targets=safe?.targets??[0,0,0,0];bigger=safe?.bigger??false;show=safe?.show??false
+ if(!safe?.meals)fitRows(meals)
+ if(initialLoad)lastSaved=snapshot()
  go(0)
 }
 let pendingProfile=null
@@ -660,7 +674,8 @@ async function applyProfile(){
  inPrefs=false
  const before=snapshot()
  try{
-  restore({...incoming,bought,home,days,monday:dayKey(dateAt(0))})
+  rememberWeek()
+  restore({...incoming,bought,home,days,monday:dayKey(dateAt(0)),weeks:storedWeeks})
   const imported=snapshot()
   await pending
   if(!lastSaved)throw Error()
@@ -702,9 +717,24 @@ function closeSheet(){if(inPrefs){inPrefs=false;leave();return}$('overlay').inne
 function sheet(h,s,back='',i=[1,3,4][tab]){tour(i);$('overlay').innerHTML='<div class="dim" onclick="if(event.target===this)closeSheet()"><section role="dialog" aria-modal="true" aria-label="'+h+'" class="sheet"><div class="sheethead">'+(back?round('back',back,'Назад'):'')+'<h3>'+h+'</h3>'+round('close','closeSheet()','Закрыть')+'</div>'+s+'</section></div>'}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();if($('overlay').innerHTML)closeSheet();else leave()}})
 function dates(){if(preview!==null)return resolvePreview('dates()');pick=[...days];delta=offset;drawDates()}
-function drawDates(){sheet('На какие дни?',cap('Год · '+dateAt(0,delta).getFullYear())+'<div class="presets">'+[3,4,7].map(n=>bt(n===7?'Вся неделя':n+' дня','pick=all.slice(0,'+n+');drawDates()','')).join('')+'</div><div class="between">'+round('back','delta--;drawDates()','Предыдущая неделя')+'<b>'+range(all,delta)+'</b>'+round('right','delta++;drawDates()','Следующая неделя')+'</div><div class="days">'+all.map(j=>bt('<small>'+week[j]+'</small>'+dateAt(j,delta).getDate(),'toggleDay('+j+')',pick.includes(j)?'pick':'','aria-pressed="'+pick.includes(j)+'"')).join('')+'</div>'+cap('Нажми на дату, чтобы добавить или убрать её.')+gap+bt('Показать меню'+(pick.length?' · '+pick.length+' из 7':''),'useDates()','primary',pick.length?'':'disabled'),'',0)}
+function drawDates(){sheet('На какие дни?',cap('Год · '+dateAt(0,delta).getFullYear())+'<div class="presets">'+[3,4,7].map(n=>bt(n===7?'Вся неделя':n+' дня','pick=all.slice(0,'+n+');drawDates()','')).join('')+'</div><div class="between">'+round('back','shiftDatePicker(-1)','Предыдущая неделя')+'<b>'+range(all,delta)+'</b>'+round('right','shiftDatePicker(1)','Следующая неделя')+'</div><div class="days">'+all.map(j=>bt('<small>'+week[j]+'</small>'+dateAt(j,delta).getDate(),'toggleDay('+j+')',pick.includes(j)?'pick':'','aria-pressed="'+pick.includes(j)+'"')).join('')+'</div>'+cap('Нажми на дату, чтобы добавить или убрать её.')+gap+bt('Показать меню'+(pick.length?' · '+pick.length+' из 7':''),'useDates()','primary',pick.length?'':'disabled'),'',0)}
 function toggleDay(j){pick=pick.includes(j)?pick.filter(d=>d!==j):[...pick,j].sort();drawDates()}
-function useDates(){if(!pick.length)return;days=pick;if(offset!==delta){skipped={};moved={};bought={}}offset=delta;go(0)}
+function shiftDatePicker(direction){
+ delta+=direction
+ const monday=dayKey(dateAt(0,delta))
+ pick=delta===offset?[...days]:[...(storedWeeks[monday]?.days??all)]
+ drawDates()
+}
+function useDates(){
+ if(!pick.length)return
+ if(offset===delta){days=[...pick];go(0);return}
+ rememberWeek()
+ const monday=dayKey(dateAt(0,delta))
+ // An unplanned week starts as a copy of the active meals, with no inherited
+ // purchase or prep marks. Returning to a planned week restores all its data.
+ const plan=storedWeeks[monday]??{...weekRecord(),bought:{},skipped:{},moved:{}}
+ restore({...profile(),...plan,home,weeks:storedWeeks,monday,days:[...pick]})
+}
 function menu(){return selector()+'<div class="list week">'+days.map(d=>bt('<div class="stamp"><small>'+week[d]+'</small>'+dateAt(d).getDate()+'</div><div class="fill mealtext">'+visibleMeals()[d].slice(0,3).map(x=>R[x.k].s).join(' <span class="dot">·</span> ')+'</div>'+plate(visibleMeals()[d][2].k)+icon('right',14),'day('+d+')','')).join('')+'</div>'}
 const count=n=>n+' '+(n===1?'порция':n<5?'порции':'порций'),people=n=>n+' чел.'
 function add(sum,item){Object.keys(item).forEach(k=>sum[k]=(sum[k]||0)+item[k]);return sum}
@@ -893,7 +923,7 @@ meals=cache;current=preview;preview=null;cache=null;skipped={};moved={};go(0)}
 function resolvePreview(next){sheet('Какое меню оставить?',bt('Выбрать «'+plans[preview].title+'»','accept();'+next,'primary')+gap+bt('Оставить «'+plans[current].title+'»','previewPlan(current);'+next,'soft'))}
 
 if(api){
- restore(api.read())
+ restore(api.read(),{initialLoad:true})
  if(api.importedProfile)prepareProfile(api.importedProfile)
  else if(api.preferences){inPrefs=true;nutrition()}
 }else location.replace('./?section=menu')

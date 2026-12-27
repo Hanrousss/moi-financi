@@ -11,6 +11,22 @@ export function nextPayDateForDay(day,now=new Date()){
   }
   return '';
 }
+// Zero cash is not evidence that there are no bills. Keep the question
+// sequence stable so every first-run plan explicitly considers payments.
+const FIRST_PLAN_ORDER=Object.freeze([6,2,5,0,3,1]);
+export function firstPlanStepAfter(step,editing=false){
+  return editing||!FIRST_PLAN_ORDER.includes(step)?4:FIRST_PLAN_ORDER[FIRST_PLAN_ORDER.indexOf(step)+1]??4;
+}
+export function firstPlanStepBefore(step,editing=false){
+  return editing?4:step===4?FIRST_PLAN_ORDER.at(-1):FIRST_PLAN_ORDER[FIRST_PLAN_ORDER.indexOf(step)-1];
+}
+export function fitFirstPlanAmount(el){
+  const field=el.closest('.first-amount-field'),mirror=field?.querySelector('.first-amount-mirror');
+  if(!field||!mirror)return;
+  mirror.textContent=el.value||'0';
+  field.dataset.length=String(Math.max(1,el.value.length));
+  field.style.width=(mirror.offsetWidth+12)+'px';
+}
 // First-run questions are temporary. Only the final confirmation writes the plan.
 export function mountFirstPlan(container,{accept,backToName,skip,readOnly}){
 const root=container.attachShadow({mode:'open'});
@@ -193,6 +209,14 @@ main{width:100%;height:100%;padding-top:env(safe-area-inset-top);padding-bottom:
 .stage .calendar .chosen{background:var(--pink);color:var(--dark)}
 .stage .calendar button{font-size:17px}
 .stage .cashbox input{font-weight:720;color:white}
+/* Measure the real digits, not the width of an assumed character. This is
+   the same sizing technique used for the Plan B money fields. */
+.stage .first-amount-field{position:relative;display:inline-flex;flex:none;align-items:baseline;max-width:76%;min-width:3ch;font:720 48px/1.26 ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.6px}
+.stage .first-amount-field:is([data-length="6"],[data-length="7"],[data-length="8"]){font-size:clamp(24px,6.1vw,36px)}
+.stage .first-amount-field:is([data-length="9"],[data-length="10"],[data-length="11"]){font-size:clamp(19px,5vw,28px)}
+.stage .first-amount-mirror,.stage .first-amount-field input{white-space:pre;box-sizing:border-box;font:inherit;font-variant-numeric:tabular-nums;letter-spacing:inherit;padding:0 10px;min-width:0}
+.stage .first-amount-mirror{position:absolute;width:max-content;max-width:none;inset:auto;visibility:hidden;pointer-events:none}
+.stage .first-amount-field input{width:100%;min-width:0;max-width:none;padding:0 6px;border:0;text-align:center;appearance:none;-webkit-appearance:none;display:block}
 .stage .foot{padding-bottom:12px}
 .stage .leave{margin-left:auto;font-size:15px}
 .stage .leave.replay-exit{width:44px;height:44px;min-height:44px;padding:0;flex-shrink:0;border:1px solid currentColor;border-radius:50%}
@@ -213,12 +237,10 @@ function stability(){
  return frame(`${figure('50% 50%')}${promptText()}<div class="answers">${pick(true,'Да','Деньги приходят регулярно','wallet')}${pick(false,'Нет','Доход меняется или его пока нет','coin')}</div>`,'','')
 }
 
-let tone=0,editOnly=false,beforeEdit=null
-const orders=[[incomeStep,2,expectedStep,0,3,1]]
-const activeOrder=()=>orders[tone].filter(s=>s!==3||cents('cash')||cents('due'))
-const forward=()=>editOnly||!activeOrder().includes(step)?4:activeOrder()[activeOrder().indexOf(step)+1]??4
-const previous=()=>editOnly?4:step===3&&!activeOrder().includes(step)?orders[tone][orders[tone].indexOf(3)-1]:step===4?activeOrder().at(-1):activeOrder()[activeOrder().indexOf(step)-1]
-function wording(t=tone,s=step){
+let editOnly=false,beforeEdit=null
+const forward=()=>firstPlanStepAfter(step,editOnly)
+const previous=()=>firstPlanStepBefore(step,editOnly)
+function wording(s=step){
  if(s===incomeStep)return ['У тебя есть стабильный заработок?','']
  if(s===2)return payQuestion()
  if(s===expectedStep)return ['Сумма ожидаемой выплаты', 'Укажи примерную сумму следующей зарплаты или выплаты. Эти деньги пока не входят в доступный баланс.']
@@ -256,7 +278,7 @@ function cta(){
  return forward()===4?'Показать план':'Дальше'
 }
 function frame(content,action='next',title=cta(),extra=''){
- const progress=step===3||(!data.cash&&orders[tone].indexOf(step)<=orders[tone].indexOf(0))?orders[tone]:activeOrder()
+ const progress=FIRST_PLAN_ORDER
  const index=(step<4||step===incomeStep||step===expectedStep)&&!editOnly?`<div class="step">${progress.map((s,i)=>`<i class="${i<=progress.indexOf(step)?'on':''}"></i>`).join('')}</div>`:''
  return `<div class="top">${previous()!=null?btn('previous',ic('back',23)+'Назад','back'):btn('name',ic('back',23)+'Назад','back')}${index}${btn('leave',readOnly?ic('close',22):'Позже',readOnly?'text leave replay-exit':'text leave',readOnly?'Выйти из туториала':'')}</div><div class="content flow f${step}">${content}</div>${action?`<div class="foot">${extra}${btn(action,title,'primary')}</div>`:''}`
 }
@@ -290,7 +312,7 @@ function figure(which='pig'){
 }
 function field(key){
  const v=data[key]
- return `<label class="cashbox ${focus===key?'current':''}"><input type="text" autocomplete="off" inputmode="none" data-key="${key}" maxlength="11" aria-label="${labels[key]}" value="${v}" placeholder="0"><b>BYN</b></label>`
+ return `<label class="cashbox ${focus===key?'current':''}"><span class="first-amount-field"><span class="first-amount-mirror" aria-hidden="true">${esc(v||'0')}</span><input type="text" autocomplete="off" inputmode="none" data-key="${key}" maxlength="11" aria-label="${labels[key]}" value="${esc(v)}" placeholder="0"></span><b>BYN</b></label>`
 }
 const keys=()=>`<div class="pad">${[1,2,3,4,5,6,7,8,9,',',0,'erase'].map(x=>btn('key:'+x,x==='erase'?'<svg width="28" height="23" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M10 3H24Q26 3 26 5V19Q26 21 24 21H10L2 12ZM13 9L19 15M13 15L19 9"/></svg>':x,'key',x==='erase'?'Стереть':String(x))).join('')}</div>`
 function payDayPicker(){
@@ -348,13 +370,13 @@ let busy=false
 const closeBtn=()=>btn('close',ic('close'),'close','Закрыть')
 function render(){
  main.innerHTML='<div class="stage">'+ask()+(sheet?'<div class="veil"><div class="sheet" role="dialog" aria-modal="true">'+confirmMoney()+'</div></div>':'')+'</div>'
- main.querySelectorAll('[data-key]').forEach(fitValue)
  updateButtons()
  sizing()
 }
 function sizing(){
  main.style.setProperty('--height',Math.min(920,main.clientHeight+86)+'px')
  main.classList.toggle('compact',main.clientHeight<721)
+ main.querySelectorAll('[data-key]').forEach(fitFirstPlanAmount)
 }
 const resize=new ResizeObserver(sizing)
 resize.observe(main)
@@ -374,11 +396,6 @@ async function finishFirstPlan(later){
   main.querySelector('.foot,.content').prepend(msg)
  }
 }
-function fitValue(el){
- let n=el.value.length
- el.style.fontSize=el.closest('.mini')?(n>8?'17px':'22px'):(n>8?'30px':n>5?'39px':'48px')
- el.style.width=(Math.max(n,1)+.2)+'ch'
-}
 function selectField(el){
  focus=el.dataset.key
  main.querySelectorAll('.cashbox').forEach(b=>b.classList.toggle('current',b.contains(el)))
@@ -393,7 +410,7 @@ function update(el,str){
  let val=str.replace('.',',').replace(/^,/,'0,').replace(/^0+(?=\d)/,'')
  if(!/^\d{0,8}(,\d{0,2})?$/.test(val))val=data[k]
  el.value=data[k]=val
- fitValue(el);updateButtons()
+ fitFirstPlanAmount(el);updateButtons()
 }
 function enterKey(x){
  let el=main.querySelector(`[data-key="${focus}"]`)

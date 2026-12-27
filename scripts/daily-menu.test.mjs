@@ -100,3 +100,41 @@ test('general import recognizes menu JSON before attempting to restore the full 
   assert.match(host.message,/файл меню/);
   assert.equal(runHost('JSON.stringify(state)'),before);
 });
+
+test('weeks retain independent menu edits, chosen days, shopping and prep; old snapshots migrate without replacing history',async()=>{
+  const {run,runHost,host,saved}=fixture();
+  // Hydrate a single-week profile from the old format.
+  const legacy=JSON.parse(run('snapshot()'));
+  delete legacy.weeks;
+  legacy.bought={mushrooms:30};legacy.home={rice:400};
+  legacy.skipped={soup:true};legacy.moved={sauce:0};legacy.days=[0,2,4];
+  legacy.meals[0][0].n=3;
+  host.old=structuredClone(legacy);
+  assert.equal(runHost('validMealPlan(old)'),true);
+  run('globalThis.initialLegacy='+JSON.stringify(legacy)+'; restore(initialLegacy,{initialLoad:true});');
+  const first=legacy.monday;
+  run('dates();shiftDatePicker(1);useDates();edit(0,0);draft.n=2;saveEdit();checkItem(Object.keys(total())[0]);skipped.cutlets=true;render()');
+  await run('pending');
+  assert.notEqual(saved().monday,first);
+  assert.equal(saved().weeks[first].meals[0][0].n,3);
+  assert.deepEqual(saved().weeks[first].bought,{mushrooms:30});
+  assert.deepEqual(saved().weeks[first].skipped,{soup:true});
+  assert.deepEqual(saved().weeks[first].moved,{sauce:0});
+  assert.deepEqual(saved().weeks[first].days,[0,2,4]);
+  const second=saved().monday,secondRecord=structuredClone(saved().weeks[second]);
+  // Restore after closing/reopening (not just in-memory navigation).
+  run('restore(api.read(),{initialLoad:true});dates();shiftDatePicker(-1);useDates()');
+  await run('pending');
+  assert.equal(saved().monday,first);assert.deepEqual(saved().bought,{mushrooms:30});
+  assert.deepEqual(saved().skipped,{soup:true});assert.deepEqual(saved().moved,{sauce:0});
+  assert.deepEqual(saved().days,[0,2,4]);assert.deepEqual(saved().home,{rice:400});
+  assert.equal(saved().meals[0][0].n,3);
+  assert.deepEqual(saved().weeks[second],secondRecord);
+  host.data=structuredClone(saved());
+  assert.equal(runHost('validMealPlan(data)'),true);
+  runHost('state.life.mealPlanner=data;globalThis.restored=migrateBackupState(cloneState(state));');
+  assert.ok(runHost('JSON.stringify(restored.life.mealPlanner)===JSON.stringify(data)'));
+  assert.ok(runHost('JSON.stringify(restored.life.nutrition)===JSON.stringify(state.life.nutrition)'));
+  host.bad=structuredClone(saved());host.bad.weeks['2026-02-31']=host.bad.weeks[first];
+  assert.equal(runHost('validMealPlan(bad)'),false);
+});

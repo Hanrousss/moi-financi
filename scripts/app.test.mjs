@@ -1279,7 +1279,7 @@ test('garden companion treats fully allocated money as healthy and flags only a 
  assert.equal(a.value('gardenCompanionState(0,true).mood'),'happy');
  assert.equal(a.value('gardenCompanionState(20,true).mood'),'happy');
  assert.equal(a.value('gardenCompanionState(-0.01,true).mood'),'sleepy');
- assert.match(a.value('gardenCompanionState(0,false).tag'),/осваивается/);
+ assert.match(a.value('gardenCompanionState(0,false).tag'),/Бюджет ещё не настроен/);
 });
 
 test('compact dashboard uses actual money, keeps other records intact and assigns no daily tasks',()=>{

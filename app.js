@@ -21,7 +21,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const num = value => Number(String(value ?? '').replace(',', '.')) || 0;
-const APP_BUILD='1.12.9';
+const APP_BUILD='1.12.10';
 const DEMO_QUERY=new URLSearchParams(location.search);
 const DEMO_STEP_VALUE=DEMO_QUERY.get('demo');
 const DEMO_STAGE=DEMO_STEP_VALUE!==null&&/^(intro|home|rollover|[0-6])$/.test(DEMO_STEP_VALUE)?DEMO_STEP_VALUE:null;
@@ -759,9 +759,9 @@ const GARDEN_SECTIONS=[{id:'dashboard',title:'Главная',icon:'home'},{id:'
 const GARDEN_FINANCE_SCREENS=['home','food','savings','payments','purchases','pet','gifts'];
 function gardenLineIcon(name,size=20){return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name]||iconPaths.wallet}</svg>`;}
 function gardenCompanionState(free,hasActivity=true){
- if(free<0)return {mood:'sleepy',tag:'Копилочке нужна забота',title:'Вернём немного\nпорядка.',copy:'На все планы пока не хватает денег.\nКопилочка ждёт немного внимания.',note:'Можно начать с проверки планов месяца.'};
- if(!hasActivity)return {mood:'happy',tag:'Копилочка осваивается',title:'Маленькие шаги.\nБольшая забота.',copy:'Здесь начинается ваш маленький сад.\nПервый шаг — настроить финансы.',note:'Всё начинается с одного маленького шага.'};
- return {mood:'happy',tag:'Копилочка процветает',title:'Маленькие шаги.\nБольшая забота.',copy:'Деньги на планы учтены.\nКопилочка довольно поправляет очки.',note:'Сегодня можно просто выдохнуть.'};
+ if(free<0)return {mood:'sleepy',tag:'Расходы выше бюджета',title:'Проверь остаток.',copy:'На запланированные расходы не хватает денег.',note:'Проверь обязательные платежи и уточни остаток.'};
+ if(!hasActivity)return {mood:'happy',tag:'Бюджет ещё не настроен',title:'Настрой финансы.',copy:'Укажи доходы и обязательные платежи.',note:'После настройки появится свободный остаток.'};
+ return {mood:'happy',tag:'Бюджет на месяц',title:'Свободный остаток.',copy:'Деньги на запланированные расходы учтены.',note:'Остаток обновляется после новых операций.'};
 }
 const GARDEN_PET_SCENES=Object.freeze({
  saving:{tag:'Звенит копилка!',copy:'Копилочка радуется новому пополнению.',effect:'●'},

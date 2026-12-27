@@ -3,3 +3,15 @@ body.rescue-open{overflow:hidden}#budgetRescue{position:fixed;inset:0;z-index:10
 @media(prefers-reduced-motion:no-preference){#app button:not(#seasonalPigBtn),#modalBackdrop button{transition:transform .23s cubic-bezier(.2,1.45,.45,1),background .18s}#app button:not(#seasonalPigBtn):active:not(:disabled),#modalBackdrop button:active:not(:disabled){transform:scale(.92)}}
 
 @media(prefers-reduced-motion:reduce){button:active:not(:disabled){scale:1!important;transition:none!important}}
+
+/* Match the exact rendered digit width, including iOS rounded-font glyphs.
+   The invisible mirror reserves space; the input never scrolls or clips. */
+#budgetRescue .rescue-amount-field{display:inline-grid;grid-template-columns:minmax(0,1fr);align-items:baseline;max-width:76%;min-width:0;font:750 clamp(32px,8vw,48px)/1.2 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:0}
+#budgetRescue .rescue-amount-field:is([data-length="6"],[data-length="7"],[data-length="8"]){font-size:clamp(24px,6.1vw,36px)}
+#budgetRescue .rescue-amount-field:is([data-length="9"],[data-length="10"],[data-length="11"]){font-size:clamp(19px,5vw,28px)}
+#budgetRescue .rescue-amount-mirror,#budgetRescue .rescue-amount-field input{grid-area:1/1;white-space:pre;box-sizing:border-box;font:inherit;font-variant-numeric:tabular-nums;letter-spacing:inherit;padding:0 10px;min-width:0}
+#budgetRescue .rescue-amount-mirror{visibility:hidden;pointer-events:none}
+#budgetRescue .rescue-amount-field input{width:100%;max-width:none;padding:0 6px;border:0;text-align:center;appearance:none;-webkit-appearance:none;display:block}
+#budgetRescue .rescue-amount-field{position:relative;display:inline-flex;flex:none;min-width:3ch}
+#budgetRescue .rescue-amount-mirror{position:absolute;width:max-content;max-width:none;inset:auto;white-space:pre}
+#budgetRescue .rescue-amount-field input{width:100%;min-width:0;max-width:none}
